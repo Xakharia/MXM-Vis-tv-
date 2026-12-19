@@ -506,6 +506,26 @@ internal object DepthFieldProcessor {
     }
 
     /**
+     * Computes full-viewport half-extents (halfW, halfH) on the z = targetZ plane for the
+     * perspective camera (44° vertical FOV), used to expand smoke, fire, sand, and sparks
+     * edge-to-edge on landscape and TV displays while keeping album art uncropped.
+     */
+    fun computeViewportPlaneDims(
+        viewportAspect: Float,
+        depthStrength: Float = 1.0f,
+        camDist: Float = 2.05f,
+        overscan: Float = 1.02f
+    ): Pair<Float, Float> {
+        val vpAsp = viewportAspect.coerceAtLeast(0.1f)
+        val effCamDist = camDist.coerceAtLeast(0.5f)
+        val safeOverscan = overscan.coerceIn(0.8f, 1.5f)
+        val tan22 = tan(22.0 * Math.PI / 180.0).toFloat()
+        val halfH = tan22 * effCamDist * safeOverscan
+        val halfW = halfH * vpAsp
+        return halfW to halfH
+    }
+
+    /**
      * Builds the pure-Kotlin vertices + triangle indices + luma array for a sharp depth-shaped image mesh.
      */
     fun buildImageGeometry(

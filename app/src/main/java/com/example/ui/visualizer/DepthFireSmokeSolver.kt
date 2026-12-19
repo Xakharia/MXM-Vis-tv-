@@ -254,8 +254,15 @@ internal class StableFluidSolver2D(
         auxFieldB0.fill(0f)
     }
 
-    fun seedInitialSmoke(sideOutflowOnly: Boolean = false) {
+    fun seedInitialSmoke(
+        sideOutflowOnly: Boolean = false,
+        artUMin: Float = 0.20f,
+        artUMax: Float = 0.80f
+    ) {
         if (sideOutflowOnly) {
+            val leftEdge = artUMin.coerceIn(0.06f, 0.45f)
+            val rightEdge = artUMax.coerceIn(0.55f, 0.94f)
+            val bandHalf = 0.08f
             for (y in 0 until height) {
                 val ny = y / (height - 1f)
                 val row = y * width
@@ -263,15 +270,22 @@ internal class StableFluidSolver2D(
                     val nx = x / (width - 1f)
                     val w1 = 0.5f + 0.5f * sin(nx * 7.5f + ny * 4.2f)
                     val w2 = 0.5f + 0.5f * sin(nx * 13.0f - ny * 9.1f)
-                    val leftBand = if (nx in 0.06f..0.22f) 1f - abs(nx - 0.16f) / 0.10f else 0f
-                    val rightBand = if (nx in 0.78f..0.94f) 1f - abs(nx - 0.84f) / 0.10f else 0f
+                    val leftCenter = (leftEdge - 0.04f).coerceAtLeast(0.04f)
+                    val rightCenter = (rightEdge + 0.04f).coerceAtMost(0.96f)
+                    val leftBand = if (nx in (leftCenter - bandHalf)..(leftEdge + 0.02f)) {
+                        1f - abs(nx - leftCenter) / (bandHalf + 0.02f)
+                    } else 0f
+                    val rightBand = if (nx in (rightEdge - 0.02f)..(rightCenter + bandHalf)) {
+                        1f - abs(nx - rightCenter) / (bandHalf + 0.02f)
+                    } else 0f
                     val vertFade = (1f - abs(ny * 2f - 1f) * 0.35f).coerceIn(0.2f, 1f)
                     val band = max(leftBand, rightBand).coerceIn(0f, 1f) * vertFade
                     val d = band * (0.48f + w1 * 0.24f + w2 * 0.14f)
                     val idx = row + x
                     primaryField[idx] = d
                     secondaryField[idx] = d * 0.55f
-                    if (nx < 0.24f) velX[idx] = -4.5f * band else if (nx > 0.76f) velX[idx] = 4.5f * band
+                    if (nx < leftEdge + 0.04f) velX[idx] = -4.5f * band
+                    else if (nx > rightEdge - 0.04f) velX[idx] = 4.5f * band
                 }
             }
         } else {
@@ -345,7 +359,11 @@ internal class StableFluidSolver2D(
             activeSideOutflow = params.sideOutflowOnly
             activeFireOrigin = params.fireOrigin
             if (activeMode == FluidSolverMode.SMOKE) {
-                seedInitialSmoke(params.sideOutflowOnly)
+                seedInitialSmoke(
+                    sideOutflowOnly = params.sideOutflowOnly,
+                    artUMin = params.artRectUMin,
+                    artUMax = params.artRectUMax
+                )
             }
         }
 
@@ -358,7 +376,16 @@ internal class StableFluidSolver2D(
         val refill = params.refillSpeed.coerceIn(0f, 3.0f)
 
         if (params.mode == FluidSolverMode.FIRE) {
-            injectFireSources(dt, amount, refill, params.fireOrigin)
+            injectFireSources(
+                dt = dt,
+                amount = amount,
+                refill = refill,
+                fireOrigin = params.fireOrigin,
+                artUMin = params.artRectUMin,
+                artVMin = params.artRectVMin,
+                artUMax = params.artRectUMax,
+                artVMax = params.artRectVMax
+            )
             // Steady upward buoyancy slightly influenced by tilt gravity, calm slow-burning curl
             val buoyDirX = -params.gravityX * 0.55f
             val buoyDirY = (-params.gravityY).coerceIn(0.35f, 1.25f)
@@ -371,7 +398,13 @@ internal class StableFluidSolver2D(
             applyVorticityConfinement(strength = (4.2f / thickness.coerceAtLeast(0.55f)).coerceIn(2.0f, 8.5f), dt = dt)
         } else {
             if (params.sideOutflowOnly) {
-                injectSideSmokeSources(dt, amount, refill)
+                injectSideSmokeSources(
+                    dt = dt,
+                    amount = amount,
+                    refill = refill,
+                    artUMin = params.artRectUMin,
+                    artUMax = params.artRectUMax
+                )
                 applyHeavyGasTiltForces(
                     tiltVelX = params.tiltVelX,
                     tiltVelY = params.tiltVelY,
@@ -443,8 +476,9 @@ internal class StableFluidSolver2D(
         } else if (params.sideOutflowOnly) {
             (1f - dt * 0.18f).coerceIn(0.97f, 0.999f)
         } else {
-            // Plumes linger nicely across the image and fade out naturally after crossing
-            (1f - dt * 0.30f).coerceIn(0.96f, 0.998f)
+            // Plumes linger longer in wide landscape viewports so mist crosses the whole screen
+            val decayRate = if (width > height) 0.20f else 0.30f
+            (1f - dt * decayRate).coerceIn(0.96f, 0.998f)
         }
         val secondaryDecay = if (params.mode == FluidSolverMode.FIRE) {
             (1f - dt * 1.28f).coerceIn(0.82f, 0.985f)
@@ -465,22 +499,28 @@ internal class StableFluidSolver2D(
 
         if (params.mode == FluidSolverMode.SMOKE) {
             if (params.sideOutflowOnly) {
-                maskInteriorCenterForSideOutflow()
+                maskInteriorCenterForSideOutflow(params.artRectUMin, params.artRectUMax)
             } else {
                 fadeSmokeAtOuterExitMargins(dt)
             }
         }
     }
 
-    private fun maskInteriorCenterForSideOutflow() {
+    private fun maskInteriorCenterForSideOutflow(
+        artUMin: Float = 0.20f,
+        artUMax: Float = 0.80f
+    ) {
+        val leftEdge = artUMin.coerceIn(0.06f, 0.45f)
+        val rightEdge = artUMax.coerceIn(0.55f, 0.94f)
+        val feather = min(0.08f, (rightEdge - leftEdge) * 0.25f).coerceAtLeast(0.02f)
         for (y in 0 until height) {
             val row = y * width
             for (x in 0 until width) {
                 val nx = x / (width - 1f)
                 val centerKeep = when {
-                    nx <= 0.20f || nx >= 0.80f -> 1f
-                    nx < 0.28f -> 1f - (nx - 0.20f) / 0.08f
-                    nx > 0.72f -> (nx - 0.72f) / 0.08f
+                    nx <= leftEdge || nx >= rightEdge -> 1f
+                    nx < leftEdge + feather -> 1f - (nx - leftEdge) / feather
+                    nx > rightEdge - feather -> (nx - (rightEdge - feather)) / feather
                     else -> 0f
                 }.coerceIn(0f, 1f)
                 val idx = row + x
@@ -493,25 +533,48 @@ internal class StableFluidSolver2D(
 
     /**
      * Slow-burning border fire originating from artwork Sides and/or Top edge rising upward.
-     * In the expanded Fire quad (x in [-1.18..1.18]*sX, y in [-1.00..1.56]*sY), artwork sits at
-     * u in [0.076..0.924], v in [0.00..0.781], leaving clean upward/side flame headroom.
+     * In portrait, artwork sits at u in [0.076..0.924], v in [0.00..0.781].
+     * In landscape, flames anchor directly to the uncropped centered artwork rect inside the full-screen quad.
      */
-    private fun injectFireSources(dt: Float, amount: Float, refill: Float, fireOrigin: FireOrigin) {
+    private fun injectFireSources(
+        dt: Float,
+        amount: Float,
+        refill: Float,
+        fireOrigin: FireOrigin,
+        artUMin: Float = 0.08f,
+        artVMin: Float = 0.06f,
+        artUMax: Float = 0.92f,
+        artVMax: Float = 0.78f
+    ) {
         val emission = (0.35f + amount * 0.75f) * (0.30f + refill * 0.70f)
         val injectTop = fireOrigin == FireOrigin.TOP || fireOrigin == FireOrigin.SIDES_AND_TOP
         val injectSides = fireOrigin == FireOrigin.SIDES || fireOrigin == FireOrigin.SIDES_AND_TOP
+        val isLandscape = width > height
+
+        val topCenterV = if (isLandscape) artVMax.coerceIn(0.45f, 0.92f) else 0.77f
+        val topHalfBandV = if (isLandscape) 0.045f else 0.04f
+        val sideBottomV = if (isLandscape) artVMin.coerceIn(0.04f, 0.45f) else 0.06f
+        val sideTopV = if (isLandscape) artVMax.coerceIn(sideBottomV + 0.12f, 0.94f) else 0.78f
+        val leftCenterU = if (isLandscape) artUMin.coerceIn(0.05f, 0.46f) else 0.082f
+        val rightCenterU = if (isLandscape) artUMax.coerceIn(0.54f, 0.95f) else 0.918f
+        val sideHalfBandU = if (isLandscape) 0.025f else 0.03f
+        val sideBandDenom = if (isLandscape) 0.030f else 0.036f
+        val topUStart = if (isLandscape) leftCenterU else 0.08f
+        val topUEnd = if (isLandscape) rightCenterU else 0.92f
+        val topMidU = (topUStart + topUEnd) * 0.5f
+        val topHalfSpanU = ((topUEnd - topUStart) * 0.5f).coerceAtLeast(0.08f)
 
         if (injectTop) {
-            val yStart = (height * 0.73f).toInt().coerceIn(2, height - 4)
-            val yEnd = (height * 0.81f).toInt().coerceIn(yStart, height - 3)
-            val xStart = (width * 0.08f).toInt().coerceIn(2, width - 3)
-            val xEnd = (width * 0.92f).toInt().coerceIn(xStart, width - 3)
+            val yStart = (height * (topCenterV - topHalfBandV)).toInt().coerceIn(2, height - 4)
+            val yEnd = (height * (topCenterV + topHalfBandV)).toInt().coerceIn(yStart, height - 3)
+            val xStart = (width * topUStart).toInt().coerceIn(2, width - 3)
+            val xEnd = (width * topUEnd).toInt().coerceIn(xStart, width - 3)
             for (y in yStart..yEnd) {
                 val yMid = (yStart + yEnd) * 0.5f
                 val bandW = (1f - abs(y - yMid) / max(1f, (yEnd - yStart) * 0.6f)).coerceIn(0.2f, 1f)
                 val row = y * width
                 for (x in xStart..xEnd) {
-                    val nx = (x / (width - 1f) - 0.5f) / 0.42f
+                    val nx = (x / (width - 1f) - topMidU) / topHalfSpanU
                     val edgeTaper = (1f - abs(nx) * 0.25f).coerceIn(0.35f, 1f)
                     val slowFlame = 0.50f +
                         0.30f * sin(x * 0.34f + simTimeSec * 2.6f) +
@@ -527,12 +590,13 @@ internal class StableFluidSolver2D(
         }
 
         if (injectSides) {
-            val yMin = (height * 0.06f).toInt().coerceIn(2, height - 4)
-            val yMax = (height * 0.78f).toInt().coerceIn(yMin, height - 3)
-            val leftStart = (width * 0.055f).toInt().coerceIn(2, width - 4)
-            val leftEnd = (width * 0.115f).toInt().coerceIn(leftStart, width - 4)
-            val rightStart = (width * 0.885f).toInt().coerceIn(2, width - 4)
-            val rightEnd = (width * 0.945f).toInt().coerceIn(rightStart, width - 4)
+            val yMin = (height * sideBottomV).toInt().coerceIn(2, height - 4)
+            val yMax = (height * sideTopV).toInt().coerceIn(yMin, height - 3)
+            val leftStart = (width * (leftCenterU - sideHalfBandU)).toInt().coerceIn(2, width - 4)
+            val leftEnd = (width * (leftCenterU + sideHalfBandU)).toInt().coerceIn(leftStart, width - 4)
+            val rightStart = (width * (rightCenterU - sideHalfBandU)).toInt().coerceIn(2, width - 4)
+            val rightEnd = (width * (rightCenterU + sideHalfBandU)).toInt().coerceIn(rightStart, width - 4)
+            val sideSpreadPush = if (isLandscape) 1.6f else 1.0f
 
             for (y in yMin..yMax) {
                 val ny = (y - yMin) / max(1f, (yMax - yMin).toFloat())
@@ -544,23 +608,23 @@ internal class StableFluidSolver2D(
                 val row = y * width
 
                 for (x in leftStart..leftEnd) {
-                    val band = (1f - abs((x / (width - 1f)) - 0.082f) / 0.036f).coerceIn(0.15f, 1f)
+                    val band = (1f - abs((x / (width - 1f)) - leftCenterU) / sideBandDenom).coerceIn(0.15f, 1f)
                     val inj = emission * band * vertEnv * slowFlickerL * dt * 4.4f
                     val idx = row + x
                     primaryField[idx] = min(1.75f, primaryField[idx] + inj)
                     secondaryField[idx] = min(1.85f, secondaryField[idx] + inj * 1.05f)
                     velY[idx] += (8.0f + 7.5f * slowFlickerL) * emission * dt * band
-                    velX[idx] -= (2.4f + 2.2f * slowFlickerL) * emission * dt * band
+                    velX[idx] -= (2.4f + 2.2f * slowFlickerL) * sideSpreadPush * emission * dt * band
                 }
 
                 for (x in rightStart..rightEnd) {
-                    val band = (1f - abs((x / (width - 1f)) - 0.918f) / 0.036f).coerceIn(0.15f, 1f)
+                    val band = (1f - abs((x / (width - 1f)) - rightCenterU) / sideBandDenom).coerceIn(0.15f, 1f)
                     val inj = emission * band * vertEnv * slowFlickerR * dt * 4.4f
                     val idx = row + x
                     primaryField[idx] = min(1.75f, primaryField[idx] + inj)
                     secondaryField[idx] = min(1.85f, secondaryField[idx] + inj * 1.05f)
                     velY[idx] += (8.0f + 7.5f * slowFlickerR) * emission * dt * band
-                    velX[idx] += (2.4f + 2.2f * slowFlickerR) * emission * dt * band
+                    velX[idx] += (2.4f + 2.2f * slowFlickerR) * sideSpreadPush * emission * dt * band
                 }
             }
         }
@@ -715,13 +779,21 @@ internal class StableFluidSolver2D(
         }
     }
 
-    private fun injectSideSmokeSources(dt: Float, amount: Float, refill: Float) {
+    private fun injectSideSmokeSources(
+        dt: Float,
+        amount: Float,
+        refill: Float,
+        artUMin: Float = 0.20f,
+        artUMax: Float = 0.80f
+    ) {
         val effRefill = max(0.25f, refill)
         val emitStrength = amount * effRefill * dt * 1.8f
-        val leftStart = (width * 0.14f).toInt().coerceIn(2, width - 3)
-        val leftEnd = (width * 0.22f).toInt().coerceIn(leftStart, width - 3)
-        val rightStart = (width * 0.78f).toInt().coerceIn(2, width - 3)
-        val rightEnd = (width * 0.86f).toInt().coerceIn(rightStart, width - 3)
+        val leftCenter = (artUMin - 0.02f).coerceIn(0.05f, 0.44f)
+        val rightCenter = (artUMax + 0.02f).coerceIn(0.56f, 0.95f)
+        val leftStart = (width * (leftCenter - 0.04f)).toInt().coerceIn(2, width - 3)
+        val leftEnd = (width * (leftCenter + 0.04f)).toInt().coerceIn(leftStart, width - 3)
+        val rightStart = (width * (rightCenter - 0.04f)).toInt().coerceIn(2, width - 3)
+        val rightEnd = (width * (rightCenter + 0.04f)).toInt().coerceIn(rightStart, width - 3)
         val cap = (0.64f * amount).coerceIn(0.22f, 1.10f)
 
         for (y in 4 until height - 4) {
@@ -731,7 +803,7 @@ internal class StableFluidSolver2D(
             val row = y * width
 
             for (x in leftStart..leftEnd) {
-                val bandFrac = 1f - abs((x / (width - 1f)) - 0.18f) / 0.05f
+                val bandFrac = 1f - abs((x / (width - 1f)) - leftCenter) / 0.05f
                 val w = bandFrac.coerceIn(0f, 1f) * vertEnv * wave
                 val idx = row + x
                 if (primaryField[idx] < cap) {
@@ -743,7 +815,7 @@ internal class StableFluidSolver2D(
             }
 
             for (x in rightStart..rightEnd) {
-                val bandFrac = 1f - abs((x / (width - 1f)) - 0.82f) / 0.05f
+                val bandFrac = 1f - abs((x / (width - 1f)) - rightCenter) / 0.05f
                 val w = bandFrac.coerceIn(0f, 1f) * vertEnv * wave
                 val idx = row + x
                 if (primaryField[idx] < cap) {

@@ -356,8 +356,12 @@ internal object DepthMaterialShaders {
             vec4 data = texture2D(uFluidTex, vUv);
             float density = clamp(data.r * 1.48, 0.0, 1.45);
             if (uSideOutflow > 0.5) {
-                float distCenterX = abs(vUv.x - 0.5) * 2.0; // 0 at center, 1 at outer edge
-                float sideMask = smoothstep(0.46, 0.62, distCenterX) * (1.0 - smoothstep(0.82, 0.99, distCenterX));
+                float artHalfU = clamp((uArtRect.z - uArtRect.x) * 0.5, 0.04, 0.49);
+                float distCenterX = abs(vUv.x - 0.5); // 0 at center, 0.5 at outer edge
+                float innerFadeStart = max(0.0, artHalfU - 0.07);
+                float innerFadeEnd = min(0.49, artHalfU + 0.04);
+                float sideMask = smoothstep(innerFadeStart, innerFadeEnd, distCenterX)
+                    * (1.0 - smoothstep(0.42, 0.50, distCenterX));
                 float vertMask = 1.0 - smoothstep(0.78, 0.99, abs(vUv.y - 0.5) * 2.0);
                 density *= sideMask * vertMask;
             }
@@ -525,13 +529,19 @@ internal class FireSparkSystem(private val maxSparks: Int = 180) {
         gravityX: Float = 0f,
         gravityY: Float = -1f,
         weight: Float = 1.0f,
-        thickness: Float = 1.0f
+        thickness: Float = 1.0f,
+        boundX: Float = 1.18f,
+        minY: Float = -1.02f,
+        maxY: Float = 1.48f
     ): Int {
         var active = 0
         var ptr = 0
         val drag = (1f - (0.75f * thickness.coerceIn(0.2f, 2.0f)) * dtSec).coerceIn(0.45f, 0.995f)
         val gravFactor = 0.45f * weight.coerceIn(0.2f, 2.5f)
         val buoyancyY = 0.72f * weight.coerceIn(0.2f, 2.5f)
+        val safeBoundX = boundX.coerceAtLeast(1.0f)
+        val safeMinY = minY.coerceAtMost(-0.5f)
+        val safeMaxY = maxY.coerceAtLeast(1.0f)
 
         for (i in 0 until maxSparks) {
             val l = life[i]
@@ -548,8 +558,8 @@ internal class FireSparkSystem(private val maxSparks: Int = 180) {
             velY[i] = (velY[i] + (buoyancyY + gravityY * gravFactor) * dtSec) * drag
             velZ[i] *= drag
 
-            posX[i] = (posX[i] + velX[i] * dtSec).coerceIn(-1.18f, 1.18f)
-            posY[i] = (posY[i] + velY[i] * dtSec).coerceIn(-1.02f, 1.48f)
+            posX[i] = (posX[i] + velX[i] * dtSec).coerceIn(-safeBoundX, safeBoundX)
+            posY[i] = (posY[i] + velY[i] * dtSec).coerceIn(safeMinY, safeMaxY)
             posZ[i] += velZ[i] * dtSec
 
             cpuData[ptr++] = posX[i]

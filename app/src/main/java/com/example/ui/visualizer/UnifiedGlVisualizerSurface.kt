@@ -65,7 +65,8 @@ internal data class UnifiedGlRenderSnapshot(
     val bgBlue: Float = 0.07f,
     val phase: Float = 0f,
     val compactLyrics: Boolean = false,
-    val densityScale: Float = 2f
+    val densityScale: Float = 2f,
+    val isTvHost: Boolean = false
 )
 
 /**
@@ -87,6 +88,7 @@ fun UnifiedGlVisualizerSurface(
     lyricsState: LyricsUiState = LyricsUiState(),
     compactLyrics: Boolean = false,
     paused: Boolean = false,
+    isTvHost: Boolean = false,
     gravityProvider: () -> CalibratedGravity = { CalibratedGravity() },
     onGlStartupFailed: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -134,7 +136,8 @@ fun UnifiedGlVisualizerSurface(
             bgBlue = bgColor.blue,
             phase = phaseProvider(),
             compactLyrics = compactLyrics,
-            densityScale = densityScale
+            densityScale = densityScale,
+            isTvHost = isTvHost
         )
     )
     controller.frameProvider = { currentFrameProvider() }
@@ -436,6 +439,7 @@ private class UnifiedGlRenderThread(
     private var cachedDialH = -1
     private var cachedDialTrueStereo: Boolean? = null
     private var cachedDialArtVisBucket = -1
+    private var cachedDialTvSplit: Boolean? = null
 
     private var stereoOverlayTexId = 0
     private var cachedOverlayStyle: VisualizerStyle? = null
@@ -824,8 +828,10 @@ private class UnifiedGlRenderThread(
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         // Optional album art backdrop inside GL (fit-to-screen, centered, 0%..100%)
+        val isSplitVuTv = snap.isTvHost && w > h &&
+            (style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU)
         val artAlpha = snap.config.effectiveAlbumArtVisibility
-        if (artAlpha > 0.005f && hasAlbumTexture) {
+        if (!isSplitVuTv && artAlpha > 0.005f && hasAlbumTexture) {
             val viewAspect = w.toFloat() / h.toFloat().coerceAtLeast(1f)
             val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
             val fitScaleX = if (artAspect >= viewAspect) 1f else (artAspect / viewAspect).coerceIn(0.15f, 1f)
@@ -990,13 +996,15 @@ private class UnifiedGlRenderThread(
             ballistics = glStereoBallistics
         )
 
-        val artAlpha = snap.config.effectiveAlbumArtVisibility
+        val tvSplit = snap.isTvHost && w > h
+        val artAlpha = if (tvSplit) 0f else snap.config.effectiveAlbumArtVisibility
         val artVisBucket = (artAlpha * 25f).roundToInt()
         if (cachedDialStyle != style ||
             cachedDialW != w ||
             cachedDialH != h ||
             cachedDialTrueStereo != stereoRms.isTrueStereo ||
-            cachedDialArtVisBucket != artVisBucket
+            cachedDialArtVisBucket != artVisBucket ||
+            cachedDialTvSplit != tvSplit
         ) {
             val plateBmp = StereoTiltMath.rasterizeAnalogDialPlateBitmap(
                 style = style,
@@ -1004,7 +1012,8 @@ private class UnifiedGlRenderThread(
                 heightPx = h,
                 isTrueStereo = stereoRms.isTrueStereo,
                 densityScale = snap.densityScale,
-                artVisibility = artAlpha
+                artVisibility = artAlpha,
+                centerAlbumSpace = tvSplit
             )
             GlUtils.uploadBitmapToTexture(stereoDialTexId, plateBmp)
             plateBmp.recycle()
@@ -1013,6 +1022,7 @@ private class UnifiedGlRenderThread(
             cachedDialH = h
             cachedDialTrueStereo = stereoRms.isTrueStereo
             cachedDialArtVisBucket = artVisBucket
+            cachedDialTvSplit = tvSplit
         }
 
         // Compute 3D perspective camera so the stereo meter panel subtly tilts with phone angle
@@ -1042,8 +1052,29 @@ private class UnifiedGlRenderThread(
         GLES20.glUniform1f(sdIsGoldLoc, isGold)
         GlUtils.drawTexturedQuad(quadVboId, sdPosLoc, quadVaoId)
 
+        // In TV split-VU landscape mode, render crisp uncropped album art centered between L and R meters
+        if (tvSplit && hasAlbumTexture && blitProgramId != 0) {
+            val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+            val centerRect = StereoTiltMath.computeTvCenterAlbumRect(w.toFloat(), h.toFloat(), artAspect)
+            val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
+            val scaleY = (centerRect.height / h.toFloat()).coerceIn(0.05f, 1f)
+            val centerUvX = centerRect.center.x / w.toFloat()
+            val centerUvY = 1f - (centerRect.center.y / h.toFloat())
+            val offsetX = (centerUvX - 0.5f) / scaleX
+            val offsetY = (centerUvY - 0.5f) / scaleY
+            GLES20.glUseProgram(blitProgramId)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
+            GLES20.glUniform1i(blitTexLoc, 0)
+            GLES20.glUniform1f(blitAlphaLoc, 1.0f)
+            GLES20.glUniform2f(blitScaleLoc, scaleX, scaleY)
+            GLES20.glUniform2f(blitOffsetLoc, offsetX, offsetY)
+            GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        }
+
         // 2. Draw crisp floating needles + subtle fast-swing trails + tilting shadows above dial
-        val slots = StereoTiltMath.computeSlotBoundsList(w.toFloat(), h.toFloat())
+        val slots = StereoTiltMath.computeSlotBoundsList(w.toFloat(), h.toFloat(), centerAlbumSpace = tvSplit)
         val b0 = slots.getOrNull(0)?.first
         val b1 = slots.getOrNull(1)?.first
         val wf = w.toFloat().coerceAtLeast(1f)
@@ -1160,6 +1191,7 @@ private class UnifiedGlRenderThread(
         cachedOverlayStyle = null
         cachedDialStyle = null
         cachedDialArtVisBucket = -1
+        cachedDialTvSplit = null
 
         readoutBitmap?.recycle()
         readoutBitmap = null

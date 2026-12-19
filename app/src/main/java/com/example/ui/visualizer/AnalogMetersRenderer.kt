@@ -119,9 +119,10 @@ private object AnalogMeterPaints {
 private fun computeStereoMeterSlots(
     canvasWidth: Float,
     canvasHeight: Float,
-    stereo: StereoLevels
+    stereo: StereoLevels,
+    centerAlbumSpace: Boolean = false
 ): List<StereoMeterSlot> {
-    val slotRects = StereoTiltMath.computeSlotBoundsList(canvasWidth, canvasHeight)
+    val slotRects = StereoTiltMath.computeSlotBoundsList(canvasWidth, canvasHeight, centerAlbumSpace = centerAlbumSpace)
     val first = slotRects.getOrNull(0)?.first ?: Rect(0f, 0f, canvasWidth, canvasHeight)
     val second = slotRects.getOrNull(1)?.first ?: first
     return listOf(
@@ -159,10 +160,11 @@ internal fun DrawScope.drawVfdStereoVu(
     stereo3dEnabled: Boolean = true,
     dtSec: Float = 1f / 60f,
     ballistics: StereoMeterBallistics? = null,
-    artVisibility: Float = 0.40f
+    artVisibility: Float = 0.40f,
+    centerAlbumSpace: Boolean = false
 ) {
     val stereo = updateStereoRmsState(frame, peaks, intensity, isGlowPass, dtSec, ballistics)
-    val slots = computeStereoMeterSlots(size.width, size.height, stereo)
+    val slots = computeStereoMeterSlots(size.width, size.height, stereo, centerAlbumSpace = centerAlbumSpace)
     drawVfdBackgroundAndHeader(stereo.isTrueStereo, isGlowPass, slots.firstOrNull()?.bounds, artVisibility)
 
     slots.forEach { slot ->
@@ -607,10 +609,11 @@ internal fun DrawScope.drawGoldWattsStereoVu(
     stereo3dEnabled: Boolean = true,
     dtSec: Float = 1f / 60f,
     ballistics: StereoMeterBallistics? = null,
-    artVisibility: Float = 0.40f
+    artVisibility: Float = 0.40f,
+    centerAlbumSpace: Boolean = false
 ) {
     val stereo = updateStereoRmsState(frame, peaks, intensity, isGlowPass, dtSec, ballistics)
-    val slots = computeStereoMeterSlots(size.width, size.height, stereo)
+    val slots = computeStereoMeterSlots(size.width, size.height, stereo, centerAlbumSpace = centerAlbumSpace)
     drawGoldWattsBackgroundAndHeader(stereo.isTrueStereo, isGlowPass, slots.firstOrNull()?.bounds, artVisibility)
 
     slots.forEach { slot ->

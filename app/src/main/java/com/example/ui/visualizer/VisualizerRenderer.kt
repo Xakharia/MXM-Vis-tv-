@@ -80,6 +80,7 @@ fun VisualizerCanvas(
     albumBitmap: Bitmap? = null,
     gravityX: Float = 0f,
     gravityY: Float = 0f,
+    isTvHost: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (config.activeStyle.isVideoBackground || config.activeStyle.isDepthFamily) {
@@ -111,7 +112,8 @@ fun VisualizerCanvas(
                     gravityX = gravityX,
                     gravityY = gravityY,
                     dtSec = frameDtHolder[0],
-                    stereoBallistics = stereoBallistics
+                    stereoBallistics = stereoBallistics,
+                    isTvHost = isTvHost
                 )
             }
         }
@@ -143,7 +145,8 @@ fun VisualizerCanvas(
                 gravityX = gravityX,
                 gravityY = gravityY,
                 dtSec = frameDtHolder[0],
-                stereoBallistics = stereoBallistics
+                stereoBallistics = stereoBallistics,
+                isTvHost = isTvHost
             )
         }
     }
@@ -491,7 +494,8 @@ internal fun DrawScope.renderVisualizerFrame(
     gravityX: Float = 0f,
     gravityY: Float = 0f,
     dtSec: Float = 1f / 60f,
-    stereoBallistics: StereoMeterBallistics? = null
+    stereoBallistics: StereoMeterBallistics? = null,
+    isTvHost: Boolean = false
 ) {
     val rawPalette = resolveEffectiveVisualizerPalette(config, albumPrimary, albumSecondary)
     val glow = config.glowBlur.coerceIn(0f, 1f)
@@ -588,32 +592,40 @@ internal fun DrawScope.renderVisualizerFrame(
             dtSec = dtSec,
             ballistics = stereoBallistics
         )
-        VisualizerStyle.VFD_STEREO_VU -> drawVfdStereoVu(
-            frame = frame,
-            peaks = peaks,
-            intensity = intensity,
-            isGlowPass = isGlowPass,
-            glow = glow,
-            gravityX = gravityX,
-            gravityY = gravityY,
-            stereo3dEnabled = config.stereo3dDepthEnabled,
-            dtSec = dtSec,
-            ballistics = stereoBallistics,
-            artVisibility = artVisibility
-        )
-        VisualizerStyle.GOLD_WATTS_VU -> drawGoldWattsStereoVu(
-            frame = frame,
-            peaks = peaks,
-            intensity = intensity,
-            isGlowPass = isGlowPass,
-            glow = glow,
-            gravityX = gravityX,
-            gravityY = gravityY,
-            stereo3dEnabled = config.stereo3dDepthEnabled,
-            dtSec = dtSec,
-            ballistics = stereoBallistics,
-            artVisibility = artVisibility
-        )
+        VisualizerStyle.VFD_STEREO_VU -> {
+            val tvSplit = isTvHost && size.width > size.height
+            drawVfdStereoVu(
+                frame = frame,
+                peaks = peaks,
+                intensity = intensity,
+                isGlowPass = isGlowPass,
+                glow = glow,
+                gravityX = gravityX,
+                gravityY = gravityY,
+                stereo3dEnabled = config.stereo3dDepthEnabled,
+                dtSec = dtSec,
+                ballistics = stereoBallistics,
+                artVisibility = if (tvSplit) 0f else artVisibility,
+                centerAlbumSpace = tvSplit
+            )
+        }
+        VisualizerStyle.GOLD_WATTS_VU -> {
+            val tvSplit = isTvHost && size.width > size.height
+            drawGoldWattsStereoVu(
+                frame = frame,
+                peaks = peaks,
+                intensity = intensity,
+                isGlowPass = isGlowPass,
+                glow = glow,
+                gravityX = gravityX,
+                gravityY = gravityY,
+                stereo3dEnabled = config.stereo3dDepthEnabled,
+                dtSec = dtSec,
+                ballistics = stereoBallistics,
+                artVisibility = if (tvSplit) 0f else artVisibility,
+                centerAlbumSpace = tvSplit
+            )
+        }
         VisualizerStyle.STEREO_NEON_DOTS -> drawStereoNeonDots(
             frame = frame,
             peaks = peaks,

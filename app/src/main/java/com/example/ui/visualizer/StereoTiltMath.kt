@@ -63,9 +63,13 @@ internal object StereoTiltMath {
 
     internal const val VU_CARD_ASPECT = 1.18f
 
-    fun computeSlotBoundsList(width: Float, height: Float): List<Pair<Rect, String>> {
+    fun computeSlotBoundsList(
+        width: Float,
+        height: Float,
+        centerAlbumSpace: Boolean = false
+    ): List<Pair<Rect, String>> {
         val isPortrait = height > width
-        val padX = width * 0.04f
+        val padX = width * if (centerAlbumSpace && !isPortrait) 0.035f else 0.04f
         val padY = height * 0.04f
         val headerSpace = (min(width, height) * 0.075f).coerceIn(24f, 44f)
         val gap = (min(width, height) * 0.036f).coerceIn(12f, 30f)
@@ -82,6 +86,18 @@ internal object StereoTiltMath {
             listOf(
                 Rect(left, topOffset, left + cardW, topOffset + cardH) to "L",
                 Rect(left, topOffset + cardH + gap, left + cardW, topOffset + totalStackH) to "R"
+            )
+        } else if (centerAlbumSpace) {
+            val availH = (height - headerSpace - padY).coerceAtLeast(90f)
+            val innerGap = (min(width, height) * 0.025f).coerceIn(14f, 28f)
+            val centerReserveW = width * 0.34f
+            val perSlotW = ((width - padX * 2f - centerReserveW - innerGap * 2f) * 0.5f).coerceAtLeast(100f)
+            val cardW = min(perSlotW, availH * VU_CARD_ASPECT)
+            val cardH = cardW / VU_CARD_ASPECT
+            val topOffset = headerSpace + ((availH - cardH) * 0.5f).coerceAtLeast(0f)
+            listOf(
+                Rect(padX, topOffset, padX + cardW, topOffset + cardH) to "L",
+                Rect(width - padX - cardW, topOffset, width - padX, topOffset + cardH) to "R"
             )
         } else {
             val availW = (width - padX * 2f - gap).coerceAtLeast(120f)
@@ -100,6 +116,39 @@ internal object StereoTiltMath {
     }
 
     /**
+     * Computes the uncropped album artwork rectangle centered between the left and right
+     * analog VU meters in landscape TV host mode.
+     */
+    fun computeTvCenterAlbumRect(
+        width: Float,
+        height: Float,
+        artworkAspect: Float = 1.0f
+    ): Rect {
+        val slots = computeSlotBoundsList(width, height, centerAlbumSpace = true)
+        val leftSlot = slots.getOrNull(0)?.first ?: return Rect(0f, 0f, width, height)
+        val rightSlot = slots.getOrNull(1)?.first ?: return Rect(0f, 0f, width, height)
+        val headerSpace = (min(width, height) * 0.075f).coerceIn(24f, 44f)
+        val padY = height * 0.04f
+        val availH = (height - headerSpace - padY).coerceAtLeast(90f)
+        val innerGap = (min(width, height) * 0.025f).coerceIn(14f, 28f)
+        val maxW = (rightSlot.left - leftSlot.right - innerGap * 2f).coerceAtLeast(64f)
+        val maxH = kotlin.math.max(leftSlot.height, availH * 0.62f).coerceAtMost(availH * 0.78f)
+        val safeAsp = artworkAspect.coerceIn(0.35f, 3.0f)
+        val artW: Float
+        val artH: Float
+        if (maxW / maxH > safeAsp) {
+            artH = maxH
+            artW = maxH * safeAsp
+        } else {
+            artW = maxW
+            artH = maxW / safeAsp
+        }
+        val cx = width * 0.5f
+        val cy = (leftSlot.top + leftSlot.bottom) * 0.5f
+        return Rect(cx - artW * 0.5f, cy - artH * 0.5f, cx + artW * 0.5f, cy + artH * 0.5f)
+    }
+
+    /**
      * Renders the crisp static dial plate (without animated needle/dB value) into a Bitmap
      * so OpenGL ES 3.0 can tilt it in 3D perspective with live GPU shadows and Gaussian bloom.
      */
@@ -109,7 +158,8 @@ internal object StereoTiltMath {
         heightPx: Int,
         isTrueStereo: Boolean,
         densityScale: Float,
-        artVisibility: Float = 0.40f
+        artVisibility: Float = 0.40f,
+        centerAlbumSpace: Boolean = false
     ): Bitmap {
         val w = widthPx.coerceIn(128, 1600)
         val h = heightPx.coerceIn(128, 1600)
@@ -124,7 +174,7 @@ internal object StereoTiltMath {
             size = Size(w.toFloat(), h.toFloat())
         ) {
             val dummyFrame = AudioAnalysisFrame(isTrueStereo = isTrueStereo)
-            val slots = computeSlotBoundsList(size.width, size.height)
+            val slots = computeSlotBoundsList(size.width, size.height, centerAlbumSpace = centerAlbumSpace)
             when (style) {
                 VisualizerStyle.VFD_STEREO_VU -> {
                     drawVfdBackgroundAndHeader(

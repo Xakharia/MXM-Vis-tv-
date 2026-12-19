@@ -539,15 +539,19 @@ private class DepthGlRenderThread(
     private var bassPulseCooldownSec = 0f
     private var lastResetSandNonce = DepthTiltController.resetSandNonce
     private var lastSandSideMode: Boolean? = null
+    private var lastSandLandscapeMode: Boolean? = null
+    private var lastSandBoundX: Float = -1f
     private var currentSandHeights: FloatArray? = null
     private var currentSandCavities: FloatArray? = null
     private var currentFieldSide: Int = DepthFieldProcessor.IMAGE_MESH_SIDE
     private var currentArtworkAspect = 1.0f
     private val gaussianSplatRenderer = GaussianSplatRenderer()
 
-    // 128x256 Stable Fluids (Fire & Smoke) state
+    // Stable Fluids (Fire & Smoke) state: 128x256 in portrait, 256x128 in landscape
     private var fireSmokeWorker: DepthFireSmokeWorker? = null
     private var fluidTexId = 0
+    private var fluidGridW = StableFluidSolver2D.DEFAULT_GRID_WIDTH
+    private var fluidGridH = StableFluidSolver2D.DEFAULT_GRID_HEIGHT
     private var latestFluidSnapshotVersion = -1L
     private var lastFluidMode = FluidSolverMode.FIRE
 
@@ -1080,10 +1084,14 @@ private class DepthGlRenderThread(
             }
         }
 
-        // Initialize 128x256 Stable Fluids worker for Fire & Smoke
+        // Initialize Stable Fluids worker for Fire & Smoke matched to initial orientation
+        val startLandscape = viewportAspect > 1.05f
+        fluidGridW = if (startLandscape) StableFluidSolver2D.DEFAULT_GRID_HEIGHT else StableFluidSolver2D.DEFAULT_GRID_WIDTH
+        fluidGridH = if (startLandscape) StableFluidSolver2D.DEFAULT_GRID_WIDTH else StableFluidSolver2D.DEFAULT_GRID_HEIGHT
+        reallocateFluidTexture(fluidGridW, fluidGridH)
         fireSmokeWorker = DepthFireSmokeWorker(
-            width = StableFluidSolver2D.DEFAULT_GRID_WIDTH,
-            height = StableFluidSolver2D.DEFAULT_GRID_HEIGHT
+            width = fluidGridW,
+            height = fluidGridH
         ).apply {
             submitObstacleField(fallback.sandHeight, fallback.side, 0L)
             setPaused(true)
@@ -1105,14 +1113,65 @@ private class DepthGlRenderThread(
                 GLES20.GL_TEXTURE_2D,
                 0,
                 GLES20.GL_RGBA,
-                StableFluidSolver2D.DEFAULT_GRID_WIDTH,
-                StableFluidSolver2D.DEFAULT_GRID_HEIGHT,
+                fluidGridW,
+                fluidGridH,
                 0,
                 GLES20.GL_RGBA,
                 GLES20.GL_UNSIGNED_BYTE,
                 null
             )
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        }
+    }
+
+    private fun reallocateFluidTexture(w: Int, h: Int) {
+        if (fluidTexId == 0) return
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fluidTexId)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D,
+            0,
+            GLES20.GL_RGBA,
+            w,
+            h,
+            0,
+            GLES20.GL_RGBA,
+            GLES20.GL_UNSIGNED_BYTE,
+            null
+        )
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    }
+
+    private fun ensureFluidGridForOrientation(isLandscape: Boolean) {
+        val targetW = if (isLandscape) StableFluidSolver2D.DEFAULT_GRID_HEIGHT else StableFluidSolver2D.DEFAULT_GRID_WIDTH
+        val targetH = if (isLandscape) StableFluidSolver2D.DEFAULT_GRID_WIDTH else StableFluidSolver2D.DEFAULT_GRID_HEIGHT
+        if (targetW == fluidGridW && targetH == fluidGridH && fireSmokeWorker != null) return
+
+        fireSmokeWorker?.stop()
+        fluidGridW = targetW
+        fluidGridH = targetH
+        latestFluidSnapshotVersion = -1L
+        reallocateFluidTexture(targetW, targetH)
+        fireSmokeWorker = DepthFireSmokeWorker(width = targetW, height = targetH).apply {
+            currentSandHeights?.let { submitObstacleField(it, currentFieldSide, pendingMeshVersion.coerceAtLeast(1L)) }
+            setPaused(paused)
+            start()
+        }
+    }
+
+    private fun computeSmokeQuadDims(
+        stageScaleX: Float,
+        stageScaleY: Float,
+        isGaussianSplat: Boolean,
+        isLandscape: Boolean,
+        vpHalfW: Float,
+        vpHalfH: Float
+    ): Pair<Float, Float> {
+        return if (isLandscape) {
+            vpHalfW to vpHalfH
+        } else if (isGaussianSplat) {
+            (stageScaleX * 1.62f) to (stageScaleY * 1.18f)
+        } else {
+            (stageScaleX * 1.56f) to (stageScaleY * 1.48f)
         }
     }
 
@@ -1263,6 +1322,13 @@ private class DepthGlRenderThread(
             depthStrength = effDepth,
             camDist = camDist
         )
+        val isLandscape = viewportAspect > 1.05f
+        val (vpHalfW, vpHalfH) = DepthFieldProcessor.computeViewportPlaneDims(
+            viewportAspect = viewportAspect,
+            depthStrength = effDepth,
+            camDist = camDist
+        )
+        val sideEmissionOnly = state.isGaussianSplat && !isLandscape
 
         val rawGx = calGravity.gx + DepthTiltController.dragTiltX * 1.15f
         val rawGy = calGravity.gy + DepthTiltController.dragTiltY * 1.15f
@@ -1282,12 +1348,22 @@ private class DepthGlRenderThread(
             state.depthMaterial
         }
         if (activeMat == DepthMaterial.SAND) {
+            val sandBoundX = when {
+                isLandscape -> (vpHalfW / stageScaleX.coerceAtLeast(0.05f)).coerceAtLeast(SandPbdSimulation.WALL_LIMIT)
+                state.isGaussianSplat -> SandPbdSimulation.SIDE_OUTFLOW_LIMIT
+                else -> SandPbdSimulation.WALL_LIMIT
+            }
+            val sandBoundY = if (isLandscape) {
+                (vpHalfH / stageScaleY.coerceAtLeast(0.05f)).coerceAtLeast(SandPbdSimulation.WALL_LIMIT)
+            } else {
+                SandPbdSimulation.WALL_LIMIT
+            }
             val sandParams = SandPhysicsParams(
                 depthStrength = effDepth,
                 planeScale = stageScaleX,
                 planeScaleY = stageScaleY,
-                boundX = if (state.isGaussianSplat) SandPbdSimulation.SIDE_OUTFLOW_LIMIT else SandPbdSimulation.WALL_LIMIT,
-                boundY = SandPbdSimulation.WALL_LIMIT,
+                boundX = sandBoundX,
+                boundY = sandBoundY,
                 gravityX = gNormX,
                 gravityY = gNormY,
                 gravityZ = gNormZ,
@@ -1296,18 +1372,24 @@ private class DepthGlRenderThread(
                 amount = state.sandAmount,
                 refillSpeed = 0f,
                 intensity = state.intensity,
-                sideEmissionOnly = state.isGaussianSplat,
+                sideEmissionOnly = sideEmissionOnly,
                 speed = state.sandSpeed,
                 bassPulseEnabled = state.sandBassPulseEnabled,
                 bassPulseMode = state.sandBassPulseMode,
-                bassPulseStrength = state.sandBassPulseStrength
+                bassPulseStrength = state.sandBassPulseStrength,
+                bounceAtBounds = isLandscape
             )
 
             val resetNonce = DepthTiltController.resetSandNonce
-            val sideModeChanged = (lastSandSideMode == null && state.isGaussianSplat) ||
-                (lastSandSideMode != null && lastSandSideMode != state.isGaussianSplat)
-            lastSandSideMode = state.isGaussianSplat
-            if (resetNonce != lastResetSandNonce || (usingGpuSand && sideModeChanged)) {
+            val sideModeChanged = (lastSandSideMode == null && sideEmissionOnly) ||
+                (lastSandSideMode != null && lastSandSideMode != sideEmissionOnly)
+            val landscapeModeChanged = lastSandLandscapeMode != null && lastSandLandscapeMode != isLandscape
+            val boundsChanged = lastSandBoundX > 0f && kotlin.math.abs(lastSandBoundX - sandBoundX) > 0.35f
+            val shouldResetForLayout = sideModeChanged || landscapeModeChanged || boundsChanged
+            lastSandSideMode = sideEmissionOnly
+            lastSandLandscapeMode = isLandscape
+            lastSandBoundX = sandBoundX
+            if (resetNonce != lastResetSandNonce || (usingGpuSand && shouldResetForLayout)) {
                 lastResetSandNonce = resetNonce
                 pendingKickForSand = 0f
                 pendingSnareForSand = 0f
@@ -1381,13 +1463,20 @@ private class DepthGlRenderThread(
         }
 
         if (activeMat == DepthMaterial.FIRE || activeMat == DepthMaterial.SMOKE) {
+            ensureFluidGridForOrientation(isLandscape)
             val mode = if (activeMat == DepthMaterial.FIRE) FluidSolverMode.FIRE else FluidSolverMode.SMOKE
             lastFluidMode = mode
             val cfg = if (mode == FluidSolverMode.FIRE) state.firePhysics else state.smokePhysics
-            val smokeQuadW = if (state.isGaussianSplat) stageScaleX * 1.62f else stageScaleX * 1.56f
-            val smokeQuadH = if (state.isGaussianSplat) stageScaleY * 1.18f else stageScaleY * 1.48f
-            val artHalfU = ((stageScaleX / smokeQuadW.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.10f, 0.49f)
-            val artHalfV = ((stageScaleY / smokeQuadH.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.10f, 0.49f)
+            val (smokeQuadW, smokeQuadH) = computeSmokeQuadDims(
+                stageScaleX = stageScaleX,
+                stageScaleY = stageScaleY,
+                isGaussianSplat = state.isGaussianSplat,
+                isLandscape = isLandscape,
+                vpHalfW = vpHalfW,
+                vpHalfH = vpHalfH
+            )
+            val artHalfU = ((stageScaleX / smokeQuadW.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.04f, 0.49f)
+            val artHalfV = ((stageScaleY / smokeQuadH.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.04f, 0.49f)
             val fluidParams = FireSmokeParams(
                 mode = mode,
                 gravityX = gNormX,
@@ -1399,7 +1488,7 @@ private class DepthGlRenderThread(
                 thickness = cfg.thickness,
                 refillSpeed = cfg.refillSpeed,
                 intensity = state.intensity,
-                sideOutflowOnly = (state.isGaussianSplat && mode == FluidSolverMode.SMOKE),
+                sideOutflowOnly = (state.isGaussianSplat && !isLandscape && mode == FluidSolverMode.SMOKE),
                 fireOrigin = state.fireOrigin,
                 artRectUMin = 0.5f - artHalfU,
                 artRectVMin = 0.5f - artHalfV,
@@ -1521,7 +1610,7 @@ private class DepthGlRenderThread(
         }
 
         val effHat = maxOf(state.hat, hatFlashEnv).coerceIn(0f, 1f)
-        val sideOutflowFlag = if (state.isGaussianSplat) 1f else 0f
+        val sideOutflowFlag = if (state.isGaussianSplat && !isLandscape) 1f else 0f
 
         GLES20.glDepthMask(false)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -1614,11 +1703,14 @@ private class DepthGlRenderThread(
             DepthMaterial.FIRE -> {
                 if (fireProgramId != 0 && quadVboId != 0 && fluidTexId != 0) {
                     val layerDepthSpan = effDepth.coerceAtLeast(0.18f)
+                    val fireQuadW = if (isLandscape) vpHalfW else stageScaleX * 1.18f
+                    val fireQuadH = if (isLandscape) vpHalfH else stageScaleY * 1.28f
+                    val fireOffsetY = if (isLandscape) 0f else stageScaleY * 0.28f
                     GLES20.glUseProgram(fireProgramId)
                     GLES20.glUniformMatrix4fv(frMvpLoc, 1, false, mvpMatrix, 0)
-                    GLES20.glUniform2f(frQuadExtentLoc, stageScaleX * 1.18f, stageScaleY * 1.28f)
+                    GLES20.glUniform2f(frQuadExtentLoc, fireQuadW, fireQuadH)
                     if (frQuadOffsetLoc >= 0) {
-                        GLES20.glUniform2f(frQuadOffsetLoc, 0f, stageScaleY * 0.28f)
+                        GLES20.glUniform2f(frQuadOffsetLoc, 0f, fireOffsetY)
                     }
                     GLES20.glUniform1f(frLayerZLoc, 0.06f + 0.14f * layerDepthSpan)
                     GLES20.glUniform1f(frOpacityLoc, materialOpacity)
@@ -1640,13 +1732,19 @@ private class DepthGlRenderThread(
                 }
 
                 if (sparkProgramId != 0 && sparkVboId != 0) {
+                    val sparkBoundX = if (isLandscape) (vpHalfW / stageScaleX.coerceAtLeast(0.05f)).coerceAtLeast(1.18f) else 1.18f
+                    val sparkBoundY = if (isLandscape) (vpHalfH / stageScaleY.coerceAtLeast(0.05f)).coerceAtLeast(1.48f) else 1.48f
+                    val sparkMinY = if (isLandscape) -sparkBoundY else -1.02f
                     val activeSparks = sparkSystem.stepAndBuildBuffer(
                         dtSec = dtSec,
                         phase = phase,
                         gravityX = gNormX,
                         gravityY = gNormY,
                         weight = state.firePhysics.weight,
-                        thickness = state.firePhysics.thickness
+                        thickness = state.firePhysics.thickness,
+                        boundX = sparkBoundX,
+                        minY = sparkMinY,
+                        maxY = sparkBoundY
                     )
                     if (activeSparks > 0) {
                         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
@@ -1685,10 +1783,16 @@ private class DepthGlRenderThread(
             DepthMaterial.SMOKE -> {
                 if (smokeProgramId != 0 && quadVboId != 0 && fluidTexId != 0) {
                     val layerDepthSpan = effDepth.coerceAtLeast(0.22f)
-                    val quadW = if (state.isGaussianSplat) stageScaleX * 1.62f else stageScaleX * 1.56f
-                    val quadH = if (state.isGaussianSplat) stageScaleY * 1.18f else stageScaleY * 1.48f
-                    val artHalfU = ((stageScaleX / quadW.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.10f, 0.49f)
-                    val artHalfV = ((stageScaleY / quadH.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.10f, 0.49f)
+                    val (quadW, quadH) = computeSmokeQuadDims(
+                        stageScaleX = stageScaleX,
+                        stageScaleY = stageScaleY,
+                        isGaussianSplat = state.isGaussianSplat,
+                        isLandscape = isLandscape,
+                        vpHalfW = vpHalfW,
+                        vpHalfH = vpHalfH
+                    )
+                    val artHalfU = ((stageScaleX / quadW.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.04f, 0.49f)
+                    val artHalfV = ((stageScaleY / quadH.coerceAtLeast(0.01f)) * 0.5f).coerceIn(0.04f, 0.49f)
                     GLES20.glUseProgram(smokeProgramId)
                     GLES20.glUniformMatrix4fv(smMvpLoc, 1, false, mvpMatrix, 0)
                     GLES20.glUniform2f(smQuadExtentLoc, quadW, quadH)
@@ -1698,8 +1802,8 @@ private class DepthGlRenderThread(
                     GLES20.glUniform1f(smLayerZLoc, 0.22f + 0.32f * layerDepthSpan)
                     GLES20.glUniform2f(
                         smTexelSizeLoc,
-                        1f / StableFluidSolver2D.DEFAULT_GRID_WIDTH,
-                        1f / StableFluidSolver2D.DEFAULT_GRID_HEIGHT
+                        1f / fluidGridW.coerceAtLeast(1),
+                        1f / fluidGridH.coerceAtLeast(1)
                     )
                     if (smArtRectLoc >= 0) {
                         GLES20.glUniform4f(smArtRectLoc, 0.5f - artHalfU, 0.5f - artHalfV, 0.5f + artHalfU, 0.5f + artHalfV)

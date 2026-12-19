@@ -286,6 +286,7 @@ fun TvHostApp(
             compactLyrics = false,
             trackVideoMotion = config.cinemaMatchVideoMotion,
             isFullscreenStage = true,
+            isTvHost = true,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
             onVideoError = { badVideo -> viewModel.handleTvVideoPlaybackError(badVideo) },
             modifier = Modifier

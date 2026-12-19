@@ -238,11 +238,17 @@ internal class DepthSandGpuSimulator(
             bassWaveDir = -bassWaveDir
         }
 
+        val boundX = params.boundX.coerceAtLeast(SandPbdSimulation.WALL_LIMIT)
+        val boundY = params.boundY.coerceAtLeast(SandPbdSimulation.WALL_LIMIT)
+        val bounceFlag = if (params.bounceAtBounds) 1.0f else 0.0f
+        val hashHalfExtent = maxOf(1.65f, maxOf(boundX, boundY) + 0.08f)
+
         // 1. Integrate + cavity shielding + 3D surface normal collision + solid walls or side outflow
         GLES20.glUseProgram(integrateProgram)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(integrateProgram, "uDt"), dt)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(integrateProgram, "uDepthStrength"), params.depthStrength)
         GLES20.glUniform2f(GLES20.glGetUniformLocation(integrateProgram, "uPlaneScale"), params.planeScale, params.planeScaleY)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(integrateProgram, "uBounds"), boundX, boundY)
         GLES20.glUniform3f(GLES20.glGetUniformLocation(integrateProgram, "uGravity"), params.gravityX, params.gravityY, params.gravityZ)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(integrateProgram, "uWeight"), params.weight)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(integrateProgram, "uThickness"), params.thickness)
@@ -268,6 +274,7 @@ internal class DepthSandGpuSimulator(
 
             GLES20.glUseProgram(buildGridProgram)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(buildGridProgram, "uMaxGrains"), maxGrains)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(buildGridProgram, "uHashHalfExtent"), hashHalfExtent)
             GLES31.glDispatchCompute(grainGroups, 1, 1)
             GLES31.glMemoryBarrier(GLES31.GL_SHADER_STORAGE_BARRIER_BIT)
 
@@ -275,6 +282,7 @@ internal class DepthSandGpuSimulator(
             GLES20.glUniform2f(GLES20.glGetUniformLocation(collideProgram, "uPlaneScale"), params.planeScale, params.planeScaleY)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(collideProgram, "uThickness"), params.thickness)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(collideProgram, "uMaxGrains"), maxGrains)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(collideProgram, "uHashHalfExtent"), hashHalfExtent)
             GLES31.glDispatchCompute(grainGroups, 1, 1)
             GLES31.glMemoryBarrier(GLES31.GL_SHADER_STORAGE_BARRIER_BIT)
 
@@ -282,6 +290,8 @@ internal class DepthSandGpuSimulator(
             GLES20.glUniform1f(GLES20.glGetUniformLocation(applyPbdProgram, "uDt"), dt)
             GLES20.glUniform1f(GLES20.glGetUniformLocation(applyPbdProgram, "uDepthStrength"), params.depthStrength)
             GLES20.glUniform2f(GLES20.glGetUniformLocation(applyPbdProgram, "uPlaneScale"), params.planeScale, params.planeScaleY)
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(applyPbdProgram, "uBounds"), boundX, boundY)
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(applyPbdProgram, "uBounce"), bounceFlag)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(applyPbdProgram, "uMaxGrains"), maxGrains)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(applyPbdProgram, "uHeightSide"), heightFieldSide)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(applyPbdProgram, "uHeightTex"), 1)
@@ -421,6 +431,7 @@ internal class DepthSandGpuSimulator(
             uniform float uDt;
             uniform float uDepthStrength;
             uniform vec2 uPlaneScale;
+            uniform vec2 uBounds;
             uniform vec3 uGravity;
             uniform float uWeight;
             uniform float uThickness;
@@ -454,16 +465,19 @@ internal class DepthSandGpuSimulator(
 
                 bool sideMode = (uSideEmissionOnly > 0);
                 bool detachedSide = sideMode && abs(g.posRadius.x) >= 0.99;
+                bool outsideArtwork = !sideMode && (abs(g.posRadius.x) > 1.0 || abs(g.posRadius.y) > 1.0);
                 float sideSign = (g.posRadius.x < 0.0) ? -1.0 : 1.0;
 
-                vec2 hc = sampleHeightAndCavity(
-                    uHeightTex,
-                    uHeightSide,
-                    clamp(g.posRadius.x, -1.0, 1.0),
-                    clamp(g.posRadius.y, -1.0, 1.0)
-                );
-                float surfZ = hc.x * uDepthStrength * 0.58;
-                float cavity = detachedSide ? 0.0 : hc.y;
+                vec2 hc = outsideArtwork
+                    ? vec2(0.0, 0.0)
+                    : sampleHeightAndCavity(
+                        uHeightTex,
+                        uHeightSide,
+                        clamp(g.posRadius.x, -1.0, 1.0),
+                        clamp(g.posRadius.y, -1.0, 1.0)
+                    );
+                float surfZ = outsideArtwork ? 0.0 : (hc.x * uDepthStrength * 0.58);
+                float cavity = (detachedSide || outsideArtwork) ? 0.0 : hc.y;
                 g.meta.w = surfZ;
 
                 float tiltShield = 1.0 - cavity * 0.82;
@@ -531,15 +545,18 @@ internal class DepthSandGpuSimulator(
                     }
                 }
 
-                float eps = 2.0 / float(max(16, uHeightSide));
-                float clampedPx = clamp(g.posRadius.x, -1.0, 1.0);
-                float clampedPy = clamp(g.posRadius.y, -1.0, 1.0);
-                float hL = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx - eps, clampedPy).x * uDepthStrength * 0.58;
-                float hR = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx + eps, clampedPy).x * uDepthStrength * 0.58;
-                float hD = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx, clampedPy - eps).x * uDepthStrength * 0.58;
-                float hU = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx, clampedPy + eps).x * uDepthStrength * 0.58;
-                vec2 wStep = max(vec2(0.0001), 2.0 * eps * effPlane);
-                vec3 surfN = normalize(vec3(-(hR - hL) / wStep.x, -(hU - hD) / wStep.y, 1.0));
+                vec3 surfN = vec3(0.0, 0.0, 1.0);
+                if (!outsideArtwork) {
+                    float eps = 2.0 / float(max(16, uHeightSide));
+                    float clampedPx = clamp(g.posRadius.x, -1.0, 1.0);
+                    float clampedPy = clamp(g.posRadius.y, -1.0, 1.0);
+                    float hL = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx - eps, clampedPy).x * uDepthStrength * 0.58;
+                    float hR = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx + eps, clampedPy).x * uDepthStrength * 0.58;
+                    float hD = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx, clampedPy - eps).x * uDepthStrength * 0.58;
+                    float hU = sampleHeightAndCavity(uHeightTex, uHeightSide, clampedPx, clampedPy + eps).x * uDepthStrength * 0.58;
+                    vec2 wStep = max(vec2(0.0001), 2.0 * eps * effPlane);
+                    surfN = normalize(vec3(-(hR - hL) / wStep.x, -(hU - hD) / wStep.y, 1.0));
+                }
 
                 g.posRadius.x += vel.x * invPlane.x * uDt;
                 g.posRadius.y += vel.y * invPlane.y * uDt;
@@ -585,8 +602,8 @@ internal class DepthSandGpuSimulator(
                 }
 
                 if (!sideMode) {
-                    // Solid walls at [-0.98, 0.98]
-                    g.posRadius.xy = clamp(g.posRadius.xy, vec2(-0.98), vec2(0.98));
+                    // Solid walls at [-uBounds, uBounds]
+                    g.posRadius.xy = clamp(g.posRadius.xy, -uBounds, uBounds);
                 }
                 grains[idx] = g;
             }
@@ -604,6 +621,7 @@ internal class DepthSandGpuSimulator(
             layout(std430, binding = 4) buffer NextGrain { int nextGrain[]; };
 
             uniform int uMaxGrains;
+            uniform float uHashHalfExtent;
 
             void main() {
                 uint idx = gl_GlobalInvocationID.x;
@@ -613,8 +631,9 @@ internal class DepthSandGpuSimulator(
                     nextGrain[idx] = -1;
                     return;
                 }
-                int cx = clamp(int((g.posRadius.x + 1.65) * (64.0 / 3.3)), 0, 63);
-                int cy = clamp(int((g.posRadius.y + 1.65) * (64.0 / 3.3)), 0, 63);
+                float invCell = 64.0 / max(0.5, uHashHalfExtent * 2.0);
+                int cx = clamp(int((g.posRadius.x + uHashHalfExtent) * invCell), 0, 63);
+                int cy = clamp(int((g.posRadius.y + uHashHalfExtent) * invCell), 0, 63);
                 int cell = cy * 64 + cx;
                 nextGrain[idx] = atomicExchange(cellHead[cell], int(idx));
             }
@@ -636,6 +655,7 @@ internal class DepthSandGpuSimulator(
             uniform vec2 uPlaneScale;
             uniform float uThickness;
             uniform int uMaxGrains;
+            uniform float uHashHalfExtent;
 
             void main() {
                 uint idx = gl_GlobalInvocationID.x;
@@ -651,8 +671,9 @@ internal class DepthSandGpuSimulator(
                 float muS = clamp(0.36 * uThickness, 0.08, 1.05);
                 float muD = clamp(0.22 * uThickness, 0.05, 0.80);
 
-                int cx = clamp(int((g.posRadius.x + 1.65) * (64.0 / 3.3)), 0, 63);
-                int cy = clamp(int((g.posRadius.y + 1.65) * (64.0 / 3.3)), 0, 63);
+                float invCell = 64.0 / max(0.5, uHashHalfExtent * 2.0);
+                int cx = clamp(int((g.posRadius.x + uHashHalfExtent) * invCell), 0, 63);
+                int cy = clamp(int((g.posRadius.y + uHashHalfExtent) * invCell), 0, 63);
 
                 vec3 totalCorr = vec3(0.0);
                 float count = 0.0;
@@ -729,6 +750,8 @@ internal class DepthSandGpuSimulator(
             uniform float uDt;
             uniform float uDepthStrength;
             uniform vec2 uPlaneScale;
+            uniform vec2 uBounds;
+            uniform float uBounce;
             uniform int uMaxGrains;
             uniform int uHeightSide;
             uniform sampler2D uHeightTex;
@@ -780,9 +803,12 @@ internal class DepthSandGpuSimulator(
                     return;
                 }
 
-                g.posRadius.xy = clamp(g.posRadius.xy, vec2(-0.98), vec2(0.98));
+                g.posRadius.xy = clamp(g.posRadius.xy, -uBounds, uBounds);
 
-                float surfZ = sampleHeightAndCavity(uHeightTex, uHeightSide, g.posRadius.x, g.posRadius.y).x * uDepthStrength * 0.58;
+                bool outsideArt = (abs(g.posRadius.x) > 1.0 || abs(g.posRadius.y) > 1.0);
+                float surfZ = outsideArt
+                    ? 0.0
+                    : sampleHeightAndCavity(uHeightTex, uHeightSide, g.posRadius.x, g.posRadius.y).x * uDepthStrength * 0.58;
                 g.meta.w = surfZ;
                 float minZ = surfZ + g.posRadius.w;
                 if (g.posRadius.z < minZ) {
@@ -797,10 +823,23 @@ internal class DepthSandGpuSimulator(
                     (g.posRadius.z - pPrev.z) * invDt
                 );
                 float wallEps = 0.00005;
-                if (g.posRadius.x <= -0.98 + wallEps && newVel.x < 0.0) newVel.x = 0.0;
-                if (g.posRadius.x >= 0.98 - wallEps && newVel.x > 0.0) newVel.x = 0.0;
-                if (g.posRadius.y <= -0.98 + wallEps && newVel.y < 0.0) newVel.y = 0.0;
-                if (g.posRadius.y >= 0.98 - wallEps && newVel.y > 0.0) newVel.y = 0.0;
+                bool hitLeft = g.posRadius.x <= -uBounds.x + wallEps;
+                bool hitRight = g.posRadius.x >= uBounds.x - wallEps;
+                bool hitBottom = g.posRadius.y <= -uBounds.y + wallEps;
+                bool hitTop = g.posRadius.y >= uBounds.y - wallEps;
+                if (uBounce > 0.5) {
+                    vec2 prevV = clamp(g.velGlow.xy, vec2(-4.5), vec2(4.5));
+                    float bounce = 0.48;
+                    if (hitLeft && (newVel.x < 0.0 || prevV.x < 0.0)) newVel.x = max(abs(newVel.x), abs(prevV.x)) * bounce;
+                    if (hitRight && (newVel.x > 0.0 || prevV.x > 0.0)) newVel.x = -max(abs(newVel.x), abs(prevV.x)) * bounce;
+                    if (hitBottom && (newVel.y < 0.0 || prevV.y < 0.0)) newVel.y = max(abs(newVel.y), abs(prevV.y)) * bounce;
+                    if (hitTop && (newVel.y > 0.0 || prevV.y > 0.0)) newVel.y = -max(abs(newVel.y), abs(prevV.y)) * bounce;
+                } else {
+                    if (hitLeft && newVel.x < 0.0) newVel.x = 0.0;
+                    if (hitRight && newVel.x > 0.0) newVel.x = 0.0;
+                    if (hitBottom && newVel.y < 0.0) newVel.y = 0.0;
+                    if (hitTop && newVel.y > 0.0) newVel.y = 0.0;
+                }
 
                 g.velGlow.xyz = clamp(newVel, vec3(-4.5), vec3(4.5));
                 grains[idx] = g;

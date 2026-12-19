@@ -31,7 +31,8 @@ internal data class SandPhysicsParams(
     val speed: Float = 1.0f,
     val bassPulseEnabled: Boolean = false,
     val bassPulseMode: SandBassPulseMode = SandBassPulseMode.RIPPLE,
-    val bassPulseStrength: Float = 1.0f
+    val bassPulseStrength: Float = 1.0f,
+    val bounceAtBounds: Boolean = false
 )
 
 internal class DepthHeightField(
@@ -116,6 +117,8 @@ internal class SandPbdSimulation(
     private val nextGrain = IntArray(maxGrains)
 
     private var heightField: DepthHeightField = DepthHeightField.flatDefault()
+    private var hashHalfExtent: Float = DEFAULT_HASH_HALF_EXTENT
+    private var hashInvCell: Float = GRID_DIM / (DEFAULT_HASH_HALF_EXTENT * 2f)
 
     var snareWaveRadius = -1f
         private set
@@ -169,16 +172,20 @@ internal class SandPbdSimulation(
                     ry = ((uY * 2f - 1f) * 0.96f + (s2 - 0.5f) * 0.016f).coerceIn(-WALL_LIMIT, WALL_LIMIT)
                     initVx = sideSign * (0.06f + s1 * 0.08f)
                 } else {
-                    // 2D R2 low-discrepancy scatter across the whole image so all grains cover [-0.96, 0.96] evenly
+                    val limX = initialParams.boundX.coerceAtLeast(WALL_LIMIT)
+                    val limY = initialParams.boundY.coerceAtLeast(WALL_LIMIT)
+                    val spreadFracX = if (limX > WALL_LIMIT + 0.05f) 0.94f else (0.96f / WALL_LIMIT)
+                    val spreadFracY = if (limY > WALL_LIMIT + 0.05f) 0.94f else (0.96f / WALL_LIMIT)
+                    // 2D R2 low-discrepancy scatter across the active sand stage bounds
                     val uX = ((0.5 + i * R2_ALPHA1) % 1.0).toFloat()
                     val uY = ((0.5 + i * R2_ALPHA2) % 1.0).toFloat()
                     val jitterX = (s1 - 0.5f) * 0.016f
                     val jitterY = (s2 - 0.5f) * 0.016f
-                    rx = ((uX * 2f - 1f) * 0.96f + jitterX).coerceIn(-WALL_LIMIT, WALL_LIMIT)
-                    ry = ((uY * 2f - 1f) * 0.96f + jitterY).coerceIn(-WALL_LIMIT, WALL_LIMIT)
+                    rx = ((uX * 2f - 1f) * limX * spreadFracX + jitterX).coerceIn(-limX, limX)
+                    ry = ((uY * 2f - 1f) * limY * spreadFracY + jitterY).coerceIn(-limY, limY)
                     initVx = 0f
                 }
-                val gz = heightField.sampleWorldZ(rx.coerceIn(-1f, 1f), ry.coerceIn(-1f, 1f), initialParams.depthStrength)
+                val gz = sampleStageFloorZ(rx, ry, initialParams.depthStrength, initialParams.sideEmissionOnly)
                 posX[i] = rx
                 posY[i] = ry
                 posZ[i] = gz + radius[i] + s2 * 0.004f
@@ -294,6 +301,11 @@ internal class SandPbdSimulation(
         val planeScaleY = max(0.1f, params.planeScaleY)
         val invPlaneX = 1f / planeScaleX
         val invPlaneY = 1f / planeScaleY
+        val boundX = params.boundX.coerceAtLeast(WALL_LIMIT)
+        val boundY = params.boundY.coerceAtLeast(WALL_LIMIT)
+        val nextHashExtent = max(DEFAULT_HASH_HALF_EXTENT, max(boundX, boundY) + 0.08f)
+        hashHalfExtent = nextHashExtent
+        hashInvCell = GRID_DIM / (nextHashExtent * 2f)
         val weight = params.weight.coerceIn(0.2f, 2.5f)
         val thickness = params.thickness.coerceIn(0.2f, 2.0f)
 
@@ -334,8 +346,9 @@ internal class SandPbdSimulation(
 
             val sideMode = params.sideEmissionOnly
             val detachedSide = sideMode && abs(posX[i]) >= 0.99f
+            val outsideArtwork = abs(posX[i]) > 1f || abs(posY[i]) > 1f
             val sideSign = if (posX[i] < 0f) -1f else 1f
-            val cavity = if (detachedSide) 0f else heightField.sampleNormalizedCavity(posX[i], posY[i])
+            val cavity = if (detachedSide || outsideArtwork) 0f else heightField.sampleNormalizedCavity(posX[i], posY[i])
             val tiltShield = 1f - cavity * 0.82f
             val effGx = if (detachedSide) gWorldX * 0.35f else gWorldX * tiltShield
             val effGy = if (detachedSide) gWorldY * 0.35f else gWorldY * tiltShield
@@ -368,23 +381,33 @@ internal class SandPbdSimulation(
                 }
             }
 
-            // Height-field surface normal from detailed sand height map
-            val hL = heightField.sampleWorldZ(posX[i] - slopeEps, posY[i], params.depthStrength)
-            val hR = heightField.sampleWorldZ(posX[i] + slopeEps, posY[i], params.depthStrength)
-            val hD = heightField.sampleWorldZ(posX[i], posY[i] - slopeEps, params.depthStrength)
-            val hU = heightField.sampleWorldZ(posX[i], posY[i] + slopeEps, params.depthStrength)
-            val worldStepX = max(1e-4f, 2f * slopeEps * planeScaleX)
-            val worldStepY = max(1e-4f, 2f * slopeEps * planeScaleY)
-            val dhdx = (hR - hL) / worldStepX
-            val dhdy = (hU - hD) / worldStepY
+            val nx: Float
+            val ny: Float
+            val nz: Float
+            val surfZ: Float
+            if (outsideArtwork && !sideMode) {
+                nx = 0f
+                ny = 0f
+                nz = 1f
+                surfZ = 0f
+            } else {
+                // Height-field surface normal from detailed sand height map
+                val hL = sampleStageFloorZ(posX[i] - slopeEps, posY[i], params.depthStrength, sideMode)
+                val hR = sampleStageFloorZ(posX[i] + slopeEps, posY[i], params.depthStrength, sideMode)
+                val hD = sampleStageFloorZ(posX[i], posY[i] - slopeEps, params.depthStrength, sideMode)
+                val hU = sampleStageFloorZ(posX[i], posY[i] + slopeEps, params.depthStrength, sideMode)
+                val worldStepX = max(1e-4f, 2f * slopeEps * planeScaleX)
+                val worldStepY = max(1e-4f, 2f * slopeEps * planeScaleY)
+                val dhdx = (hR - hL) / worldStepX
+                val dhdy = (hU - hD) / worldStepY
 
-            val normalLen = sqrt(dhdx * dhdx + dhdy * dhdy + 1f)
-            val nx = -dhdx / normalLen
-            val ny = -dhdy / normalLen
-            val nz = 1f / normalLen
+                val normalLen = sqrt(dhdx * dhdx + dhdy * dhdy + 1f)
+                nx = -dhdx / normalLen
+                ny = -dhdy / normalLen
+                nz = 1f / normalLen
+                surfZ = sampleStageFloorZ(posX[i], posY[i], params.depthStrength, sideMode)
+            }
             surfNormalZ[i] = nz
-
-            val surfZ = heightField.sampleWorldZ(posX[i].coerceIn(-1f, 1f), posY[i].coerceIn(-1f, 1f), params.depthStrength)
             groundZ[i] = surfZ
 
             // Predict position
@@ -437,9 +460,9 @@ internal class SandPbdSimulation(
             }
 
             if (!sideMode) {
-                // Solid walls at [-0.98, 0.98]
-                posX[i] = posX[i].coerceIn(-WALL_LIMIT, WALL_LIMIT)
-                posY[i] = posY[i].coerceIn(-WALL_LIMIT, WALL_LIMIT)
+                // Solid walls at [-boundX, boundX] x [-boundY, boundY]
+                posX[i] = posX[i].coerceIn(-boundX, boundX)
+                posY[i] = posY[i].coerceIn(-boundY, boundY)
             }
         }
 
@@ -449,8 +472,8 @@ internal class SandPbdSimulation(
             rebuildSpatialHash()
             for (i in 0 until maxGrains) {
                 if (state[i] != STATE_ON_STAGE) continue
-                val cx = ((posX[i] + HASH_HALF_EXTENT) * HASH_INV_CELL).toInt().coerceIn(0, GRID_DIM - 1)
-                val cy = ((posY[i] + HASH_HALF_EXTENT) * HASH_INV_CELL).toInt().coerceIn(0, GRID_DIM - 1)
+                val cx = ((posX[i] + hashHalfExtent) * hashInvCell).toInt().coerceIn(0, GRID_DIM - 1)
+                val cy = ((posY[i] + hashHalfExtent) * hashInvCell).toInt().coerceIn(0, GRID_DIM - 1)
 
                 for (dyCell in -1..1) {
                     val nyCell = cy + dyCell
@@ -469,7 +492,8 @@ internal class SandPbdSimulation(
                                     planeScaleX, planeScaleY,
                                     invPlaneX, invPlaneY,
                                     muStatic, muDynamic, params.depthStrength,
-                                    params.sideEmissionOnly
+                                    params.sideEmissionOnly,
+                                    boundX, boundY
                                 )
                             }
                             j = nextGrain[j]
@@ -514,8 +538,8 @@ internal class SandPbdSimulation(
                 continue
             }
 
-            posX[i] = posX[i].coerceIn(-WALL_LIMIT, WALL_LIMIT)
-            posY[i] = posY[i].coerceIn(-WALL_LIMIT, WALL_LIMIT)
+            posX[i] = posX[i].coerceIn(-boundX, boundX)
+            posY[i] = posY[i].coerceIn(-boundY, boundY)
 
             val minZ = groundZ[i] + radius[i] / surfNormalZ[i].coerceAtLeast(0.25f)
             if (posZ[i] < minZ) {
@@ -527,15 +551,40 @@ internal class SandPbdSimulation(
             val vzNew = ((posZ[i] - prevZ[i]) * invDt).coerceIn(-4.5f, 4.5f)
 
             val wallEps = 5e-5f
-            if (posX[i] <= -WALL_LIMIT + wallEps && vxNew < 0f) vxNew = 0f
-            if (posX[i] >= WALL_LIMIT - wallEps && vxNew > 0f) vxNew = 0f
-            if (posY[i] <= -WALL_LIMIT + wallEps && vyNew < 0f) vyNew = 0f
-            if (posY[i] >= WALL_LIMIT - wallEps && vyNew > 0f) vyNew = 0f
+            val hitLeft = posX[i] <= -boundX + wallEps
+            val hitRight = posX[i] >= boundX - wallEps
+            val hitBottom = posY[i] <= -boundY + wallEps
+            val hitTop = posY[i] >= boundY - wallEps
+            if (params.bounceAtBounds) {
+                val rawVx = (velX[i]).coerceIn(-4.5f, 4.5f)
+                val rawVy = (velY[i]).coerceIn(-4.5f, 4.5f)
+                if (hitLeft && (vxNew < 0f || rawVx < 0f)) vxNew = abs(max(abs(vxNew), abs(rawVx))) * BOUNCE_RESTITUTION
+                if (hitRight && (vxNew > 0f || rawVx > 0f)) vxNew = -abs(max(abs(vxNew), abs(rawVx))) * BOUNCE_RESTITUTION
+                if (hitBottom && (vyNew < 0f || rawVy < 0f)) vyNew = abs(max(abs(vyNew), abs(rawVy))) * BOUNCE_RESTITUTION
+                if (hitTop && (vyNew > 0f || rawVy > 0f)) vyNew = -abs(max(abs(vyNew), abs(rawVy))) * BOUNCE_RESTITUTION
+            } else {
+                if (hitLeft && vxNew < 0f) vxNew = 0f
+                if (hitRight && vxNew > 0f) vxNew = 0f
+                if (hitBottom && vyNew < 0f) vyNew = 0f
+                if (hitTop && vyNew > 0f) vyNew = 0f
+            }
 
             velX[i] = vxNew
             velY[i] = vyNew
             velZ[i] = vzNew
         }
+    }
+
+    private fun sampleStageFloorZ(
+        nx: Float,
+        ny: Float,
+        depthStrength: Float,
+        sideEmissionOnly: Boolean
+    ): Float {
+        if (!sideEmissionOnly && (abs(nx) > 1f || abs(ny) > 1f)) {
+            return 0f
+        }
+        return heightField.sampleWorldZ(nx.coerceIn(-1f, 1f), ny.coerceIn(-1f, 1f), depthStrength)
     }
 
     private fun resolveGrainPairPbd(
@@ -548,7 +597,9 @@ internal class SandPbdSimulation(
         muStatic: Float,
         muDynamic: Float,
         depthStrength: Float,
-        sideEmissionOnly: Boolean
+        sideEmissionOnly: Boolean,
+        boundX: Float,
+        boundY: Float
     ) {
         val dxW = (posX[i] - posX[j]) * planeScaleX
         val dyW = (posY[i] - posY[j]) * planeScaleY
@@ -579,8 +630,8 @@ internal class SandPbdSimulation(
         val corrX = nx * halfPen * invPlaneX
         val corrY = ny * halfPen * invPlaneY
         val corrZ = nz * halfPen
-        val clampLimX = if (sideEmissionOnly) SIDE_OUTFLOW_LIMIT else WALL_LIMIT
-        val clampLimY = if (sideEmissionOnly) 1.24f else WALL_LIMIT
+        val clampLimX = if (sideEmissionOnly) SIDE_OUTFLOW_LIMIT else boundX
+        val clampLimY = if (sideEmissionOnly) 1.24f else boundY
 
         posX[i] = (posX[i] + corrX).coerceIn(-clampLimX, clampLimX)
         posY[i] = (posY[i] + corrY).coerceIn(-clampLimY, clampLimY)
@@ -613,16 +664,16 @@ internal class SandPbdSimulation(
             posZ[j] += tanZ * frictionFactor
         }
 
-        groundZ[i] = heightField.sampleWorldZ(posX[i].coerceIn(-1f, 1f), posY[i].coerceIn(-1f, 1f), depthStrength)
-        groundZ[j] = heightField.sampleWorldZ(posX[j].coerceIn(-1f, 1f), posY[j].coerceIn(-1f, 1f), depthStrength)
+        groundZ[i] = sampleStageFloorZ(posX[i], posY[i], depthStrength, sideEmissionOnly)
+        groundZ[j] = sampleStageFloorZ(posX[j], posY[j], depthStrength, sideEmissionOnly)
     }
 
     private fun rebuildSpatialHash() {
         cellHead.fill(-1)
         for (i in 0 until maxGrains) {
             if (state[i] != STATE_ON_STAGE) continue
-            val cx = ((posX[i] + HASH_HALF_EXTENT) * HASH_INV_CELL).toInt().coerceIn(0, GRID_DIM - 1)
-            val cy = ((posY[i] + HASH_HALF_EXTENT) * HASH_INV_CELL).toInt().coerceIn(0, GRID_DIM - 1)
+            val cx = ((posX[i] + hashHalfExtent) * hashInvCell).toInt().coerceIn(0, GRID_DIM - 1)
+            val cy = ((posY[i] + hashHalfExtent) * hashInvCell).toInt().coerceIn(0, GRID_DIM - 1)
             val cellIdx = cy * GRID_DIM + cx
             nextGrain[i] = cellHead[cellIdx]
             cellHead[cellIdx] = i
@@ -676,12 +727,12 @@ internal class SandPbdSimulation(
         const val STATE_ON_STAGE = 1
         const val WALL_LIMIT = 0.98f
         const val SIDE_OUTFLOW_LIMIT = 1.62f
+        const val BOUNCE_RESTITUTION = 0.48f
 
         private const val BASE_GRAVITY_ACCEL = 3.25f
         private const val GRID_DIM = 64
         private const val GRID_CELL_COUNT = GRID_DIM * GRID_DIM
-        private const val HASH_HALF_EXTENT = 1.65f
-        private const val HASH_INV_CELL = GRID_DIM / (HASH_HALF_EXTENT * 2f)
+        private const val DEFAULT_HASH_HALF_EXTENT = 1.65f
 
         // Plastic constant 2D R2 low-discrepancy constants for uniform whole-image grain scatter
         private const val R2_ALPHA1 = 0.7548776662466927
@@ -723,6 +774,8 @@ internal class DepthSandCpuWorker(
 
     private var appliedResetNonce = -1
     private var appliedSideEmissionOnly: Boolean? = null
+    private var appliedBounceAtBounds: Boolean? = null
+    private var appliedBoundX: Float = -1f
 
     @Volatile
     private var pendingHeightField: DepthHeightField? = null
@@ -835,9 +888,16 @@ internal class DepthSandCpuWorker(
             val params = latestParams
             var forcePublish = false
             val resetNonce = pendingResetNonce
-            if (resetNonce != appliedResetNonce || appliedSideEmissionOnly != params.sideEmissionOnly) {
+            val boundsChanged = appliedBoundX > 0f && abs(appliedBoundX - params.boundX) > 0.35f
+            if (resetNonce != appliedResetNonce ||
+                appliedSideEmissionOnly != params.sideEmissionOnly ||
+                appliedBounceAtBounds != params.bounceAtBounds ||
+                boundsChanged
+            ) {
                 appliedResetNonce = resetNonce
                 appliedSideEmissionOnly = params.sideEmissionOnly
+                appliedBounceAtBounds = params.bounceAtBounds
+                appliedBoundX = params.boundX
                 pendingKickStrength = 0f
                 pendingSnareStrength = 0f
                 sim.reset(params)

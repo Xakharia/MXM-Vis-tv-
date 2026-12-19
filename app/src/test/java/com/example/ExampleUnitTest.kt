@@ -2244,4 +2244,104 @@ class ExampleUnitTest {
         assertTrue("Smoke entrance should switch after 4 seconds (cycles=${solver.smokeCycleCount})", solver.smokeCycleCount >= 1)
         assertTrue("New entrance should switch to a different edge ($startEdge -> ${solver.smokeEntranceEdge})", solver.smokeEntranceEdge != startEdge)
     }
+
+    @Test
+    fun landscapeAndTvVisualizerExpansionAndSplitVuLayoutWorkCorrectly() {
+        // 1. Full-viewport plane dims exceed uncropped square album art dims on 16:9 landscape/TV
+        val vpAspect = 16f / 9f
+        val artDims = DepthFieldProcessor.computeUncroppedPlaneDims(
+            artworkAspect = 1.0f,
+            viewportAspect = vpAspect,
+            depthStrength = 1.0f
+        )
+        val vpDims = DepthFieldProcessor.computeViewportPlaneDims(
+            viewportAspect = vpAspect,
+            depthStrength = 1.0f
+        )
+        assertTrue("Viewport half-width (${vpDims.first}) exceeds uncropped artwork (${artDims.first})", vpDims.first > artDims.first * 1.5f)
+        assertTrue("Viewport half-height (${vpDims.second}) covers uncropped artwork (${artDims.second})", vpDims.second >= artDims.second)
+
+        // 2. Landscape sand scatters beyond +/-1.0, uses flat floor outside artwork, and bounces back at walls
+        val side = 32
+        val raisedArt = FloatArray(side * side) { 0.8f }
+        val landParams = SandPhysicsParams(
+            depthStrength = 1.0f,
+            boundX = 2.4f,
+            boundY = 1.4f,
+            gravityX = 0f,
+            gravityY = 0f,
+            gravityZ = -1f,
+            sideEmissionOnly = false,
+            bounceAtBounds = true
+        )
+        val landSand = SandPbdSimulation(maxGrains = 240).apply {
+            setHeightField(DepthHeightField(side, raisedArt))
+            initializeSeedField(landParams, fillRatio = 1.0f)
+        }
+        val outsideCount = (0 until landSand.maxGrains).count { kotlin.math.abs(landSand.posX[it]) > 1.05f }
+        assertTrue("Landscape sand scatters beyond artwork edge (+/-1.0): $outsideCount", outsideCount > 40)
+        for (i in 0 until landSand.maxGrains) {
+            assertTrue("posX[$i] stays within +/-boundX", kotlin.math.abs(landSand.posX[i]) <= landParams.boundX + 0.001f)
+            assertTrue("posY[$i] stays within +/-boundY", kotlin.math.abs(landSand.posY[i]) <= landParams.boundY + 0.001f)
+            if (kotlin.math.abs(landSand.posX[i]) > 1.02f || kotlin.math.abs(landSand.posY[i]) > 1.02f) {
+                assertEquals("Grains outside artwork sit on flat z=0 floor", 0f, landSand.groundZ[i], 0.0001f)
+            }
+        }
+
+        val bounceSand = SandPbdSimulation(maxGrains = 1).apply {
+            setHeightField(DepthHeightField(side, raisedArt))
+            posX[0] = landParams.boundX - 0.02f
+            posY[0] = 0f
+            posZ[0] = radius[0]
+            velX[0] = 4.0f
+            velY[0] = 0f
+            velZ[0] = 0f
+            state[0] = SandPbdSimulation.STATE_ON_STAGE
+        }
+        bounceSand.step(1f / 60f, landParams, solverIterations = 1)
+        assertTrue("Grain hitting right wall stays inside boundX (${bounceSand.posX[0]})", bounceSand.posX[0] <= landParams.boundX + 0.0001f)
+        assertTrue("Grain bounces back with negative velX (${bounceSand.velX[0]})", bounceSand.velX[0] < -0.5f)
+
+        // 3. Landscape 256x128 fluid solver steps cleanly in both smoke and fire modes with anchored side-outflow mask
+        val landFluid = StableFluidSolver2D(width = 256, height = 128)
+        val artUMin = 0.30f
+        val artUMax = 0.70f
+        val smokeLandParams = FireSmokeParams(
+            mode = FluidSolverMode.SMOKE,
+            sideOutflowOnly = true,
+            artRectUMin = artUMin,
+            artRectUMax = artUMax
+        )
+        repeat(6) { landFluid.step(1f / 45f, smokeLandParams) }
+        val midRowIdx = 64 * 256
+        val centerSmoke = landFluid.primaryField[midRowIdx + 128]
+        val outerSideSmoke = max(
+            (10..70).maxOf { x -> landFluid.primaryField[midRowIdx + x] },
+            (185..245).maxOf { x -> landFluid.primaryField[midRowIdx + x] }
+        )
+        assertTrue("Centered artwork interior stays clear in side-outflow landscape smoke ($centerSmoke)", centerSmoke <= 0.02f)
+        assertTrue("Side smoke spreads outside centered artwork ($outerSideSmoke)", outerSideSmoke > 0.05f)
+
+        val fireLandParams = FireSmokeParams(
+            mode = FluidSolverMode.FIRE,
+            fireOrigin = FireOrigin.TOP,
+            artRectUMin = artUMin,
+            artRectVMin = 0.10f,
+            artRectUMax = artUMax,
+            artRectVMax = 0.90f
+        )
+        repeat(6) { landFluid.step(1f / 45f, fireLandParams) }
+        assertTrue("Landscape fire solver remains finite and active", landFluid.primaryField.max().isFinite() && landFluid.primaryField.max() > 0.05f)
+
+        // 4. TV landscape analog stereo VU meters split L left / R right with uncropped centered album art between them
+        val tvSlots = StereoTiltMath.computeSlotBoundsList(1920f, 1080f, centerAlbumSpace = true)
+        assertEquals(2, tvSlots.size)
+        val leftSlot = tvSlots[0].first
+        val rightSlot = tvSlots[1].first
+        val albumRect = StereoTiltMath.computeTvCenterAlbumRect(1920f, 1080f, artworkAspect = 1.0f)
+        assertTrue("Left VU sits left of centered album (${leftSlot.right} <= ${albumRect.left})", leftSlot.right <= albumRect.left)
+        assertTrue("Right VU sits right of centered album (${albumRect.right} <= ${rightSlot.left})", albumRect.right <= rightSlot.left)
+        assertEquals("Album art stays square/uncropped for 1:1 input", albumRect.width, albumRect.height, 0.5f)
+        assertEquals("Album art is horizontally centered on TV", 960f, (albumRect.left + albumRect.right) * 0.5f, 0.5f)
+    }
 }

@@ -5,10 +5,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -77,6 +81,7 @@ fun VisualizerStageHost(
     compactLyrics: Boolean = false,
     trackVideoMotion: Boolean = false,
     isFullscreenStage: Boolean = true,
+    isTvHost: Boolean = false,
     paused: Boolean = false,
     glStartupFailed: Boolean = false,
     onGlStartupFailed: (String) -> Unit = {},
@@ -199,6 +204,7 @@ fun VisualizerStageHost(
                     lyricsState = lyricsState,
                     compactLyrics = compactLyrics,
                     paused = paused,
+                    isTvHost = isTvHost,
                     gravityProvider = readGravity,
                     onGlStartupFailed = { msg ->
                         localGlFailure = true
@@ -238,31 +244,60 @@ fun VisualizerStageHost(
             }
 
             else -> {
-                val artAlpha = config.effectiveAlbumArtVisibility
-                if (artAlpha > 0.005f && albumBitmap != null) {
-                    Image(
-                        bitmap = albumBitmap.asImageBitmap(),
-                        contentDescription = "Album artwork backdrop",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(artAlpha)
-                    )
-                }
+                val isSplitVuStyle = config.activeStyle == VisualizerStyle.VFD_STEREO_VU ||
+                    config.activeStyle == VisualizerStyle.GOLD_WATTS_VU
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val isLandscape = constraints.maxWidth > constraints.maxHeight
+                    val tvSplitVu = isTvHost && isLandscape && isSplitVuStyle
+                    val artAlpha = config.effectiveAlbumArtVisibility
+                    if (!tvSplitVu && artAlpha > 0.005f && albumBitmap != null) {
+                        Image(
+                            bitmap = albumBitmap.asImageBitmap(),
+                            contentDescription = "Album artwork backdrop",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(artAlpha)
+                        )
+                    }
 
-                val calG = if (needsNonDepthGravity) readGravity() else CalibratedGravity()
-                VisualizerCanvas(
-                    frameProvider = frameProvider,
-                    config = config,
-                    phaseProvider = phaseProvider,
-                    peaks = peaks,
-                    albumPrimary = albumColors.first,
-                    albumSecondary = albumColors.second,
-                    albumBitmap = albumBitmap,
-                    gravityX = calG.gx,
-                    gravityY = calG.gy,
-                    modifier = Modifier.fillMaxSize()
-                )
+                    val calG = if (needsNonDepthGravity) readGravity() else CalibratedGravity()
+                    VisualizerCanvas(
+                        frameProvider = frameProvider,
+                        config = config,
+                        phaseProvider = phaseProvider,
+                        peaks = peaks,
+                        albumPrimary = albumColors.first,
+                        albumSecondary = albumColors.second,
+                        albumBitmap = albumBitmap,
+                        gravityX = calG.gx,
+                        gravityY = calG.gy,
+                        isTvHost = isTvHost,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    if (tvSplitVu && albumBitmap != null && !albumBitmap.isRecycled) {
+                        val density = LocalDensity.current
+                        val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
+                        val centerRect = StereoTiltMath.computeTvCenterAlbumRect(
+                            width = constraints.maxWidth.toFloat(),
+                            height = constraints.maxHeight.toFloat(),
+                            artworkAspect = artAspect
+                        )
+                        val leftDp = with(density) { centerRect.left.toDp() }
+                        val topDp = with(density) { centerRect.top.toDp() }
+                        val widthDp = with(density) { centerRect.width.toDp() }
+                        val heightDp = with(density) { centerRect.height.toDp() }
+                        Image(
+                            bitmap = albumBitmap.asImageBitmap(),
+                            contentDescription = "Album artwork",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .offset(x = leftDp, y = topDp)
+                                .size(width = widthDp, height = heightDp)
+                        )
+                    }
+                }
             }
         }
     }
