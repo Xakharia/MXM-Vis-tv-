@@ -38,6 +38,155 @@ internal data class FireSmokeParams(
 )
 
 /**
+ * Normalized obstacle rectangle in solver UV space where u in [0,1] left->right
+ * and v in [0,1] bottom->top (matching StableFluidSolver2D rows).
+ */
+internal data class LyricObstacleRect(
+    val uMin: Float,
+    val vMin: Float,
+    val uMax: Float,
+    val vMax: Float
+)
+
+/**
+ * Lightweight thread-safe registry of live lyric word/line window rects so smoke
+ * solvers can deflect, split, and curl smoothly around rendered lyric text.
+ */
+internal object LyricObstacleBus {
+    private const val MAX_RECTS = 32
+    private const val TTL_MS = 800L
+
+    private data class Entry(
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val updatedAtMs: Long
+    )
+
+    private val lock = Any()
+    private val entries = LinkedHashMap<String, Entry>(MAX_RECTS)
+
+    @Volatile
+    var version: Long = 0L
+        private set
+
+    @Volatile
+    private var stageLeft = 0f
+
+    @Volatile
+    private var stageTop = 0f
+
+    @Volatile
+    private var stageRight = 0f
+
+    @Volatile
+    private var stageBottom = 0f
+
+    fun updateActiveStageWindowBounds(left: Float, top: Float, right: Float, bottom: Float) {
+        if (right - left >= 16f && bottom - top >= 16f) {
+            stageLeft = left
+            stageTop = top
+            stageRight = right
+            stageBottom = bottom
+        }
+    }
+
+    fun snapshotForActiveStage(nowMs: Long = System.currentTimeMillis()): List<LyricObstacleRect> {
+        val r = stageRight
+        val l = stageLeft
+        val b = stageBottom
+        val t = stageTop
+        if (r - l < 16f || b - t < 16f) return emptyList()
+        return snapshotRelativeTo(l, t, r, b, nowMs)
+    }
+
+    fun reportWindowRect(
+        key: String,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        if (right - left < 2f || bottom - top < 2f) {
+            remove(key)
+            return
+        }
+        synchronized(lock) {
+            val prev = entries[key]
+            if (prev != null &&
+                abs(prev.left - left) < 1.5f &&
+                abs(prev.top - top) < 1.5f &&
+                abs(prev.right - right) < 1.5f &&
+                abs(prev.bottom - bottom) < 1.5f
+            ) {
+                entries[key] = prev.copy(updatedAtMs = nowMs)
+                return
+            }
+            if (!entries.containsKey(key) && entries.size >= MAX_RECTS) {
+                val oldestKey = entries.entries.minByOrNull { it.value.updatedAtMs }?.key
+                if (oldestKey != null) entries.remove(oldestKey)
+            }
+            entries[key] = Entry(left, top, right, bottom, nowMs)
+            version++
+        }
+    }
+
+    fun remove(key: String) {
+        synchronized(lock) {
+            if (entries.remove(key) != null) {
+                version++
+            }
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            if (entries.isNotEmpty()) {
+                entries.clear()
+                version++
+            }
+        }
+    }
+
+    fun snapshotRelativeTo(
+        stageLeft: Float,
+        stageTop: Float,
+        stageRight: Float,
+        stageBottom: Float,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<LyricObstacleRect> {
+        val stageW = (stageRight - stageLeft).coerceAtLeast(1f)
+        val stageH = (stageBottom - stageTop).coerceAtLeast(1f)
+        synchronized(lock) {
+            if (entries.isEmpty()) return emptyList()
+            val it = entries.entries.iterator()
+            var removedAny = false
+            val out = ArrayList<LyricObstacleRect>(entries.size)
+            while (it.hasNext()) {
+                val e = it.next().value
+                if (nowMs - e.updatedAtMs > TTL_MS) {
+                    it.remove()
+                    removedAny = true
+                    continue
+                }
+                val uMin = ((e.left - stageLeft) / stageW).coerceIn(0f, 1f)
+                val uMax = ((e.right - stageLeft) / stageW).coerceIn(0f, 1f)
+                // Flip Y so solver v=0 is stage bottom and v=1 is stage top
+                val vMin = (1f - (e.bottom - stageTop) / stageH).coerceIn(0f, 1f)
+                val vMax = (1f - (e.top - stageTop) / stageH).coerceIn(0f, 1f)
+                if (uMax - uMin > 0.01f && vMax - vMin > 0.01f) {
+                    out.add(LyricObstacleRect(uMin, vMin, uMax, vMax))
+                }
+            }
+            if (removedAny) version++
+            return out
+        }
+    }
+}
+
+/**
  * Pure-Kotlin 2D Eulerian Stable Fluids solver at 128x256 resolution:
  * - Semi-Lagrangian velocity & scalar advection
  * - Vorticity confinement for gentle curling flames and dense heavy gas eddies
@@ -94,25 +243,40 @@ internal class StableFluidSolver2D(
     private var lastObsUMax = -1f
     private var lastObsVMax = -1f
 
+    private val lyricGradX = FloatArray(size)
+    private val lyricGradY = FloatArray(size)
+    private val lyricEdge = FloatArray(size)
+    private val lyricElev = FloatArray(size)
+    private var hasLyricObstacles = false
+
     private var simTimeSec = 0f
     private var activeMode = FluidSolverMode.FIRE
     private var activeSideOutflow = false
     private var activeFireOrigin = FireOrigin.SIDES_AND_TOP
 
     private val smokeRng = Random(1337)
-    private var smokeCycleTimerSec = 0f
     var smokeCycleCount = 0
         private set
     var smokeEntranceEdge = 0
         private set
     var smokeEntrancePos = 0.5f
         private set
+    var smokePerimeterPos = 0.35f
+        private set
+    private var smokePerimeterDir = 1f
+    private var smokePerimeterSpeed = 0.32f
+    private var smokeTargetSpeed = 0.36f
+    private var smokeWanderRetargetTimer = 0f
+    private var smokeTargetU = 0.5f
+    private var smokeTargetV = 0.5f
+    private var smokeGoalTargetU = 0.5f
+    private var smokeGoalTargetV = 0.5f
     private var smokeAimDirX = 1f
     private var smokeAimDirY = 0f
-    private var smokeEntranceSpread = 0.11f
+    private var smokeEntranceSpread = 0.12f
 
     init {
-        pickNextSmokeEntrance(initial = true)
+        initContinuousSmokeEmitter()
     }
 
     fun setObstacleField(heights: FloatArray, side: Int) {
@@ -120,6 +284,74 @@ internal class StableFluidSolver2D(
         rawObsHeights = heights
         rawObsSide = side
         lastObsUMin = -1f
+    }
+
+    /**
+     * Rasterizes normalized lyric word/line obstacle rectangles into a soft beveled
+     * elevation field so smoke bends, splits, and curls smoothly around words.
+     */
+    fun setLyricObstacles(rects: List<LyricObstacleRect>) {
+        if (rects.isEmpty()) {
+            if (hasLyricObstacles) {
+                lyricEdge.fill(0f)
+                lyricGradX.fill(0f)
+                lyricGradY.fill(0f)
+                hasLyricObstacles = false
+            }
+            return
+        }
+        lyricElev.fill(0f)
+        val padU = 0.018f
+        val padV = 0.018f
+        val featherU = 0.022f
+        val featherV = 0.022f
+        val invW = 1f / (width - 1f)
+        val invH = 1f / (height - 1f)
+        for (r in rects) {
+            val u0 = (r.uMin - padU).coerceIn(0f, 1f)
+            val u1 = (r.uMax + padU).coerceIn(0f, 1f)
+            val v0 = (r.vMin - padV).coerceIn(0f, 1f)
+            val v1 = (r.vMax + padV).coerceIn(0f, 1f)
+            if (u1 - u0 < 0.008f || v1 - v0 < 0.008f) continue
+            val xStart = (u0 * (width - 1)).toInt().coerceIn(1, width - 2)
+            val xEnd = (u1 * (width - 1)).toInt().coerceIn(xStart, width - 2)
+            val yStart = (v0 * (height - 1)).toInt().coerceIn(1, height - 2)
+            val yEnd = (v1 * (height - 1)).toInt().coerceIn(yStart, height - 2)
+            for (y in yStart..yEnd) {
+                val v = y * invH
+                val dv = min(v - v0, v1 - v)
+                val fy = (dv / featherV).coerceIn(0f, 1f)
+                val row = y * width
+                for (x in xStart..xEnd) {
+                    val u = x * invW
+                    val du = min(u - u0, u1 - u)
+                    val fx = (du / featherU).coerceIn(0f, 1f)
+                    val elev = min(fx, fy)
+                    val idx = row + x
+                    if (elev > lyricElev[idx]) lyricElev[idx] = elev
+                }
+            }
+        }
+        lyricGradX.fill(0f)
+        lyricGradY.fill(0f)
+        lyricEdge.fill(0f)
+        var anyEdge = false
+        for (y in 1 until height - 1) {
+            val row = y * width
+            for (x in 1 until width - 1) {
+                val idx = row + x
+                val gx = (lyricElev[idx + 1] - lyricElev[idx - 1]) * 0.5f
+                val gy = (lyricElev[idx + width] - lyricElev[idx - width]) * 0.5f
+                val mag = sqrt(gx * gx + gy * gy)
+                if (mag > 0.006f) {
+                    lyricGradX[idx] = gx / mag
+                    lyricGradY[idx] = gy / mag
+                    lyricEdge[idx] = (mag * 7.5f).coerceIn(0f, 1f)
+                    anyEdge = true
+                }
+            }
+        }
+        hasLyricObstacles = anyEdge
     }
 
     private fun rebuildObstacleMapIfNeeded(uMin: Float, vMin: Float, uMax: Float, vMax: Float) {
@@ -200,39 +432,85 @@ internal class StableFluidSolver2D(
         }
     }
 
-    private fun pickNextSmokeEntrance(initial: Boolean = false) {
-        val prevEdge = smokeEntranceEdge
-        val nextEdge = if (initial) {
-            smokeRng.nextInt(4)
-        } else {
-            // Pick a different edge so each 4s spot visibly originates from a fresh direction
-            val offset = 1 + smokeRng.nextInt(3)
-            (prevEdge + offset) % 4
-        }
-        smokeEntranceEdge = nextEdge
-        smokeEntrancePos = 0.24f + smokeRng.nextFloat() * 0.52f
-        smokeEntranceSpread = 0.11f + smokeRng.nextFloat() * 0.05f
+    private fun initContinuousSmokeEmitter() {
+        smokePerimeterPos = smokeRng.nextFloat() * 4f
+        smokePerimeterDir = if (smokeRng.nextBoolean()) 1f else -1f
+        smokePerimeterSpeed = 0.28f + smokeRng.nextFloat() * 0.22f
+        smokeTargetSpeed = smokePerimeterSpeed
+        smokeWanderRetargetTimer = 1.6f + smokeRng.nextFloat() * 1.4f
+        smokeGoalTargetU = 0.34f + smokeRng.nextFloat() * 0.32f
+        smokeGoalTargetV = 0.34f + smokeRng.nextFloat() * 0.32f
+        smokeTargetU = smokeGoalTargetU
+        smokeTargetV = smokeGoalTargetV
+        smokeEntranceSpread = 0.12f + smokeRng.nextFloat() * 0.03f
+        updateSmokeEmitterDerivedState()
+    }
 
-        val startU: Float
-        val startV: Float
-        when (nextEdge) {
-            0 -> { startU = 0.08f; startV = smokeEntrancePos } // Left edge
-            1 -> { startU = 0.92f; startV = smokeEntrancePos } // Right edge
-            2 -> { startU = smokeEntrancePos; startV = 0.08f } // Bottom edge
-            else -> { startU = smokeEntrancePos; startV = 0.92f } // Top edge
+    /**
+     * Maps continuous perimeter parameter p in [0, 4) clockwise with exact corner continuity:
+     * [0..1) Left (bottom->top), [1..2) Top (left->right), [2..3) Right (top->bottom), [3..4) Bottom (right->left).
+     */
+    fun getSmokeEmitterUv(): Pair<Float, Float> {
+        val p = ((smokePerimeterPos % 4f) + 4f) % 4f
+        val seg = p.toInt().coerceIn(0, 3)
+        val frac = (p - seg).coerceIn(0f, 1f)
+        val margin = 0.06f
+        val span = 0.88f
+        return when (seg) {
+            0 -> margin to (margin + frac * span)          // Left edge: bottom-left -> top-left
+            1 -> (margin + frac * span) to (margin + span) // Top edge: top-left -> top-right
+            2 -> (margin + span) to (margin + (1f - frac) * span) // Right edge: top-right -> bottom-right
+            else -> (margin + (1f - frac) * span) to margin       // Bottom edge: bottom-right -> bottom-left
         }
-        // Aim smoothly through the artwork center with slight randomized angle offset
-        val targetU = 0.5f + (smokeRng.nextFloat() - 0.5f) * 0.34f
-        val targetV = 0.5f + (smokeRng.nextFloat() - 0.5f) * 0.34f
-        val dx = targetU - startU
-        val dy = targetV - startV
+    }
+
+    private fun updateSmokeEmitterDerivedState() {
+        val p = ((smokePerimeterPos % 4f) + 4f) % 4f
+        val seg = p.toInt().coerceIn(0, 3)
+        val frac = (p - seg).coerceIn(0f, 1f)
+        smokeEntranceEdge = when (seg) {
+            0 -> 0 // Left
+            1 -> 3 // Top
+            2 -> 1 // Right
+            else -> 2 // Bottom
+        }
+        smokeEntrancePos = when (seg) {
+            0, 1 -> frac
+            else -> 1f - frac
+        }
+        val (startU, startV) = getSmokeEmitterUv()
+        val dx = smokeTargetU - startU
+        val dy = smokeTargetV - startV
         val len = sqrt(dx * dx + dy * dy).coerceAtLeast(0.01f)
         smokeAimDirX = dx / len
         smokeAimDirY = dy / len
-        smokeCycleTimerSec = 0f
-        if (!initial) {
+    }
+
+    private fun advanceContinuousSmokeEmitter(dt: Float) {
+        val prevSeg = ((((smokePerimeterPos % 4f) + 4f) % 4f).toInt()).coerceIn(0, 3)
+        smokeWanderRetargetTimer -= dt
+        if (smokeWanderRetargetTimer <= 0f) {
+            smokeWanderRetargetTimer = 1.4f + smokeRng.nextFloat() * 1.9f
+            smokeTargetSpeed = 0.24f + smokeRng.nextFloat() * 0.34f
+            if (smokeRng.nextFloat() < 0.28f) {
+                smokePerimeterDir = -smokePerimeterDir
+            }
+            smokeGoalTargetU = 0.28f + smokeRng.nextFloat() * 0.44f
+            smokeGoalTargetV = 0.28f + smokeRng.nextFloat() * 0.44f
+            smokeEntranceSpread = 0.11f + smokeRng.nextFloat() * 0.04f
+        }
+        val blend = (dt * 1.4f).coerceIn(0f, 1f)
+        smokePerimeterSpeed += (smokeTargetSpeed - smokePerimeterSpeed) * blend
+        smokeTargetU += (smokeGoalTargetU - smokeTargetU) * (dt * 0.85f).coerceIn(0f, 1f)
+        smokeTargetV += (smokeGoalTargetV - smokeTargetV) * (dt * 0.85f).coerceIn(0f, 1f)
+
+        val wobble = sin(simTimeSec * 0.9f) * 0.08f
+        smokePerimeterPos = (((smokePerimeterPos + (smokePerimeterSpeed + wobble) * smokePerimeterDir * dt) % 4f) + 4f) % 4f
+        val nextSeg = smokePerimeterPos.toInt().coerceIn(0, 3)
+        if (nextSeg != prevSeg) {
             smokeCycleCount++
         }
+        updateSmokeEmitterDerivedState()
     }
 
     fun clear() {
@@ -289,18 +567,9 @@ internal class StableFluidSolver2D(
                 }
             }
         } else {
-            // Start with an incoming mist plume already entering from the first random spot
-            pickNextSmokeEntrance(initial = true)
-            val startU = when (smokeEntranceEdge) {
-                0 -> 0.06f
-                1 -> 0.94f
-                else -> smokeEntrancePos
-            }
-            val startV = when (smokeEntranceEdge) {
-                2 -> 0.06f
-                3 -> 0.94f
-                else -> smokeEntrancePos
-            }
+            // Start with an incoming mist plume already entering from the continuous perimeter emitter
+            initContinuousSmokeEmitter()
+            val (startU, startV) = getSmokeEmitterUv()
             for (y in 1 until height - 1) {
                 val ny = y / (height - 1f)
                 val row = y * width
@@ -420,10 +689,7 @@ internal class StableFluidSolver2D(
                     params.artRectUMax,
                     params.artRectVMax
                 )
-                smokeCycleTimerSec += dt
-                if (smokeCycleTimerSec >= SMOKE_ENTRANCE_INTERVAL_SEC) {
-                    pickNextSmokeEntrance(initial = false)
-                }
+                advanceContinuousSmokeEmitter(dt)
                 injectRandomEntranceSmoke(dt, amount, refill, weight)
                 applySmokeCrossFlowAndObstacleMorph(
                     tiltVelX = params.tiltVelX,
@@ -632,31 +898,15 @@ internal class StableFluidSolver2D(
 
     private fun injectRandomEntranceSmoke(dt: Float, amount: Float, refill: Float, weight: Float) {
         if (refill <= 0.005f) return
-        // Emit strongly during the first 2.9s of each 4s cycle, then taper cleanly so the plume crosses & fades out
-        val cycleFrac = (smokeCycleTimerSec / SMOKE_ENTRANCE_INTERVAL_SEC).coerceIn(0f, 1f)
-        val pulseEnv = when {
-            cycleFrac < 0.12f -> cycleFrac / 0.12f
-            cycleFrac < 0.72f -> 1f
-            cycleFrac < 0.92f -> 1f - (cycleFrac - 0.72f) / 0.20f
-            else -> 0f
-        }.coerceIn(0f, 1f)
-        if (pulseEnv <= 0.01f) return
+        // Continuous breathing plume as the emitter glides smoothly around all 4 edges
+        val pulseEnv = (0.76f + 0.24f * sin(simTimeSec * 1.15f)).coerceIn(0.45f, 1f)
 
-        val startU = when (smokeEntranceEdge) {
-            0 -> 0.09f
-            1 -> 0.91f
-            else -> smokeEntrancePos
-        }
-        val startV = when (smokeEntranceEdge) {
-            2 -> 0.09f
-            3 -> 0.91f
-            else -> smokeEntrancePos
-        }
+        val (startU, startV) = getSmokeEmitterUv()
         val perpX = -smokeAimDirY
         val perpY = smokeAimDirX
-        val sway = sin(simTimeSec * 2.1f) * 0.025f
-        val emitterU = (startU + perpX * sway).coerceIn(0.06f, 0.94f)
-        val emitterV = (startV + perpY * sway).coerceIn(0.06f, 0.94f)
+        val sway = sin(simTimeSec * 2.1f) * 0.022f
+        val emitterU = (startU + perpX * sway).coerceIn(0.04f, 0.96f)
+        val emitterV = (startV + perpY * sway).coerceIn(0.04f, 0.96f)
 
         val spread = smokeEntranceSpread
         val minX = ((emitterU - spread) * (width - 1)).toInt().coerceIn(2, width - 3)
@@ -721,26 +971,32 @@ internal class StableFluidSolver2D(
                 var vx = velX[idx] + (smokeAimDirX * ambientDrift + gx * 3.2f * weight + swipePushX + swirlX) * dt
                 var vy = velY[idx] + (smokeAimDirY * ambientDrift + gy * 3.2f * weight + swipePushY + swirlY) * dt
 
-                // When hitting image border or raised artwork contours, bend tangentially & curl to morph shape!
-                val edge = obsEdge[idx]
+                // When hitting image border, raised artwork contours, or live lyric word boxes,
+                // bend tangentially & curl so plumes visibly split and morph around obstacles.
+                val artEdge = obsEdge[idx]
+                val txtEdge = if (hasLyricObstacles) lyricEdge[idx] else 0f
+                val useLyric = txtEdge >= artEdge
+                val edge = if (useLyric) txtEdge else artEdge
                 if (edge > 0.04f) {
-                    val ox = obsGradX[idx]
-                    val oy = obsGradY[idx]
+                    val ox = if (useLyric) lyricGradX[idx] else obsGradX[idx]
+                    val oy = if (useLyric) lyricGradY[idx] else obsGradY[idx]
                     val vDotN = vx * ox + vy * oy
-                    // Only deflect incoming flow hitting a raised slope/contour
+                    // Deflect incoming flow hitting a raised slope/contour or word boundary
                     if (vDotN > 0f) {
-                        val deflect = (0.58f + 0.34f * edge).coerceIn(0f, 0.92f)
+                        val deflectStrength = if (useLyric) 0.70f + 0.26f * edge else 0.58f + 0.34f * edge
+                        val deflect = deflectStrength.coerceIn(0f, 0.96f)
                         vx -= ox * vDotN * deflect
                         vy -= oy * vDotN * deflect
                         // Peel around the contour tangentially + inject billowing curl so the plume splits & morphs
                         val speed = sqrt(vx * vx + vy * vy).coerceAtLeast(0.5f)
                         val tangSign = if (vx * (-oy) + vy * ox >= 0f) 1f else -1f
-                        val curlBoost = (speed * 0.75f + 1.8f) * edge * dt * (1.25f / thickness.coerceAtLeast(0.5f))
+                        val curlGain = if (useLyric) 2.6f else 1.8f
+                        val curlBoost = (speed * 0.80f + curlGain) * edge * dt * (1.25f / thickness.coerceAtLeast(0.5f))
                         vx += -oy * tangSign * curlBoost
                         vy += ox * tangSign * curlBoost
                     }
-                    // Extra subtle turbulent breakup along detailed edges
-                    val flutter = sin(nx * 14f + ny * 11f + simTimeSec * 3.2f) * edge * 1.6f * dt
+                    // Extra subtle turbulent breakup along detailed edges & words
+                    val flutter = sin(nx * 14f + ny * 11f + simTimeSec * 3.2f) * edge * (if (useLyric) 2.1f else 1.6f) * dt
                     vx += -oy * flutter
                     vy += ox * flutter
                 }
@@ -762,14 +1018,11 @@ internal class StableFluidSolver2D(
                 val edgeX = min(u, 1f - u)
                 val marginDist = min(edgeX, edgeY)
                 if (marginDist < 0.065f) {
-                    // Don't fade out directly on top of the active emitter spot
-                    val isNearEntrance = when (smokeEntranceEdge) {
-                        0 -> u < 0.16f && abs(v - smokeEntrancePos) < smokeEntranceSpread * 1.6f
-                        1 -> u > 0.84f && abs(v - smokeEntrancePos) < smokeEntranceSpread * 1.6f
-                        2 -> v < 0.16f && abs(u - smokeEntrancePos) < smokeEntranceSpread * 1.6f
-                        else -> v > 0.84f && abs(u - smokeEntrancePos) < smokeEntranceSpread * 1.6f
-                    }
-                    if (!isNearEntrance) {
+                    val (emitU, emitV) = getSmokeEmitterUv()
+                    val du = u - emitU
+                    val dv = v - emitV
+                    val nearRad = smokeEntranceSpread * 1.85f
+                    if (du * du + dv * dv > nearRad * nearRad) {
                         val idx = row + x
                         primaryField[idx] *= fadeRate
                         secondaryField[idx] *= fadeRate
@@ -1076,6 +1329,56 @@ internal class StableFluidSolver2D(
         outBuffer.position(0)
     }
 
+    /**
+     * Packs smoke into two ARGB_8888 pixel arrays flipped top-down for Android Bitmap display:
+     * - [backPixels]: dense primary smoke body behind lyric text (with subtle contour edge highlights)
+     * - [frontPixels]: wispy translucent foreground curl veil passing in front of lyric text
+     */
+    fun packDualLayerArgb(backPixels: IntArray, frontPixels: IntArray, opacity: Float = 0.80f) {
+        val op = opacity.coerceIn(0f, 1f)
+        for (y in 0 until height) {
+            val srcRow = (height - 1 - y) * width
+            val dstRow = y * width
+            for (x in 0 until width) {
+                val srcIdx = srcRow + x
+                val dstIdx = dstRow + x
+                val d = primaryField[srcIdx].coerceIn(0f, 1.5f)
+                val sec = secondaryField[srcIdx].coerceIn(0f, 1.4f)
+                if (d <= 0.015f && sec <= 0.02f) {
+                    backPixels[dstIdx] = 0
+                    frontPixels[dstIdx] = 0
+                    continue
+                }
+                val curlAmt = min(1f, abs(curl[srcIdx]) * 0.22f)
+                val edgeHit = if (hasLyricObstacles) max(obsEdge[srcIdx], lyricEdge[srcIdx]) else obsEdge[srcIdx]
+
+                // Back body: cool misty grey-white plume, soft contrast near obstacles
+                val backNorm = ((d * 1.15f + sec * 0.28f) * (1f + edgeHit * 0.22f)).coerceIn(0f, 1f)
+                val backA = (backNorm * 0.65f + sqrt(backNorm) * 0.35f) * op * 205f
+                val backAi = backA.toInt().coerceIn(0, 225)
+                if (backAi > 2) {
+                    val lum = (178f + 60f * backNorm + 18f * curlAmt).toInt().coerceIn(148, 250)
+                    val b = (lum + 6).coerceAtMost(255)
+                    backPixels[dstIdx] = (backAi shl 24) or (lum shl 16) or (lum shl 8) or b
+                } else {
+                    backPixels[dstIdx] = 0
+                }
+
+                // Front veil: wispy thinner curls passing in front of words while preserving legibility
+                val wispMask = ((d - 0.14f) * 1.05f + sec * 0.38f + curlAmt * 0.30f + edgeHit * 0.18f).coerceIn(0f, 1f)
+                val frontA = (wispMask * 0.72f + wispMask * wispMask * 0.28f) * op * 92f
+                val frontAi = frontA.toInt().coerceIn(0, 105)
+                if (frontAi > 2) {
+                    val lum = (210f + 36f * wispMask + 10f * curlAmt).toInt().coerceIn(188, 255)
+                    val b = (lum + 6).coerceAtMost(255)
+                    frontPixels[dstIdx] = (frontAi shl 24) or (lum shl 16) or (lum shl 8) or b
+                } else {
+                    frontPixels[dstIdx] = 0
+                }
+            }
+        }
+    }
+
     private fun swapPrimary() {
         val t = primaryField; primaryField = primaryField0; primaryField0 = t
     }
@@ -1238,6 +1541,9 @@ internal class DepthFireSmokeWorker(
             }
 
             val params = latestParams
+            if (params.mode == FluidSolverMode.SMOKE && !params.sideOutflowOnly) {
+                solver.setLyricObstacles(LyricObstacleBus.snapshotForActiveStage())
+            }
             val kick = pendingKick
             if (kick > 0.01f) {
                 pendingKick = 0f

@@ -88,6 +88,7 @@ fun VisualizerStageHost(
     videoFitMode: VideoFitMode = VideoFitMode.AUTO_ROTATE_FILL,
     onVideoError: ((com.example.model.VisualizerVideoItem) -> Unit)? = null,
     stageFallbackContent: (@Composable () -> Unit)? = null,
+    globalSmokeController: GlobalSmokeController? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -175,7 +176,11 @@ fun VisualizerStageHost(
         sensorTracker.latestGravity
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .bindGlobalSmokeStage(globalSmokeController, config)
+    ) {
         when {
             config.activeStyle.isDepthFamily -> {
                 DepthVisualizerSurface(
@@ -299,6 +304,14 @@ fun VisualizerStageHost(
                 }
             }
         }
+
+        if (globalSmokeController != null) {
+            GlobalSmokeCanvasLayer(
+                controller = globalSmokeController,
+                layer = GlobalSmokeLayer.BACK,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -388,6 +401,12 @@ fun StageLivePreviewBox(
         Color(config.backgroundHex)
     }
 
+    val previewSmokeController = rememberGlobalSmokeController(
+        config = config,
+        albumBitmap = albumBitmap,
+        paused = false
+    )
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = bgColor,
@@ -412,6 +431,7 @@ fun StageLivePreviewBox(
                 trackVideoMotion = false,
                 isFullscreenStage = false,
                 paused = false,
+                globalSmokeController = previewSmokeController,
                 stageFallbackContent = {
                     Box(
                         modifier = Modifier
@@ -508,6 +528,12 @@ fun StageLivePreviewBox(
                     }
                 }
             }
+
+            GlobalSmokeCanvasLayer(
+                controller = previewSmokeController,
+                layer = GlobalSmokeLayer.FRONT,
+                modifier = Modifier.fillMaxSize()
+            )
 
             Surface(
                 shape = RoundedCornerShape(50),

@@ -560,6 +560,11 @@ private fun VisualizerStageCard(
     }
 
     val hasActivePreview by StagePreviewArbitrator.hasActivePreview.collectAsStateWithLifecycle()
+    val cardSmokeController = rememberGlobalSmokeController(
+        config = config,
+        albumBitmap = albumBitmap,
+        paused = hasActivePreview
+    )
     val allowTiltGesture = config.activeStyle.isDepthFamily ||
         (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
         (config.showLyricsOverlay && lyricsState.lyrics != null)
@@ -608,6 +613,7 @@ private fun VisualizerStageCard(
                 trackVideoMotion = false,
                 isFullscreenStage = false,
                 paused = hasActivePreview,
+                globalSmokeController = cardSmokeController,
                 stageFallbackContent = {
                     if (videoPreviewThumb != null) {
                         Image(
@@ -722,6 +728,12 @@ private fun VisualizerStageCard(
                     )
                 }
             }
+
+            GlobalSmokeCanvasLayer(
+                controller = cardSmokeController,
+                layer = GlobalSmokeLayer.FRONT,
+                modifier = Modifier.fillMaxSize()
+            )
 
             AnimatedVisibility(
                 visible = bigLyricFeedback != null,
@@ -1176,6 +1188,67 @@ private fun VisualizerCustomizationSheet(
                         albumArtVisibility = v.coerceIn(0f, 1f),
                         showAlbumArtBg = v > 0.005f
                     )
+                }
+            }
+        }
+        ToggleRow("Global Smoke Overlay", config.globalSmokeEnabled) { checked ->
+            onUpdateConfig { it.copy(globalSmokeEnabled = checked) }
+        }
+        if (config.globalSmokeEnabled && !style.isDepthFamily) {
+            val smoke = config.smokePhysics
+            SliderParam(
+                label = "Smoke Amount",
+                value = smoke.amount,
+                range = 0.1f..1.5f,
+                sliderModifier = Modifier.testTag("global_smoke_amount_slider"),
+                valueText = "${(smoke.amount * 100f).toInt()}%"
+            ) { v ->
+                onUpdateConfig {
+                    it.copy(smokePhysics = it.smokePhysics.copy(amount = v.coerceIn(0.1f, 1.5f)))
+                }
+            }
+            SliderParam(
+                label = "Smoke Opacity",
+                value = smoke.opacity,
+                range = 0f..1f,
+                sliderModifier = Modifier.testTag("global_smoke_opacity_slider"),
+                valueText = "${(smoke.opacity * 100f).toInt()}%"
+            ) { v ->
+                onUpdateConfig {
+                    it.copy(smokePhysics = it.smokePhysics.copy(opacity = v.coerceIn(0f, 1f)))
+                }
+            }
+            SliderParam(
+                label = "Smoke Weight",
+                value = smoke.weight,
+                range = 0.2f..2.5f,
+                sliderModifier = Modifier.testTag("global_smoke_weight_slider"),
+                valueText = "%.2fx".format(Locale.US, smoke.weight)
+            ) { v ->
+                onUpdateConfig {
+                    it.copy(smokePhysics = it.smokePhysics.copy(weight = v.coerceIn(0.2f, 2.5f)))
+                }
+            }
+            SliderParam(
+                label = "Smoke Thickness",
+                value = smoke.thickness,
+                range = 0.2f..2.0f,
+                sliderModifier = Modifier.testTag("global_smoke_thickness_slider"),
+                valueText = "%.2fx".format(Locale.US, smoke.thickness)
+            ) { v ->
+                onUpdateConfig {
+                    it.copy(smokePhysics = it.smokePhysics.copy(thickness = v.coerceIn(0.2f, 2.0f)))
+                }
+            }
+            SliderParam(
+                label = "Smoke Refill Speed",
+                value = smoke.refillSpeed,
+                range = 0f..2.5f,
+                sliderModifier = Modifier.testTag("global_smoke_refill_slider"),
+                valueText = "%.2fx".format(Locale.US, smoke.refillSpeed)
+            ) { v ->
+                onUpdateConfig {
+                    it.copy(smokePhysics = it.smokePhysics.copy(refillSpeed = v.coerceIn(0f, 2.5f)))
                 }
             }
         }
@@ -1748,6 +1821,11 @@ private fun FullscreenVisualizerStage(
     val activeLyric = lyricsState.lyrics?.lines?.getOrNull(activeIdx)?.text
 
     val hasActivePreview by StagePreviewArbitrator.hasActivePreview.collectAsStateWithLifecycle()
+    val fullscreenSmokeController = rememberGlobalSmokeController(
+        config = config,
+        albumBitmap = albumBitmap,
+        paused = hasActivePreview
+    )
     val allowTiltGesture = config.activeStyle.isDepthFamily ||
         (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
         (config.showLyricsOverlay && lyricsState.lyrics != null)
@@ -1800,6 +1878,7 @@ private fun FullscreenVisualizerStage(
                 trackVideoMotion = config.lyricEngineStyle == LyricEngineStyle.KINETIC && config.cinemaMatchVideoMotion,
                 isFullscreenStage = true,
                 paused = hasActivePreview,
+                globalSmokeController = fullscreenSmokeController,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1897,6 +1976,12 @@ private fun FullscreenVisualizerStage(
                 }
             }
         }
+
+        GlobalSmokeCanvasLayer(
+            controller = fullscreenSmokeController,
+            layer = GlobalSmokeLayer.FRONT,
+            modifier = Modifier.fillMaxSize()
+        )
 
         androidx.compose.animation.AnimatedVisibility(
             visible = bigLyricFeedback != null,

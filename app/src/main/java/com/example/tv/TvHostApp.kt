@@ -68,8 +68,11 @@ import com.example.ui.lyrics.BigVisualizerLyricsOverlay
 import com.example.ui.lyrics.CinemaKineticLyricsOverlay
 import com.example.ui.lyrics.ModernKineticLyricsOverlay
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.visualizer.GlobalSmokeCanvasLayer
+import com.example.ui.visualizer.GlobalSmokeLayer
 import com.example.ui.visualizer.VideoFitMode
 import com.example.ui.visualizer.VisualizerStageHost
+import com.example.ui.visualizer.rememberGlobalSmokeController
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -266,6 +269,12 @@ fun TvHostApp(
         } else frame
     }
 
+    val tvSmokeController = rememberGlobalSmokeController(
+        config = config,
+        albumBitmap = albumBitmap,
+        paused = false
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -289,6 +298,7 @@ fun TvHostApp(
             isTvHost = true,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
             onVideoError = { badVideo -> viewModel.handleTvVideoPlaybackError(badVideo) },
+            globalSmokeController = tvSmokeController,
             modifier = Modifier
                 .fillMaxSize()
                 .focusRequester(stageFocus)
@@ -423,6 +433,13 @@ fun TvHostApp(
                 }
             }
         }
+
+        // Foreground wispy smoke curls drifting across the lyrics while keeping text legible
+        GlobalSmokeCanvasLayer(
+            controller = tvSmokeController,
+            layer = GlobalSmokeLayer.FRONT,
+            modifier = Modifier.fillMaxSize()
+        )
 
         // 3) Waiting & Pairing Overlay (when no phone connected)
         AnimatedVisibility(

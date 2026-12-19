@@ -87,10 +87,13 @@ import com.example.ui.lyrics.ModernKineticLyricsOverlay
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.visualizer.DepthTiltController
 import com.example.ui.visualizer.GlEngineRouting
+import com.example.ui.visualizer.GlobalSmokeCanvasLayer
+import com.example.ui.visualizer.GlobalSmokeLayer
 import com.example.ui.visualizer.StagePreviewArbitrator
 import com.example.ui.visualizer.VisualizerStageHost
 import com.example.ui.visualizer.depthLyricOverlayTilt
 import com.example.ui.visualizer.depthTwoFingerTiltGesture
+import com.example.ui.visualizer.rememberGlobalSmokeController
 import com.example.ui.visualizer.smoothAudioFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -307,6 +310,11 @@ fun CarDashboardScreen(
                     val allowTiltGesture = config.activeStyle.isDepthFamily ||
                         (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
                         (config.showLyricsOverlay && lyricsState.lyrics != null)
+                    val dashboardSmokeController = rememberGlobalSmokeController(
+                        config = config,
+                        albumBitmap = albumBitmap,
+                        paused = hasActivePreview
+                    )
 
                     val visualizerTouchBox: @Composable (Modifier) -> Unit = { boxModifier ->
                         Box(
@@ -392,6 +400,7 @@ fun CarDashboardScreen(
                                 trackVideoMotion = config.lyricEngineStyle == LyricEngineStyle.KINETIC && config.cinemaMatchVideoMotion,
                                 isFullscreenStage = true,
                                 paused = hasActivePreview,
+                                globalSmokeController = dashboardSmokeController,
                                 modifier = Modifier.fillMaxSize()
                             )
 
@@ -627,6 +636,12 @@ fun CarDashboardScreen(
                                 }
                             }
 
+                            GlobalSmokeCanvasLayer(
+                                controller = dashboardSmokeController,
+                                layer = GlobalSmokeLayer.FRONT,
+                                modifier = Modifier.fillMaxSize()
+                            )
+
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = showHud && showTopBar,
                                 enter = fadeIn() + expandVertically(),
@@ -809,6 +824,12 @@ fun CarDashboardScreen(
                                         }
                                     }
                                 }
+
+                                GlobalSmokeCanvasLayer(
+                                    controller = dashboardSmokeController,
+                                    layer = GlobalSmokeLayer.FRONT,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
 
                             androidx.compose.animation.AnimatedVisibility(

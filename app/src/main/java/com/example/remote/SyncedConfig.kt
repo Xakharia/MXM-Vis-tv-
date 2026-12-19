@@ -83,6 +83,7 @@ data class SyncedConfig(
     val smokeRefillSpeed: Float = 1.0f,
     val smokeRefillAudioDriver: String = RefillAudioDriver.NONE.name,
     val smokeOpacity: Float = 0.80f,
+    val globalSmokeEnabled: Boolean = true,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
     val showClockOverlay: Boolean = true,
@@ -188,6 +189,7 @@ fun VisualizerConfig.toSyncedConfig(
     smokeRefillSpeed = smokePhysics.refillSpeed,
     smokeRefillAudioDriver = smokePhysics.refillAudioDriver.name,
     smokeOpacity = smokePhysics.opacity,
+    globalSmokeEnabled = globalSmokeEnabled,
     showTrackOverlay = showTrackOverlay,
     showLyricsOverlay = showLyricsOverlay,
     showClockOverlay = showClockOverlay,
@@ -302,6 +304,7 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
             refillAudioDriver = safeEnum(synced.smokeRefillAudioDriver, smokePhysics.refillAudioDriver),
             opacity = synced.smokeOpacity.coerceIn(0f, 1f)
         ),
+        globalSmokeEnabled = synced.globalSmokeEnabled,
         showTrackOverlay = synced.showTrackOverlay,
         showLyricsOverlay = synced.showLyricsOverlay,
         showClockOverlay = synced.showClockOverlay,
@@ -404,6 +407,7 @@ object SyncedConfigCodec {
         "smokeRefillSpeed" to cfg.smokeRefillSpeed,
         "smokeRefillAudioDriver" to cfg.smokeRefillAudioDriver,
         "smokeOpacity" to cfg.smokeOpacity,
+        "globalSmokeEnabled" to cfg.globalSmokeEnabled,
         "showTrackOverlay" to cfg.showTrackOverlay,
         "showLyricsOverlay" to cfg.showLyricsOverlay,
         "showClockOverlay" to cfg.showClockOverlay,
@@ -559,6 +563,7 @@ object SyncedConfigCodec {
                 "smokeRefillSpeed" -> c.copy(smokeRefillSpeed = v.asFloat(c.smokeRefillSpeed))
                 "smokeRefillAudioDriver" -> c.copy(smokeRefillAudioDriver = v.asString(c.smokeRefillAudioDriver))
                 "smokeOpacity" -> c.copy(smokeOpacity = v.asFloat(c.smokeOpacity))
+                "globalSmokeEnabled" -> c.copy(globalSmokeEnabled = v.asBoolean(c.globalSmokeEnabled))
                 "showTrackOverlay" -> c.copy(showTrackOverlay = v.asBoolean(c.showTrackOverlay))
                 "showLyricsOverlay" -> c.copy(showLyricsOverlay = v.asBoolean(c.showLyricsOverlay))
                 "showClockOverlay" -> c.copy(showClockOverlay = v.asBoolean(c.showClockOverlay))

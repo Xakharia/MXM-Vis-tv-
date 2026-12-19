@@ -96,6 +96,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SMOKE_REFILL_SPEED = floatPreferencesKey("smoke_refill_speed")
         val SMOKE_REFILL_AUDIO = stringPreferencesKey("smoke_refill_audio")
         val SMOKE_OPACITY = floatPreferencesKey("smoke_opacity")
+        val GLOBAL_SMOKE_ENABLED = booleanPreferencesKey("global_smoke_enabled")
         val SHOW_TRACK = booleanPreferencesKey("show_track")
         val SHOW_LYRICS = booleanPreferencesKey("show_lyrics")
         val SHOW_CLOCK = booleanPreferencesKey("show_clock")
@@ -249,6 +250,7 @@ class UserPreferencesRepository(private val context: Context) {
                 } ?: RefillAudioDriver.NONE,
                 opacity = (prefs[Keys.SMOKE_OPACITY] ?: 0.80f).coerceIn(0.0f, 1.0f)
             ),
+            globalSmokeEnabled = prefs[Keys.GLOBAL_SMOKE_ENABLED] ?: true,
             showTrackOverlay = prefs[Keys.SHOW_TRACK] ?: true,
             showLyricsOverlay = prefs[Keys.SHOW_LYRICS] ?: true,
             showClockOverlay = prefs[Keys.SHOW_CLOCK] ?: true,
@@ -394,6 +396,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SMOKE_REFILL_SPEED] = updated.smokePhysics.refillSpeed.coerceIn(0.0f, 2.5f)
             prefs[Keys.SMOKE_REFILL_AUDIO] = updated.smokePhysics.refillAudioDriver.name
             prefs[Keys.SMOKE_OPACITY] = updated.smokePhysics.opacity.coerceIn(0.0f, 1.0f)
+            prefs[Keys.GLOBAL_SMOKE_ENABLED] = updated.globalSmokeEnabled
             prefs[Keys.SHOW_TRACK] = updated.showTrackOverlay
             prefs[Keys.SHOW_LYRICS] = updated.showLyricsOverlay
             prefs[Keys.SHOW_CLOCK] = updated.showClockOverlay

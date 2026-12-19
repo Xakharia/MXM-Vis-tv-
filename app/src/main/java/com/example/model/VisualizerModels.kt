@@ -410,6 +410,7 @@ data class VisualizerConfig(
     val sandPhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 1.0f, opacity = 0.78f),
     val firePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.55f, opacity = 0.45f),
     val smokePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.85f, opacity = 0.80f),
+    val globalSmokeEnabled: Boolean = true,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
     val showClockOverlay: Boolean = true,

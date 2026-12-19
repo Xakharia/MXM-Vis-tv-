@@ -63,6 +63,7 @@ import com.example.model.LyricWord
 import com.example.model.LyricsUiState
 import com.example.model.PlaybackMetadata
 import com.example.model.VideoMotionFrame
+import com.example.ui.visualizer.reportSmokeLyricObstacle
 import com.example.ui.theme.BarlowCondensedFontFamily
 import com.example.ui.visualizer.VideoMotionBus
 import kotlinx.coroutines.isActive
@@ -325,7 +326,6 @@ fun computeCinemaLineTransform(
         else -> 0.13f
     } * safeSpacing
 
-    val beatLift = (beatIntensity.coerceIn(0f, 1f) * 0.055f + bassIntensity.coerceIn(0f, 1f) * 0.035f) * safeIntensity
     val w = viewportWidthPx.coerceAtLeast(100f)
     val h = viewportHeightPx.coerceAtLeast(100f)
     val dir = if (lineIndex % 2 == 0) 1f else -1f
@@ -376,8 +376,6 @@ fun computeCinemaLineTransform(
             ty = -(rawP - 0.5f) * h * 0.07f * safeIntensity
         }
     }
-
-    scale *= (1f + beatLift)
 
     if (videoMotion != null && videoMotion.isTracking) {
         tx += videoMotion.dx * w * 0.16f * safeIntensity
@@ -886,6 +884,7 @@ private fun CinemaKineticComposition(
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
                                 .wrapContentWidth()
+                                .reportSmokeLyricObstacle("cinema_line_primary")
                                 .then(primaryTapMod)
                         )
                     }
@@ -945,7 +944,7 @@ private fun CinemaStaggeredWordBlock(
             val isImportant = word.isEmphasized || LrcParser.isDramaticWord(word.text)
             val impactPeak = if (isImportant) {
                 val boost = if (allowOversizedEmphasis) 0.34f else 0.22f
-                1f + boost * intensity + beatIntensity * 0.06f * intensity
+                1f + boost * intensity
             } else {
                 1f
             }
@@ -1006,6 +1005,7 @@ private fun CinemaStaggeredWordBlock(
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
                     .zIndex(if (isImportant) 3f else 1f)
+                    .reportSmokeLyricObstacle("cinema_word_$idx")
                     .testTag("cinema_word_$idx")
                     .offset { IntOffset(0, slideY.roundToInt()) }
                     .graphicsLayer {

@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import com.example.ui.visualizer.reportSmokeLyricObstacle
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -2010,7 +2011,8 @@ private fun SmoothKineticScrollTrack(
                         cameraDistance = 16f * density
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
                     }
-                    .testTag(activeTagName),
+                    .testTag(activeTagName)
+                    .reportSmokeLyricObstacle("modern_active_block"),
                 contentAlignment = Alignment.Center
             ) {
                 val maxStageViewportHeightPx = (containerHeightPx * 0.66f).coerceAtLeast(48f)
@@ -2498,6 +2500,7 @@ fun FourWordZoomLine(
                             Box(
                                 modifier = Modifier
                                     .testTag("kinetic_word_$globalIdx")
+                                    .reportSmokeLyricObstacle("modern_word_$globalIdx")
                                     .clearAndSetSemantics {
                                         this.text = AnnotatedString(tokenText)
                                     }

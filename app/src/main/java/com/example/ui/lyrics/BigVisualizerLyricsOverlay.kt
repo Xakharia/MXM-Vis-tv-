@@ -61,6 +61,7 @@ import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
 import com.example.model.WordZoomLevel
 import com.example.ui.theme.toComposeFontFamily
+import com.example.ui.visualizer.reportSmokeLyricObstacle
 import com.example.ui.visualizer.resolveVisualizerPalette
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -407,6 +408,7 @@ fun BigVisualizerLyricsOverlay(
                     onDragCancel = { onUpdatePosition?.invoke(dragFracX, dragFracY) }
                 )
             }
+            .reportSmokeLyricObstacle("classic_big_lyric")
             .testTag("big_lyric_draggable_container")
 
         Box(

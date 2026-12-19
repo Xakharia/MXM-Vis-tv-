@@ -30,6 +30,8 @@ import com.example.model.VisualizerVideoItem
 import com.example.model.WordZoomLevel
 import com.example.model.decodeUserVideoItems
 import com.example.model.encodeUserVideoItems
+import com.example.remote.applySyncedConfig
+import com.example.remote.toSyncedConfig
 import com.example.service.MediaSessionBridge
 import com.example.model.CinemaKineticPreset
 import com.example.model.DepthMaterial
@@ -845,6 +847,27 @@ class ExampleUnitTest {
         assertTrue(withVideoTrack.translationX > midA.translationX)
         assertTrue(withVideoTrack.translationY < midA.translationY)
         assertTrue(withVideoTrack.scale > midA.scale)
+
+        val midQuiet = computeCinemaLineTransform(
+            nowMs = 3000L,
+            lineStartMs = 1000L,
+            lineEndMs = 5000L,
+            lineIndex = 1,
+            preset = CinemaKineticPreset.CROSS_SLIDE_SPLIT,
+            viewportWidthPx = 1080f,
+            viewportHeightPx = 1920f,
+            intensity = 1.0f,
+            speed = 1.0f,
+            baseScale = 1.2f,
+            spacing = 1.1f,
+            baseOpacity = 0.9f,
+            beatIntensity = 0f,
+            bassIntensity = 0f
+        )
+        assertEquals("Kinetic scale must not pulse with beat or bass", midQuiet.scale, midA.scale, 0.0001f)
+        assertEquals("Kinetic opacity must not react to beat or bass", midQuiet.opacity, midA.opacity, 0.0001f)
+        assertEquals("Kinetic X must not react to beat or bass", midQuiet.translationX, midA.translationX, 0.0001f)
+        assertEquals("Kinetic Y must not react to beat or bass", midQuiet.translationY, midA.translationY, 0.0001f)
     }
 
     @Test
@@ -2211,9 +2234,56 @@ class ExampleUnitTest {
     fun smokeRandomEntranceCyclesEveryFourSecondsAndMorphsAroundObstacles() {
         val defaultCfg = VisualizerConfig()
         assertEquals("Default smoke opacity boosted to 80%", 0.80f, defaultCfg.smokePhysics.opacity, 0.001f)
+        assertEquals("Default global smoke overlay is enabled", true, defaultCfg.globalSmokeEnabled)
         assertEquals("Default sand speed is 1.0x", 1.0f, defaultCfg.sandSpeed, 0.001f)
         assertEquals("Default sand bass pulse is off", false, defaultCfg.sandBassPulseEnabled)
 
+        // Verify SyncedConfig round-trip for globalSmokeEnabled
+        val offCfg = defaultCfg.copy(globalSmokeEnabled = false)
+        val syncedOff = offCfg.toSyncedConfig()
+        assertEquals(false, syncedOff.globalSmokeEnabled)
+        val restoredOff = defaultCfg.applySyncedConfig(syncedOff)
+        assertEquals(false, restoredOff.globalSmokeEnabled)
+        val patchedOn = com.example.remote.SyncedConfigCodec.applyPatch(
+            syncedOff,
+            mapOf("globalSmokeEnabled" to true)
+        )
+        assertEquals(true, patchedOn.globalSmokeEnabled)
+
+        // Verify LyricObstacleBus converts window coords to bottom-origin solver UV and expires stale entries
+        com.example.ui.visualizer.LyricObstacleBus.clear()
+        val now = 10_000L
+        com.example.ui.visualizer.LyricObstacleBus.reportWindowRect(
+            key = "word_top",
+            left = 200f,
+            top = 100f,
+            right = 400f,
+            bottom = 200f,
+            nowMs = now
+        )
+        val uvRects = com.example.ui.visualizer.LyricObstacleBus.snapshotRelativeTo(
+            stageLeft = 100f,
+            stageTop = 100f,
+            stageRight = 1100f,
+            stageBottom = 600f,
+            nowMs = now + 100L
+        )
+        assertEquals(1, uvRects.size)
+        val r = uvRects.first()
+        assertEquals(0.10f, r.uMin, 0.001f)
+        assertEquals(0.30f, r.uMax, 0.001f)
+        assertEquals(0.80f, r.vMin, 0.001f)
+        assertEquals(1.00f, r.vMax, 0.001f)
+        val expired = com.example.ui.visualizer.LyricObstacleBus.snapshotRelativeTo(
+            stageLeft = 100f,
+            stageTop = 100f,
+            stageRight = 1100f,
+            stageBottom = 600f,
+            nowMs = now + 1500L
+        )
+        assertTrue("Stale lyric obstacle should expire after TTL", expired.isEmpty())
+
+        // Verify continuous smooth perimeter motion around all edges (no abrupt teleport jumps)
         val solver = StableFluidSolver2D(width = 32, height = 64)
         val obsSide = 32
         val obstacle = FloatArray(obsSide * obsSide) { idx ->
@@ -2222,6 +2292,9 @@ class ExampleUnitTest {
             if (x in 11..20 && y in 11..20) 1.0f else 0.05f
         }
         solver.setObstacleField(obstacle, obsSide)
+        solver.setLyricObstacles(
+            listOf(com.example.ui.visualizer.LyricObstacleRect(0.35f, 0.42f, 0.65f, 0.58f))
+        )
         val params = FireSmokeParams(
             mode = FluidSolverMode.SMOKE,
             sideOutflowOnly = false,
@@ -2233,16 +2306,33 @@ class ExampleUnitTest {
         )
 
         solver.step(0.025f, params)
-        val startEdge = solver.smokeEntranceEdge
-        // Step ~1.5s: still in first 4-second cycle, plume visible
-        repeat(59) { solver.step(0.025f, params) }
-        assertEquals("Entrance should stay constant before 4 seconds", 0, solver.smokeCycleCount)
+        var prevUv = solver.getSmokeEmitterUv()
+        var maxJump = 0f
+        var movedDist = 0f
+        repeat(240) {
+            solver.step(0.025f, params)
+            val curUv = solver.getSmokeEmitterUv()
+            val du = curUv.first - prevUv.first
+            val dv = curUv.second - prevUv.second
+            val d = kotlin.math.sqrt(du * du + dv * dv)
+            if (d > maxJump) maxJump = d
+            movedDist += d
+            prevUv = curUv
+        }
+        assertTrue("Emitter must glide continuously without teleports (maxJump=$maxJump)", maxJump < 0.08f)
+        assertTrue("Emitter must travel significantly along screen edges (moved=$movedDist)", movedDist > 0.8f)
+        assertTrue("Emitter should cross into additional edges (cycles=${solver.smokeCycleCount})", solver.smokeCycleCount >= 1)
         assertTrue("Smoke plume density must be clearly visible (${solver.primaryField.max()})", solver.primaryField.max() > 0.25f)
 
-        // Step past 4.0s total (105 more steps * 0.025s = 2.625s -> total 4.125s)
-        repeat(105) { solver.step(0.025f, params) }
-        assertTrue("Smoke entrance should switch after 4 seconds (cycles=${solver.smokeCycleCount})", solver.smokeCycleCount >= 1)
-        assertTrue("New entrance should switch to a different edge ($startEdge -> ${solver.smokeEntranceEdge})", solver.smokeEntranceEdge != startEdge)
+        // Verify dual-layer packing outputs both back plume body and softer translucent front veil
+        val backPx = IntArray(solver.width * solver.height)
+        val frontPx = IntArray(solver.width * solver.height)
+        solver.packDualLayerArgb(backPx, frontPx, opacity = 0.80f)
+        val maxBackAlpha = backPx.maxOf { (it ushr 24) and 0xFF }
+        val maxFrontAlpha = frontPx.maxOf { (it ushr 24) and 0xFF }
+        assertTrue("Back smoke layer must be visible (alpha=$maxBackAlpha)", maxBackAlpha > 40)
+        assertTrue("Front wispy smoke layer must be visible (alpha=$maxFrontAlpha)", maxFrontAlpha > 15)
+        assertTrue("Front veil ($maxFrontAlpha) must be softer than back plume ($maxBackAlpha)", maxFrontAlpha < maxBackAlpha)
     }
 
     @Test
