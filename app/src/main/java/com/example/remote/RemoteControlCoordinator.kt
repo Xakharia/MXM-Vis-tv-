@@ -1,0 +1,1372 @@
+package com.example.remote
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.OpenableColumns
+import android.util.Log
+import com.example.BuildConfig
+import com.example.audio.AudioAnalysisEngine
+import com.example.audio.BuiltinAudioPlayer
+import com.example.data.repository.AudioRepository
+import com.example.model.AudioAnalysisFrame
+import com.example.model.AudioInputSource
+import com.example.model.BUNDLED_VISUALIZER_VIDEOS
+import com.example.model.LyricsUiState
+import com.example.model.PlaybackMetadata
+import com.example.model.PlaybackStatus
+import com.example.model.SyncedLyrics
+import com.example.model.VisualizerConfig
+import com.example.model.VisualizerVideoItem
+import com.example.service.MediaSessionBridge
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.math.roundToInt
+
+/**
+ * Coordinates both roles (Phone Controller and Android TV Host) without altering
+ * existing phone behavior when disconnected.
+ */
+class RemoteControlCoordinator(
+    private val context: Context,
+    private val repository: AudioRepository,
+    private val analysisEngine: AudioAnalysisEngine,
+    private val builtinPlayer: BuiltinAudioPlayer,
+    private val currentConfig: StateFlow<VisualizerConfig>,
+    private val currentPlayback: StateFlow<PlaybackMetadata>,
+    private val lyricsState: StateFlow<LyricsUiState>,
+    private val albumBitmap: StateFlow<Bitmap?>,
+    private val onRemoteLyricsApplied: (LyricsUiState) -> Unit,
+    private val onRemoteTrackApplied: (PlaybackMetadata?) -> Unit,
+    private val onRemoteArtworkApplied: (Bitmap?) -> Unit,
+    private val onRemoteSyncOffsetApplied: (Long) -> Unit
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val pairingStore = PairingStore(context)
+    val mediaCache = RemoteMediaCache(context, pairingStore)
+    val discovery = RemoteDiscovery(context)
+
+    private val localOriginId = pairingStore.getOrCreateDeviceId()
+    @Volatile private var activeRole: DeviceRole = DeviceRole.PHONE
+    private var syncState = LamportSyncState(localOriginId, isLocalPhone = true)
+
+    private var tvServer: TvHostServer? = null
+    private var phoneClient: PhoneRemoteClient? = null
+    private val spectrumBuffer = RemoteSpectrumBuffer()
+
+    // Cached local video hashes & audio URIs on phone side
+    private val phoneVideoMap = LinkedHashMap<String, Pair<VisualizerVideoItem, RemoteVideoItem>>()
+    private val phoneQueueUris = LinkedHashMap<String, Uri>()
+    private val phoneQueueItems = mutableListOf<RemoteQueueItem>()
+
+    // Last synced snapshot for diffing & coalescing
+    private var lastSyncedConfig: SyncedConfig = currentConfig.value.toSyncedConfig()
+    private var suppressOutgoingPatch = false
+    private var patchCoalesceJob: Job? = null
+    private var pendingOutgoingPatch = LinkedHashMap<String, Any?>()
+
+    // Background loops
+    private var positionBroadcastJob: Job? = null
+    private var spectrumStreamJob: Job? = null
+    private var spectrumDrainJob: Job? = null
+    private var lastSentTrackId: String? = null
+    private var lastSentLyricsKey: String? = null
+    private var previousValidVideoId: String = BUNDLED_VISUALIZER_VIDEOS.first().id
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val _phoneUi = MutableStateFlow(
+        RemoteUiState(
+            rememberedTv = pairingStore.getRememberedTv(),
+            audioMode = pairingStore.getAudioMode(),
+            latencyMs = pairingStore.getRemoteLatencyMs(),
+            forceTvMode = pairingStore.isForceTvMode()
+        )
+    )
+    val phoneUi: StateFlow<RemoteUiState> = _phoneUi.asStateFlow()
+
+    private val _tvUi = MutableStateFlow(
+        TvHostUiState(
+            tvName = pairingStore.getTvDisplayName(),
+            ipAddress = RemoteDiscovery.getLocalIpv4Address(),
+            port = RemoteConstants.DEFAULT_PORT,
+            pairingCode = pairingStore.getOrGeneratePairingCode(),
+            cacheLimitMb = pairingStore.getCacheLimitMb(),
+            cacheUsedMb = mediaCache.usedMb(),
+            autoHideSeconds = pairingStore.getAutoHideSeconds(),
+            remoteLatencyMs = pairingStore.getRemoteLatencyMs()
+        )
+    )
+    val tvUi: StateFlow<TvHostUiState> = _tvUi.asStateFlow()
+
+    // Remote position extrapolation for Mode A phone UI & TV Mode B lyrics
+    private var remotePosBaseMs: Long = 0L
+    private var remotePosAnchorElapsedMs: Long = 0L
+    private var remotePosIsPlaying: Boolean = false
+    private var remotePosTrackId: String = ""
+
+    init {
+        scope.launch {
+            discovery.discoveredTvs.collect { list ->
+                _phoneUi.value = _phoneUi.value.copy(discoveredTvs = list)
+            }
+        }
+        scope.launch {
+            discovery.isScanning.collect { scanning ->
+                _phoneUi.value = _phoneUi.value.copy(isScanning = scanning)
+            }
+        }
+        scope.launch {
+            currentConfig.collect { cfg ->
+                if (!suppressOutgoingPatch) {
+                    scheduleConfigDiff(
+                        cfg.toSyncedConfig(
+                            lyricSyncOffsetMs = lyricsState.value.syncOffsetMs,
+                            remoteLatencyMs = if (activeRole == DeviceRole.TV_HOST) {
+                                _tvUi.value.remoteLatencyMs
+                            } else {
+                                _phoneUi.value.latencyMs
+                            }
+                        )
+                    )
+                }
+            }
+        }
+        scope.launch {
+            lyricsState.collect { ls ->
+                if (activeRole == DeviceRole.PHONE && _phoneUi.value.phase == ConnectionPhase.CONNECTED) {
+                    val trackId = currentPhoneTrackId()
+                    if (trackId.isNotBlank()) {
+                        val key = "$trackId|${ls.lyrics?.lines?.size ?: -1}|${ls.isLoading}"
+                        if (!ls.isLoading && key != lastSentLyricsKey) {
+                            lastSentLyricsKey = key
+                            sendLyricsToTv(trackId, ls.lyrics)
+                        }
+                    }
+                    // Also sync lyric offset changes
+                    if (!suppressOutgoingPatch && ls.syncOffsetMs != lastSyncedConfig.lyricSyncOffsetMs) {
+                        scheduleConfigDiff(lastSyncedConfig.copy(lyricSyncOffsetMs = ls.syncOffsetMs))
+                    }
+                }
+            }
+        }
+        scope.launch {
+            currentPlayback.collect { meta ->
+                if (activeRole == DeviceRole.PHONE && _phoneUi.value.phase == ConnectionPhase.CONNECTED) {
+                    if (_phoneUi.value.audioMode == AudioMode.PHONE_PLAYS) {
+                        maybeSendPhoneTrackAndArt(meta)
+                        sendPositionToTv(
+                            trackId = currentPhoneTrackId(),
+                            positionMs = meta.positionMs,
+                            isPlaying = meta.isPlaying
+                        )
+                    }
+                }
+            }
+        }
+        registerNetworkChangeListener()
+    }
+
+    fun resolveAndStartRole(role: DeviceRole) {
+        activeRole = role
+        syncState = LamportSyncState(localOriginId, isLocalPhone = (role == DeviceRole.PHONE))
+        lastSyncedConfig = currentConfig.value.toSyncedConfig(
+            lyricSyncOffsetMs = lyricsState.value.syncOffsetMs,
+            remoteLatencyMs = pairingStore.getRemoteLatencyMs()
+        )
+        if (role == DeviceRole.TV_HOST) {
+            startTvHost()
+        } else {
+            stopTvHost()
+            initPhoneClientIfNeeded()
+            val rem = pairingStore.getRememberedTv()
+            if (rem != null && rem.autoConnect && _phoneUi.value.phase == ConnectionPhase.DISCONNECTED) {
+                connectToTv(rem.host, rem.port, rem.id, rem.name, token = rem.token)
+            }
+        }
+    }
+
+    fun setForceTvMode(enabled: Boolean) {
+        pairingStore.setForceTvMode(enabled)
+        _phoneUi.value = _phoneUi.value.copy(forceTvMode = enabled)
+    }
+
+    // =========================================================================
+    // TV HOST LIFECYCLE & HANDLERS
+    // =========================================================================
+    fun startTvHost() {
+        if (tvServer?.isRunning == true) return
+        builtinPlayer.onTrackCompleted = {
+            scope.launch { advanceTvQueue(1) }
+        }
+        val server = TvHostServer(
+            pairingStore = pairingStore,
+            mediaCache = mediaCache,
+            listener = tvServerListener,
+            maxFpsProvider = { 60 }
+        )
+        val port = server.start(RemoteConstants.DEFAULT_PORT)
+        tvServer = server
+        val ip = RemoteDiscovery.getLocalIpv4Address()
+        val tvName = pairingStore.getTvDisplayName()
+        discovery.startAdvertising(localOriginId, tvName, port)
+        _tvUi.value = _tvUi.value.copy(
+            tvName = tvName,
+            ipAddress = ip,
+            port = port,
+            pairingCode = pairingStore.getOrGeneratePairingCode(),
+            isServerRunning = true,
+            cacheUsedMb = mediaCache.usedMb(),
+            cacheLimitMb = pairingStore.getCacheLimitMb(),
+            autoHideSeconds = pairingStore.getAutoHideSeconds()
+        )
+        startTvLoops()
+    }
+
+    fun stopTvHost() {
+        positionBroadcastJob?.cancel()
+        spectrumDrainJob?.cancel()
+        discovery.stopAdvertising()
+        tvServer?.stop()
+        tvServer = null
+        spectrumBuffer.clear()
+        _tvUi.value = _tvUi.value.copy(isServerRunning = false, isPhoneConnected = false, connectedPhoneName = null)
+    }
+
+    fun onTvResume() {
+        if (activeRole == DeviceRole.TV_HOST) {
+            if (tvServer?.isRunning != true) {
+                startTvHost()
+            } else {
+                _tvUi.value = _tvUi.value.copy(
+                    ipAddress = RemoteDiscovery.getLocalIpv4Address(),
+                    cacheUsedMb = mediaCache.usedMb()
+                )
+            }
+        }
+    }
+
+    fun onTvPause() {
+        // Keep server running while phone is connected; otherwise pause cleanly
+        if (activeRole == DeviceRole.TV_HOST && !_tvUi.value.isPhoneConnected) {
+            discovery.stopAdvertising()
+        }
+    }
+
+    fun approveSecondPhone(allow: Boolean) {
+        val req = _tvUi.value.pendingApproval ?: return
+        tvServer?.resolveApproval(req.requestId, allow)
+    }
+
+    fun forgetAllPhonesOnTv() {
+        val newCode = pairingStore.forgetAllPhones()
+        tvServer?.disconnectActivePhone()
+        _tvUi.value = _tvUi.value.copy(
+            pairingCode = newCode,
+            connectedPhoneName = null,
+            isPhoneConnected = false
+        )
+    }
+
+    fun setTvCacheLimitMb(mb: Int) {
+        pairingStore.setCacheLimitMb(mb)
+        mediaCache.ensureSpace(0L)
+        _tvUi.value = _tvUi.value.copy(
+            cacheLimitMb = pairingStore.getCacheLimitMb(),
+            cacheUsedMb = mediaCache.usedMb()
+        )
+    }
+
+    fun clearTvCache() {
+        mediaCache.clearUnused()
+        _tvUi.value = _tvUi.value.copy(
+            cacheUsedMb = mediaCache.usedMb(),
+            cachedMediaHashes = mediaCache.listReadyHashes().toSet()
+        )
+    }
+
+    fun setTvAutoHideSeconds(seconds: Int) {
+        pairingStore.setAutoHideSeconds(seconds)
+        _tvUi.value = _tvUi.value.copy(autoHideSeconds = pairingStore.getAutoHideSeconds())
+    }
+
+    fun setTvLatencyMs(ms: Int) {
+        val clamped = ms.coerceIn(-500, 500)
+        pairingStore.setRemoteLatencyMs(clamped)
+        _tvUi.value = _tvUi.value.copy(remoteLatencyMs = clamped)
+        scheduleConfigDiff(lastSyncedConfig.copy(remoteLatencyMs = clamped))
+    }
+
+    fun dismissTvError() {
+        _tvUi.value = _tvUi.value.copy(errorBanner = null)
+    }
+
+    fun requestVideoFromPhone(videoId: String) {
+        val libItem = _tvUi.value.phoneVideoLibrary.firstOrNull { it.id == videoId }
+        val isBundled = BUNDLED_VISUALIZER_VIDEOS.any { it.id == videoId }
+        if (isBundled || libItem == null) {
+            scope.launch {
+                repository.updateVisualizerConfig { it.copy(selectedVideoId = videoId) }
+            }
+            return
+        }
+        val (state, _) = mediaCache.statusOf(libItem.sha256)
+        if (state == MediaCacheState.READY) {
+            applyTvCachedVideo(libItem)
+        } else {
+            tvServer?.sendMessage(RemoteMessage.VideoRequest(videoId))
+            _tvUi.value = _tvUi.value.copy(
+                transferProgress = TransferProgressState(libItem.sha256, libItem.title, 0L, libItem.size, isVideo = true)
+            )
+        }
+    }
+
+    fun handleTvVideoPlaybackError(video: VisualizerVideoItem) {
+        if (video.isBundled) return
+        tvServer?.sendMessage(
+            RemoteMessage.ErrorMsg(
+                RemoteErrorCode.UNSUPPORTED_CODEC.name,
+                "Unsupported video format on TV: ${video.title}"
+            )
+        )
+        _tvUi.value = _tvUi.value.copy(errorBanner = "Unsupported video format on TV")
+        scope.launch {
+            repository.updateVisualizerConfig { it.copy(selectedVideoId = previousValidVideoId) }
+        }
+    }
+
+    fun adjustTvVolume(deltaSteps: Int): Int {
+        val mgr = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 50
+        val dir = if (deltaSteps > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+        runCatching { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0) }
+        return readVolumePercent()
+    }
+
+    fun setTvVolumePercent(percent: Int) {
+        val mgr = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val target = ((percent.coerceIn(0, 100) / 100f) * max).roundToInt().coerceIn(0, max)
+        runCatching { mgr.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+    }
+
+    fun tvTogglePlayPause() {
+        if (_tvUi.value.audioMode == AudioMode.TV_PLAYS) {
+            builtinPlayer.togglePlayPause()
+            broadcastTvPositionNow()
+        } else {
+            tvServer?.sendMessage(RemoteMessage.Command(RemoteCommandAction.TOGGLE))
+        }
+    }
+
+    fun tvSeekTo(positionMs: Long) {
+        if (_tvUi.value.audioMode == AudioMode.TV_PLAYS) {
+            builtinPlayer.seekTo(positionMs)
+            broadcastTvPositionNow()
+        } else {
+            tvServer?.sendMessage(RemoteMessage.Command(RemoteCommandAction.SEEK, positionMs.toString()))
+        }
+    }
+
+    fun tvNextTrack() {
+        if (_tvUi.value.audioMode == AudioMode.TV_PLAYS) {
+            scope.launch { advanceTvQueue(1) }
+        } else {
+            tvServer?.sendMessage(RemoteMessage.Command(RemoteCommandAction.NEXT))
+        }
+    }
+
+    fun tvPrevTrack() {
+        if (_tvUi.value.audioMode == AudioMode.TV_PLAYS) {
+            scope.launch { advanceTvQueue(-1) }
+        } else {
+            tvServer?.sendMessage(RemoteMessage.Command(RemoteCommandAction.PREV))
+        }
+    }
+
+    private fun startTvLoops() {
+        positionBroadcastJob?.cancel()
+        positionBroadcastJob = scope.launch {
+            while (isActive) {
+                delay(1_000L)
+                if (_tvUi.value.isPhoneConnected && _tvUi.value.audioMode == AudioMode.TV_PLAYS) {
+                    broadcastTvPositionNow()
+                }
+                // Update active lyric line smoothly during Mode B using extrapolated position
+                if (_tvUi.value.audioMode == AudioMode.PHONE_PLAYS && remotePosIsPlaying) {
+                    val est = currentExtrapolatedRemotePositionMs()
+                    val ls = lyricsState.value
+                    val idx = findActiveLyricLine(ls.lyrics, est + ls.syncOffsetMs)
+                    if (idx != ls.activeLineIndex) {
+                        onRemoteLyricsApplied(ls.copy(activeLineIndex = idx))
+                    }
+                }
+            }
+        }
+        spectrumDrainJob?.cancel()
+        spectrumDrainJob = scope.launch {
+            while (isActive) {
+                delay(16L)
+                if (_tvUi.value.audioMode == AudioMode.PHONE_PLAYS) {
+                    val now = SystemClock.elapsedRealtime()
+                    val due = spectrumBuffer.pollDue(
+                        nowLocalMs = now,
+                        clockOffsetMs = 0L,
+                        latencyMs = _tvUi.value.remoteLatencyMs
+                    )
+                    if (due != null) {
+                        analysisEngine.submitRemoteFrame(due)
+                        if (!_tvUi.value.hasActiveRemoteStream) {
+                            _tvUi.value = _tvUi.value.copy(hasActiveRemoteStream = true)
+                        }
+                    } else if (spectrumBuffer.isIdle(now) && _tvUi.value.hasActiveRemoteStream) {
+                        _tvUi.value = _tvUi.value.copy(hasActiveRemoteStream = false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun broadcastTvPositionNow() {
+        val pb = builtinPlayer.playbackState.value
+        val curIdx = _tvUi.value.currentQueueIndex
+        val trackId = _tvUi.value.queue.getOrNull(curIdx)?.trackId.orEmpty()
+        tvServer?.sendMessage(
+            RemoteMessage.Position(
+                trackId = trackId,
+                positionMs = pb.positionMs,
+                isPlaying = pb.isPlaying,
+                sentAt = SystemClock.elapsedRealtime()
+            )
+        )
+    }
+
+    private fun playTvQueueIndex(index: Int) {
+        val queue = _tvUi.value.queue
+        if (queue.isEmpty()) return
+        val safeIdx = index.coerceIn(0, queue.lastIndex)
+        val item = queue[safeIdx]
+        val file = mediaCache.findExistingFile(item.sha256) ?: return
+        mediaCache.protectedAudioSha = item.sha256
+        _tvUi.value = _tvUi.value.copy(currentQueueIndex = safeIdx)
+        analysisEngine.switchSource(AudioInputSource.LOCAL_FILE)
+        builtinPlayer.playLocalFile(Uri.fromFile(file))
+
+        // Restore cached lyrics/art if present
+        val (hasLyrics, cachedLyrics) = mediaCache.getLyrics(item.trackId)
+        if (hasLyrics) {
+            onRemoteLyricsApplied(
+                lyricsState.value.copy(
+                    isLoading = false,
+                    lyrics = cachedLyrics,
+                    activeLineIndex = -1,
+                    errorMessage = if (cachedLyrics == null) "No lyrics" else null
+                )
+            )
+            _tvUi.value = _tvUi.value.copy(lyricsStatusNoLyrics = cachedLyrics == null)
+        }
+        mediaCache.getArtworkFile(item.trackId)?.let { artFile ->
+            runCatching { BitmapFactory.decodeFile(artFile.absolutePath) }.getOrNull()?.let { bmp ->
+                onRemoteArtworkApplied(bmp)
+            }
+        }
+
+        tvServer?.sendMessage(
+            RemoteMessage.Track(
+                trackId = item.trackId,
+                title = item.title,
+                artist = item.artist,
+                album = item.album,
+                durationMs = item.durationMs,
+                hasArt = mediaCache.getArtworkFile(item.trackId) != null
+            )
+        )
+        broadcastTvPositionNow()
+    }
+
+    private fun advanceTvQueue(delta: Int) {
+        val queue = _tvUi.value.queue
+        if (queue.isEmpty()) return
+        val cur = _tvUi.value.currentQueueIndex.coerceAtLeast(0)
+        val next = ((cur + delta) % queue.size + queue.size) % queue.size
+        playTvQueueIndex(next)
+    }
+
+    private fun applyTvCachedVideo(videoItem: RemoteVideoItem) {
+        val file = mediaCache.findExistingFile(videoItem.sha256) ?: return
+        mediaCache.protectedVideoSha = videoItem.sha256
+        val prevSelected = currentConfig.value.selectedVideoId
+        if (prevSelected != videoItem.id) {
+            previousValidVideoId = prevSelected
+        }
+        val localItem = VisualizerVideoItem(
+            id = videoItem.id,
+            title = videoItem.title,
+            isBundled = false,
+            filePath = file.absolutePath,
+            durationMs = videoItem.durationMs
+        )
+        scope.launch {
+            suppressOutgoingPatch = true
+            try {
+                repository.updateVisualizerConfig { cfg ->
+                    val others = cfg.userVideos.filterNot { it.id == videoItem.id }
+                    cfg.copy(
+                        userVideos = others + localItem,
+                        selectedVideoId = videoItem.id
+                    )
+                }
+            } finally {
+                suppressOutgoingPatch = false
+            }
+        }
+        _tvUi.value = _tvUi.value.copy(transferProgress = null)
+    }
+
+    private val tvServerListener = object : TvHostServerListener {
+        override fun onPhoneConnected(deviceName: String, deviceId: String) {
+            _tvUi.value = _tvUi.value.copy(
+                isPhoneConnected = true,
+                connectedPhoneName = deviceName,
+                errorBanner = null
+            )
+        }
+
+        override fun onPhoneDisconnected() {
+            spectrumBuffer.clear()
+            _tvUi.value = _tvUi.value.copy(
+                isPhoneConnected = false,
+                connectedPhoneName = null,
+                hasActiveRemoteStream = false
+            )
+            // Mode A continues playing the queue even if the phone leaves Wi-Fi!
+        }
+
+        override fun onStateSnapshot(msg: RemoteMessage.StateSnapshot) {
+            syncState.resetForSnapshot(
+                snapshotRev = msg.rev,
+                keys = SyncedConfigCodec.toMap(msg.config).keys,
+                fromPhone = true
+            )
+            val clampedFps = msg.config.targetFps.coerceAtMost(60)
+            val adjusted = if (clampedFps != msg.config.targetFps) {
+                msg.config.copy(targetFps = clampedFps)
+            } else msg.config
+
+            lastSyncedConfig = adjusted
+            _tvUi.value = _tvUi.value.copy(
+                audioMode = msg.audioMode,
+                remoteLatencyMs = adjusted.remoteLatencyMs
+            )
+            pairingStore.setRemoteLatencyMs(adjusted.remoteLatencyMs)
+            onRemoteSyncOffsetApplied(adjusted.lyricSyncOffsetMs)
+            scope.launch {
+                suppressOutgoingPatch = true
+                try {
+                    repository.updateVisualizerConfig { cfg ->
+                        cfg.applySyncedConfig(adjusted)
+                    }
+                } finally {
+                    suppressOutgoingPatch = false
+                }
+            }
+            if (clampedFps != msg.config.targetFps) {
+                scheduleConfigDiff(adjusted.copy(targetFps = clampedFps))
+            }
+            if (msg.audioMode == AudioMode.PHONE_PLAYS) {
+                builtinPlayer.pause()
+                analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+            }
+        }
+
+        override fun onConfigPatch(msg: RemoteMessage.ConfigPatch) {
+            val accepted = syncState.acceptRemotePatch(
+                origin = msg.origin,
+                remoteRev = msg.rev,
+                patch = msg.fields,
+                originIsPhone = msg.originIsPhone
+            )
+            if (accepted.isEmpty()) return
+            var updated = SyncedConfigCodec.applyPatch(lastSyncedConfig, accepted)
+            val clampedFps = updated.targetFps.coerceAtMost(60)
+            val fpsWasClamped = clampedFps != updated.targetFps
+            if (fpsWasClamped) {
+                updated = updated.copy(targetFps = clampedFps)
+            }
+            lastSyncedConfig = updated
+
+            // If a non-bundled video is selected, ensure it's cached or request it
+            if (accepted.containsKey("selectedVideoId")) {
+                val vidId = updated.selectedVideoId
+                val isBundled = BUNDLED_VISUALIZER_VIDEOS.any { it.id == vidId }
+                if (!isBundled) {
+                    val libItem = _tvUi.value.phoneVideoLibrary.firstOrNull { it.id == vidId }
+                    if (libItem != null) {
+                        val (st, _) = mediaCache.statusOf(libItem.sha256)
+                        if (st == MediaCacheState.READY) {
+                            applyTvCachedVideo(libItem)
+                        } else {
+                            tvServer?.sendMessage(RemoteMessage.MediaStatus(libItem.sha256, st, mediaCache.statusOf(libItem.sha256).second))
+                            tvServer?.sendMessage(RemoteMessage.VideoRequest(vidId))
+                        }
+                    }
+                } else {
+                    previousValidVideoId = vidId
+                }
+            }
+
+            if (accepted.containsKey("lyricSyncOffsetMs")) {
+                onRemoteSyncOffsetApplied(updated.lyricSyncOffsetMs)
+            }
+            if (accepted.containsKey("remoteLatencyMs")) {
+                pairingStore.setRemoteLatencyMs(updated.remoteLatencyMs)
+                _tvUi.value = _tvUi.value.copy(remoteLatencyMs = updated.remoteLatencyMs)
+            }
+
+            scope.launch {
+                suppressOutgoingPatch = true
+                try {
+                    repository.updateVisualizerConfig { it.applySyncedConfig(updated) }
+                } finally {
+                    suppressOutgoingPatch = false
+                }
+            }
+            if (fpsWasClamped) {
+                val rev = syncState.nextLocalRev(listOf("targetFps"))
+                tvServer?.sendMessage(
+                    RemoteMessage.ConfigPatch(
+                        rev = rev,
+                        origin = localOriginId,
+                        fields = mapOf("targetFps" to clampedFps),
+                        originIsPhone = false
+                    )
+                )
+            }
+        }
+
+        override fun onTrackReceived(msg: RemoteMessage.Track) {
+            onRemoteTrackApplied(
+                PlaybackMetadata(
+                    packageName = "com.example.remote",
+                    appLabel = _tvUi.value.connectedPhoneName ?: "Phone",
+                    title = msg.title.ifBlank { "No Track Playing" },
+                    artist = msg.artist,
+                    album = msg.album,
+                    durationMs = msg.durationMs,
+                    isPlaying = remotePosIsPlaying,
+                    status = if (remotePosIsPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
+                )
+            )
+            // Restore cached lyrics/artwork immediately if already stored on TV
+            val (hasLyrics, cachedLyrics) = mediaCache.getLyrics(msg.trackId)
+            if (hasLyrics) {
+                onRemoteLyricsApplied(
+                    lyricsState.value.copy(
+                        isLoading = false,
+                        lyrics = cachedLyrics,
+                        activeLineIndex = -1,
+                        errorMessage = if (cachedLyrics == null) "No lyrics" else null
+                    )
+                )
+                _tvUi.value = _tvUi.value.copy(lyricsStatusNoLyrics = cachedLyrics == null)
+            }
+            if (!msg.hasArt) {
+                onRemoteArtworkApplied(null)
+            } else {
+                mediaCache.getArtworkFile(msg.trackId)?.let { file ->
+                    runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { bmp ->
+                        onRemoteArtworkApplied(bmp)
+                    }
+                }
+            }
+        }
+
+        override fun onLyricsReceived(msg: RemoteMessage.Lyrics) {
+            mediaCache.putLyrics(msg.trackId, msg.lyrics)
+            onRemoteLyricsApplied(
+                lyricsState.value.copy(
+                    isLoading = false,
+                    lyrics = msg.lyrics,
+                    activeLineIndex = -1,
+                    errorMessage = if (msg.lyrics == null) "No lyrics" else null
+                )
+            )
+            _tvUi.value = _tvUi.value.copy(lyricsStatusNoLyrics = msg.lyrics == null)
+        }
+
+        override fun onPositionReceived(msg: RemoteMessage.Position) {
+            remotePosTrackId = msg.trackId
+            remotePosBaseMs = msg.positionMs
+            remotePosAnchorElapsedMs = SystemClock.elapsedRealtime()
+            remotePosIsPlaying = msg.isPlaying
+            val ls = lyricsState.value
+            val idx = findActiveLyricLine(ls.lyrics, msg.positionMs + ls.syncOffsetMs)
+            if (idx != ls.activeLineIndex) {
+                onRemoteLyricsApplied(ls.copy(activeLineIndex = idx))
+            }
+        }
+
+        override fun onCommandReceived(msg: RemoteMessage.Command) {
+            when (msg.action) {
+                RemoteCommandAction.PLAY -> {
+                    if (_tvUi.value.audioMode == AudioMode.TV_PLAYS && !builtinPlayer.playbackState.value.isPlaying) {
+                        builtinPlayer.togglePlayPause()
+                        broadcastTvPositionNow()
+                    }
+                }
+                RemoteCommandAction.PAUSE -> {
+                    if (_tvUi.value.audioMode == AudioMode.TV_PLAYS) {
+                        builtinPlayer.pause()
+                        broadcastTvPositionNow()
+                    }
+                }
+                RemoteCommandAction.TOGGLE -> tvTogglePlayPause()
+                RemoteCommandAction.NEXT -> tvNextTrack()
+                RemoteCommandAction.PREV -> tvPrevTrack()
+                RemoteCommandAction.SEEK -> msg.value?.toLongOrNull()?.let(::tvSeekTo)
+                RemoteCommandAction.VOLUME_SET -> msg.value?.toIntOrNull()?.let(::setTvVolumePercent)
+                RemoteCommandAction.VOLUME_DELTA -> msg.value?.toIntOrNull()?.let(::adjustTvVolume)
+                RemoteCommandAction.AUDIO_MODE -> {
+                    val mode = AudioMode.entries.firstOrNull { it.name == msg.value } ?: AudioMode.TV_PLAYS
+                    _tvUi.value = _tvUi.value.copy(audioMode = mode)
+                    if (mode == AudioMode.PHONE_PLAYS) {
+                        builtinPlayer.pause()
+                        analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                    } else {
+                        spectrumBuffer.clear()
+                        analysisEngine.switchSource(AudioInputSource.LOCAL_FILE)
+                    }
+                }
+                RemoteCommandAction.PLAY_QUEUE_INDEX -> {
+                    msg.value?.toIntOrNull()?.let { idx ->
+                        scope.launch { playTvQueueIndex(idx) }
+                    }
+                }
+            }
+        }
+
+        override fun onQueueReceived(msg: RemoteMessage.Queue) {
+            _tvUi.value = _tvUi.value.copy(
+                queue = msg.items,
+                cachedMediaHashes = mediaCache.listReadyHashes().toSet()
+            )
+            // Auto-start first ready item if nothing is playing in Mode A
+            if (_tvUi.value.audioMode == AudioMode.TV_PLAYS && !builtinPlayer.playbackState.value.isPlaying) {
+                val firstReadyIdx = msg.items.indexOfFirst { mediaCache.findExistingFile(it.sha256) != null }
+                if (firstReadyIdx >= 0) {
+                    scope.launch { playTvQueueIndex(firstReadyIdx) }
+                }
+            }
+        }
+
+        override fun onVideoLibraryReceived(msg: RemoteMessage.VideoLibrary) {
+            _tvUi.value = _tvUi.value.copy(
+                phoneVideoLibrary = msg.items,
+                cachedMediaHashes = mediaCache.listReadyHashes().toSet()
+            )
+        }
+
+        override fun onSpectrumFrame(frame: AudioAnalysisFrame) {
+            spectrumBuffer.push(frame, SystemClock.elapsedRealtime())
+        }
+
+        override fun onMediaReady(sha256: String, isVideo: Boolean) {
+            _tvUi.value = _tvUi.value.copy(
+                cachedMediaHashes = mediaCache.listReadyHashes().toSet(),
+                cacheUsedMb = mediaCache.usedMb(),
+                transferProgress = null
+            )
+            if (isVideo) {
+                val vidItem = _tvUi.value.phoneVideoLibrary.firstOrNull { it.sha256.equals(sha256, ignoreCase = true) }
+                if (vidItem != null && (vidItem.id == currentConfig.value.selectedVideoId || vidItem.id == lastSyncedConfig.selectedVideoId)) {
+                    applyTvCachedVideo(vidItem)
+                }
+            } else {
+                // Start playing in Mode A once the first track in the queue finishes uploading
+                val queue = _tvUi.value.queue
+                if (_tvUi.value.audioMode == AudioMode.TV_PLAYS && !builtinPlayer.playbackState.value.isPlaying) {
+                    val idx = queue.indexOfFirst { it.sha256.equals(sha256, ignoreCase = true) }
+                    if (idx == 0 || (_tvUi.value.currentQueueIndex == -1 && idx >= 0)) {
+                        scope.launch { playTvQueueIndex(idx) }
+                    }
+                }
+            }
+        }
+
+        override fun onArtworkReady(trackId: String, filePath: String) {
+            runCatching { BitmapFactory.decodeFile(filePath) }.getOrNull()?.let { bmp ->
+                onRemoteArtworkApplied(bmp)
+            }
+        }
+
+        override fun onTransferProgress(sha256: String, bytes: Long, total: Long) {
+            _tvUi.value = _tvUi.value.copy(
+                transferProgress = if (bytes >= total && total > 0L) null
+                else TransferProgressState(sha256, "Receiving media", bytes, total)
+            )
+        }
+
+        override fun onApprovalRequested(request: PendingApprovalRequest) {
+            _tvUi.value = _tvUi.value.copy(pendingApproval = request)
+        }
+
+        override fun onApprovalResolved() {
+            _tvUi.value = _tvUi.value.copy(pendingApproval = null)
+        }
+
+        override fun onError(code: RemoteErrorCode, message: String) {
+            _tvUi.value = _tvUi.value.copy(errorBanner = message)
+        }
+    }
+
+    // =========================================================================
+    // PHONE CONTROLLER ACTIONS
+    // =========================================================================
+    private fun initPhoneClientIfNeeded() {
+        if (phoneClient != null) return
+        phoneClient = PhoneRemoteClient(
+            context = context,
+            pairingStore = pairingStore,
+            appVersion = BuildConfig.VERSION_NAME,
+            listener = phoneClientListener
+        )
+    }
+
+    fun startDiscoveryScan() {
+        discovery.startScanning()
+    }
+
+    fun stopDiscoveryScan() {
+        discovery.stopScanning()
+    }
+
+    fun setPairingSheetOpen(open: Boolean) {
+        _phoneUi.value = _phoneUi.value.copy(openPairingSheet = open)
+        if (open) {
+            discovery.startScanning()
+        } else {
+            discovery.stopScanning()
+        }
+    }
+
+    fun setRemoteScreenOpen(open: Boolean) {
+        _phoneUi.value = _phoneUi.value.copy(openRemoteScreen = open)
+    }
+
+    fun connectToTv(
+        host: String,
+        port: Int = RemoteConstants.DEFAULT_PORT,
+        tvId: String = "$host:$port",
+        tvName: String = "MXM Vis TV",
+        pairingCode: String? = null,
+        token: String? = null
+    ) {
+        initPhoneClientIfNeeded()
+        _phoneUi.value = _phoneUi.value.copy(
+            lastError = null,
+            lastErrorCode = null,
+            connectedHost = host,
+            connectedPort = port,
+            connectedTvName = tvName
+        )
+        phoneClient?.connect(
+            host = host,
+            port = port,
+            tvId = tvId,
+            tvName = tvName,
+            pairingCode = pairingCode,
+            token = token
+        )
+    }
+
+    fun disconnectFromTv() {
+        spectrumStreamJob?.cancel()
+        phoneClient?.disconnect(clearReconnect = true)
+        RemoteForegroundService.stop(context)
+        _phoneUi.value = _phoneUi.value.copy(
+            phase = ConnectionPhase.DISCONNECTED,
+            openRemoteScreen = false,
+            transferProgress = null
+        )
+    }
+
+    fun forgetRememberedTv() {
+        disconnectFromTv()
+        pairingStore.forgetRememberedTv()
+        _phoneUi.value = _phoneUi.value.copy(rememberedTv = null)
+    }
+
+    fun setAutoConnect(enabled: Boolean) {
+        pairingStore.setRememberedAutoConnect(enabled)
+        _phoneUi.value = _phoneUi.value.copy(
+            rememberedTv = pairingStore.getRememberedTv()
+        )
+    }
+
+    fun cancelActiveTransfers() {
+        phoneClient?.cancelActiveTransfers()
+        _phoneUi.value = _phoneUi.value.copy(transferProgress = null)
+    }
+
+    fun clearPhoneRemoteError() {
+        _phoneUi.value = _phoneUi.value.copy(lastError = null, lastErrorCode = null)
+    }
+
+    fun setAudioMode(mode: AudioMode) {
+        pairingStore.setAudioMode(mode)
+        _phoneUi.value = _phoneUi.value.copy(audioMode = mode)
+        phoneClient?.sendMessage(RemoteMessage.Command(RemoteCommandAction.AUDIO_MODE, mode.name))
+        if (mode == AudioMode.PHONE_PLAYS) {
+            startPhoneSpectrumStreaming()
+            maybeSendPhoneTrackAndArt(currentPlayback.value)
+        } else {
+            spectrumStreamJob?.cancel()
+            if (_phoneUi.value.phase == ConnectionPhase.CONNECTED) {
+                _phoneUi.value = _phoneUi.value.copy(openRemoteScreen = true)
+            }
+        }
+    }
+
+    fun setPhoneLatencyMs(ms: Int) {
+        val clamped = ms.coerceIn(-500, 500)
+        pairingStore.setRemoteLatencyMs(clamped)
+        _phoneUi.value = _phoneUi.value.copy(latencyMs = clamped)
+        scheduleConfigDiff(lastSyncedConfig.copy(remoteLatencyMs = clamped))
+    }
+
+    fun sendRemoteCommand(action: RemoteCommandAction, value: String? = null) {
+        phoneClient?.sendMessage(RemoteMessage.Command(action, value))
+    }
+
+    fun enqueueLocalTrackForTv(uri: Uri) {
+        scope.launch {
+            val (title, artist, durationMs, sizeHint) = readUriMeta(uri)
+            val hashResult = RemoteMediaCache.computeUriSha256(context, uri, sizeHint, 0L, pairingStore) ?: return@launch
+            val (sha, totalSize) = hashResult
+            val trackId = sha.take(32)
+            val item = RemoteQueueItem(
+                trackId = trackId,
+                sha256 = sha,
+                size = totalSize,
+                title = title,
+                artist = artist,
+                durationMs = durationMs
+            )
+            synchronized(phoneQueueItems) {
+                phoneQueueItems.removeAll { it.sha256 == sha }
+                phoneQueueItems.add(item)
+                phoneQueueUris[sha] = uri
+                _phoneUi.value = _phoneUi.value.copy(queue = phoneQueueItems.toList())
+            }
+            if (_phoneUi.value.phase == ConnectionPhase.CONNECTED) {
+                phoneClient?.sendMessage(RemoteMessage.Queue(phoneQueueItems.toList()))
+                // Fetch lyrics proactively on phone and send to TV
+                val lyricsRes = repository.fetchLyrics(title, artist, (durationMs / 1000L).toInt())
+                sendLyricsToTv(trackId, lyricsRes.getOrNull())
+            }
+        }
+    }
+
+    fun playTvQueueItem(index: Int) {
+        val item = _phoneUi.value.queue.getOrNull(index) ?: return
+        sendRemoteCommand(RemoteCommandAction.PLAY_QUEUE_INDEX, index.toString())
+        scope.launch {
+            val lyricsRes = repository.fetchLyrics(item.title, item.artist, (item.durationMs / 1000L).toInt())
+            sendLyricsToTv(item.trackId, lyricsRes.getOrNull())
+        }
+    }
+
+    fun refreshPhoneVideoLibraryToTv() {
+        if (_phoneUi.value.phase != ConnectionPhase.CONNECTED) return
+        scope.launch {
+            val items = mutableListOf<RemoteVideoItem>()
+            phoneVideoMap.clear()
+            for (video in currentConfig.value.userVideos) {
+                val path = video.filePath ?: continue
+                val file = File(path)
+                if (!file.exists()) continue
+                val sig = RemoteMediaCache.sha256OfString("${file.absolutePath}|${file.length()}|${file.lastModified()}").take(24)
+                val sha = pairingStore.getCachedFileHash(sig) ?: RemoteMediaCache.sha256OfFile(file).also {
+                    pairingStore.saveCachedFileHash(sig, it)
+                }
+                val remoteItem = RemoteVideoItem(
+                    id = video.id,
+                    title = video.title,
+                    durationMs = video.durationMs,
+                    sha256 = sha,
+                    size = file.length()
+                )
+                phoneVideoMap[video.id] = video to remoteItem
+                items.add(remoteItem)
+            }
+            phoneClient?.sendMessage(RemoteMessage.VideoLibrary(items))
+        }
+    }
+
+    private fun startPhoneSpectrumStreaming() {
+        spectrumStreamJob?.cancel()
+        spectrumStreamJob = scope.launch {
+            while (isActive && _phoneUi.value.phase == ConnectionPhase.CONNECTED && _phoneUi.value.audioMode == AudioMode.PHONE_PLAYS) {
+                val fps = currentConfig.value.targetFps.coerceIn(15, 60).coerceAtMost(_phoneUi.value.tvMaxFps)
+                val intervalMs = (1000L / fps).coerceAtLeast(16L)
+                val frame = analysisEngine.analysisFrame.value
+                val serverTs = SystemClock.elapsedRealtime() + _phoneUi.value.clockOffsetMs
+                phoneClient?.sendSpectrumFrame(frame, serverTs)
+                delay(intervalMs)
+            }
+        }
+    }
+
+    private fun maybeSendPhoneTrackAndArt(meta: PlaybackMetadata) {
+        val hasReal = meta.status != PlaybackStatus.IDLE &&
+            meta.title.isNotBlank() &&
+            meta.title != "No Track Playing"
+        if (!hasReal) return
+        val trackId = RemoteMediaCache.trackIdForMetadata(meta.title, meta.artist, meta.durationMs)
+        if (trackId == lastSentTrackId) return
+        lastSentTrackId = trackId
+        val bmp = albumBitmap.value
+        phoneClient?.sendMessage(
+            RemoteMessage.Track(
+                trackId = trackId,
+                title = meta.title,
+                artist = meta.artist,
+                album = meta.album,
+                durationMs = meta.durationMs,
+                hasArt = bmp != null
+            )
+        )
+        if (bmp != null) {
+            phoneClient?.uploadArtwork(trackId, bmp)
+        }
+        lyricsState.value.lyrics?.let { sendLyricsToTv(trackId, it) }
+    }
+
+    private fun sendLyricsToTv(trackId: String, lyrics: SyncedLyrics?) {
+        if (lyrics != null) {
+            val encodedSize = RemoteProtocol.encodeLyricsOnly(lyrics).toByteArray(Charsets.UTF_8).size
+            if (encodedSize > RemoteConstants.MAX_LYRICS_BYTES) {
+                phoneClient?.sendMessage(RemoteMessage.Lyrics(trackId, null))
+                return
+            }
+        }
+        phoneClient?.sendMessage(RemoteMessage.Lyrics(trackId, lyrics))
+    }
+
+    private fun sendPositionToTv(trackId: String, positionMs: Long, isPlaying: Boolean) {
+        phoneClient?.sendMessage(
+            RemoteMessage.Position(
+                trackId = trackId,
+                positionMs = positionMs,
+                isPlaying = isPlaying,
+                sentAt = SystemClock.elapsedRealtime() + _phoneUi.value.clockOffsetMs
+            )
+        )
+    }
+
+    private fun currentPhoneTrackId(): String {
+        val meta = currentPlayback.value
+        return RemoteMediaCache.trackIdForMetadata(meta.title, meta.artist, meta.durationMs)
+    }
+
+    private val phoneClientListener = object : PhoneRemoteClientListener {
+        override fun onPhaseChanged(phase: ConnectionPhase, tvName: String?) {
+            _phoneUi.value = _phoneUi.value.copy(
+                phase = phase,
+                connectedTvName = tvName ?: _phoneUi.value.connectedTvName,
+                rememberedTv = pairingStore.getRememberedTv()
+            )
+            when (phase) {
+                ConnectionPhase.CONNECTED -> {
+                    RemoteForegroundService.start(context, tvName ?: "TV")
+                }
+                ConnectionPhase.DISCONNECTED, ConnectionPhase.PAIRING_REQUIRED -> {
+                    spectrumStreamJob?.cancel()
+                    RemoteForegroundService.stop(context)
+                }
+                else -> Unit
+            }
+        }
+
+        override fun onHelloAck(ack: RemoteMessage.HelloAck, host: String, port: Int) {
+            _phoneUi.value = _phoneUi.value.copy(
+                tvMaxFps = ack.maxFps,
+                tvFreeStorageMb = ack.freeStorageMb,
+                queueCachedHashes = ack.cachedMediaHashes.toSet(),
+                lastError = null,
+                lastErrorCode = null
+            )
+            lastSentTrackId = null
+            lastSentLyricsKey = null
+            val snapshotCfg = currentConfig.value.toSyncedConfig(
+                lyricSyncOffsetMs = lyricsState.value.syncOffsetMs,
+                remoteLatencyMs = _phoneUi.value.latencyMs
+            )
+            lastSyncedConfig = snapshotCfg
+            val rev = syncState.nextLocalRev(SyncedConfigCodec.toMap(snapshotCfg).keys)
+            phoneClient?.sendMessage(
+                RemoteMessage.StateSnapshot(
+                    rev = rev,
+                    origin = localOriginId,
+                    config = snapshotCfg,
+                    audioMode = _phoneUi.value.audioMode,
+                    isPlaying = currentPlayback.value.isPlaying,
+                    positionMs = currentPlayback.value.positionMs
+                )
+            )
+            refreshPhoneVideoLibraryToTv()
+            if (phoneQueueItems.isNotEmpty()) {
+                phoneClient?.sendMessage(RemoteMessage.Queue(phoneQueueItems.toList()))
+            }
+            if (_phoneUi.value.audioMode == AudioMode.PHONE_PLAYS) {
+                startPhoneSpectrumStreaming()
+                maybeSendPhoneTrackAndArt(currentPlayback.value)
+            }
+        }
+
+        override fun onConfigPatchReceived(msg: RemoteMessage.ConfigPatch) {
+            val accepted = syncState.acceptRemotePatch(
+                origin = msg.origin,
+                remoteRev = msg.rev,
+                patch = msg.fields,
+                originIsPhone = msg.originIsPhone
+            )
+            if (accepted.isEmpty()) return
+            val updated = SyncedConfigCodec.applyPatch(lastSyncedConfig, accepted)
+            lastSyncedConfig = updated
+            if (accepted.containsKey("lyricSyncOffsetMs")) {
+                onRemoteSyncOffsetApplied(updated.lyricSyncOffsetMs)
+            }
+            if (accepted.containsKey("remoteLatencyMs")) {
+                pairingStore.setRemoteLatencyMs(updated.remoteLatencyMs)
+                _phoneUi.value = _phoneUi.value.copy(latencyMs = updated.remoteLatencyMs)
+            }
+            scope.launch {
+                suppressOutgoingPatch = true
+                try {
+                    repository.updateVisualizerConfig { it.applySyncedConfig(updated) }
+                } finally {
+                    suppressOutgoingPatch = false
+                }
+            }
+        }
+
+        override fun onTrackReceived(msg: RemoteMessage.Track) {
+            _phoneUi.value = _phoneUi.value.copy(
+                remoteTrack = RemoteTrackPayload(
+                    trackId = msg.trackId,
+                    title = msg.title,
+                    artist = msg.artist,
+                    album = msg.album,
+                    durationMs = msg.durationMs,
+                    hasArt = msg.hasArt
+                )
+            )
+        }
+
+        override fun onPositionReceived(msg: RemoteMessage.Position) {
+            _phoneUi.value = _phoneUi.value.copy(
+                remotePositionMs = msg.positionMs,
+                remoteIsPlaying = msg.isPlaying
+            )
+        }
+
+        override fun onCommandReceived(msg: RemoteMessage.Command) {
+            when (msg.action) {
+                RemoteCommandAction.TOGGLE -> {
+                    if (currentPlayback.value.packageName == context.packageName) {
+                        builtinPlayer.togglePlayPause()
+                    } else {
+                        MediaSessionBridge.togglePlayPause()
+                    }
+                }
+                RemoteCommandAction.NEXT -> MediaSessionBridge.skipNext()
+                RemoteCommandAction.PREV -> MediaSessionBridge.skipPrev()
+                RemoteCommandAction.SEEK -> msg.value?.toLongOrNull()?.let(MediaSessionBridge::seekTo)
+                else -> Unit
+            }
+        }
+
+        override fun onMediaStatusReceived(msg: RemoteMessage.MediaStatus) {
+            when (msg.state) {
+                MediaCacheState.READY -> {
+                    _phoneUi.value = _phoneUi.value.copy(
+                        queueCachedHashes = _phoneUi.value.queueCachedHashes + msg.sha256
+                    )
+                }
+                MediaCacheState.MISSING, MediaCacheState.PARTIAL -> {
+                    // Check if it's a queued audio file
+                    val uri = phoneQueueUris[msg.sha256]
+                    val qItem = phoneQueueItems.firstOrNull { it.sha256 == msg.sha256 }
+                    if (uri != null && qItem != null) {
+                        phoneClient?.uploadAudioUri(msg.sha256, uri, qItem.size, qItem.title)
+                        return
+                    }
+                    // Otherwise check video library
+                    val videoEntry = phoneVideoMap.values.firstOrNull { it.second.sha256.equals(msg.sha256, ignoreCase = true) }
+                    if (videoEntry != null) {
+                        val path = videoEntry.first.filePath ?: return
+                        phoneClient?.uploadVideoFile(msg.sha256, File(path))
+                    }
+                }
+            }
+        }
+
+        override fun onVideoRequestReceived(msg: RemoteMessage.VideoRequest) {
+            val entry = phoneVideoMap[msg.id] ?: return
+            val path = entry.first.filePath ?: return
+            val file = File(path)
+            if (file.exists()) {
+                phoneClient?.uploadVideoFile(entry.second.sha256, file)
+            }
+        }
+
+        override fun onTransferProgress(sha256: String, bytes: Long, total: Long) {
+            val label = phoneQueueItems.firstOrNull { it.sha256 == sha256 }?.title
+                ?: phoneVideoMap.values.firstOrNull { it.second.sha256 == sha256 }?.first?.title
+                ?: "Media"
+            _phoneUi.value = _phoneUi.value.copy(
+                transferProgress = if (bytes >= total && total > 0L) null
+                else TransferProgressState(sha256, label, bytes, total)
+            )
+        }
+
+        override fun onClockSynced(rttMs: Long, offsetMs: Long) {
+            _phoneUi.value = _phoneUi.value.copy(roundTripMs = rttMs, clockOffsetMs = offsetMs)
+        }
+
+        override fun onError(code: RemoteErrorCode, message: String) {
+            _phoneUi.value = _phoneUi.value.copy(lastError = message, lastErrorCode = code)
+        }
+    }
+
+    // =========================================================================
+    // COALESCED CONFIG SYNC (AT MOST 1 PATCH EVERY 50 MS, LAST VALUE WINS)
+    // =========================================================================
+    private fun scheduleConfigDiff(next: SyncedConfig) {
+        val diff = SyncedConfigCodec.diff(lastSyncedConfig, next)
+        if (diff.isEmpty()) return
+        lastSyncedConfig = next
+
+        val connected = if (activeRole == DeviceRole.TV_HOST) {
+            _tvUi.value.isPhoneConnected
+        } else {
+            _phoneUi.value.phase == ConnectionPhase.CONNECTED
+        }
+        if (!connected) return
+
+        synchronized(pendingOutgoingPatch) {
+            pendingOutgoingPatch.putAll(diff)
+        }
+        if (patchCoalesceJob?.isActive == true) return
+        patchCoalesceJob = scope.launch {
+            delay(RemoteConstants.CONFIG_PATCH_COALESCE_MS)
+            val toSend = synchronized(pendingOutgoingPatch) {
+                if (pendingOutgoingPatch.isEmpty()) return@synchronized emptyMap<String, Any?>()
+                val copy = LinkedHashMap(pendingOutgoingPatch)
+                pendingOutgoingPatch.clear()
+                copy
+            }
+            if (toSend.isEmpty()) return@launch
+            val rev = syncState.nextLocalRev(toSend.keys)
+            val patchMsg = RemoteMessage.ConfigPatch(
+                rev = rev,
+                origin = localOriginId,
+                fields = toSend,
+                originIsPhone = (activeRole == DeviceRole.PHONE)
+            )
+            if (activeRole == DeviceRole.TV_HOST) {
+                tvServer?.sendMessage(patchMsg)
+            } else {
+                phoneClient?.sendMessage(patchMsg)
+            }
+        }
+    }
+
+    private fun currentExtrapolatedRemotePositionMs(): Long {
+        if (!remotePosIsPlaying) return remotePosBaseMs
+        val delta = (SystemClock.elapsedRealtime() - remotePosAnchorElapsedMs).coerceAtLeast(0L)
+        return remotePosBaseMs + delta
+    }
+
+    private fun findActiveLyricLine(lyrics: SyncedLyrics?, adjustedPosMs: Long): Int {
+        val lines = lyrics?.lines ?: return -1
+        var activeIdx = -1
+        for (i in lines.indices) {
+            if (lines[i].timeMs <= adjustedPosMs) activeIdx = i else break
+        }
+        if (activeIdx >= 0) {
+            val endMs = lines[activeIdx].endTimeMs
+            if (endMs != null && adjustedPosMs >= endMs) activeIdx = -1
+        }
+        return activeIdx
+    }
+
+    private fun readVolumePercent(): Int {
+        val mgr = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 50
+        val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = mgr.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        return ((cur.toFloat() / max.toFloat()) * 100f).roundToInt()
+    }
+
+    private data class UriMeta(val title: String, val artist: String, val durationMs: Long, val size: Long)
+
+    private fun readUriMeta(uri: Uri): UriMeta {
+        var title = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Local Song"
+        var size = 0L
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0) c.getString(nameIdx)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }?.let { title = it }
+                    if (sizeIdx >= 0) size = c.getLong(sizeIdx).coerceAtLeast(0L)
+                }
+            }
+        }
+        val mmr = android.media.MediaMetadataRetriever()
+        var artist = "Unknown Artist"
+        var dur = 0L
+        runCatching {
+            mmr.setDataSource(context, uri)
+            mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
+            mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
+            dur = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        }
+        runCatching { mmr.release() }
+        return UriMeta(title, artist, dur, size)
+    }
+
+    private fun registerNetworkChangeListener() {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (activeRole == DeviceRole.TV_HOST) {
+                    _tvUi.value = _tvUi.value.copy(ipAddress = RemoteDiscovery.getLocalIpv4Address())
+                }
+            }
+            override fun onLost(network: Network) {
+                if (activeRole == DeviceRole.PHONE && _phoneUi.value.phase == ConnectionPhase.CONNECTED) {
+                    _phoneUi.value = _phoneUi.value.copy(
+                        lastError = "Wi-Fi network changed — reconnecting",
+                        lastErrorCode = RemoteErrorCode.NETWORK_CHANGED
+                    )
+                }
+            }
+        }
+        networkCallback = cb
+        runCatching { cm.registerDefaultNetworkCallback(cb) }
+    }
+}
