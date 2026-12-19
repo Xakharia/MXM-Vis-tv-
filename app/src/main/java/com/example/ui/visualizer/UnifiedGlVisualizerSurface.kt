@@ -828,10 +828,9 @@ private class UnifiedGlRenderThread(
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         // Optional album art backdrop inside GL (fit-to-screen, centered, 0%..100%)
-        val isSplitVuTv = snap.isTvHost && w > h &&
-            (style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU)
+        val isSplitVu = style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU
         val artAlpha = snap.config.effectiveAlbumArtVisibility
-        if (!isSplitVuTv && artAlpha > 0.005f && hasAlbumTexture) {
+        if (!isSplitVu && artAlpha > 0.005f && hasAlbumTexture) {
             val viewAspect = w.toFloat() / h.toFloat().coerceAtLeast(1f)
             val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
             val fitScaleX = if (artAspect >= viewAspect) 1f else (artAspect / viewAspect).coerceIn(0.15f, 1f)
@@ -996,15 +995,15 @@ private class UnifiedGlRenderThread(
             ballistics = glStereoBallistics
         )
 
-        val tvSplit = snap.isTvHost && w > h
-        val artAlpha = if (tvSplit) 0f else snap.config.effectiveAlbumArtVisibility
+        val centerAlbumSplit = true
+        val artAlpha = 0f
         val artVisBucket = (artAlpha * 25f).roundToInt()
         if (cachedDialStyle != style ||
             cachedDialW != w ||
             cachedDialH != h ||
             cachedDialTrueStereo != stereoRms.isTrueStereo ||
             cachedDialArtVisBucket != artVisBucket ||
-            cachedDialTvSplit != tvSplit
+            cachedDialTvSplit != centerAlbumSplit
         ) {
             val plateBmp = StereoTiltMath.rasterizeAnalogDialPlateBitmap(
                 style = style,
@@ -1013,7 +1012,7 @@ private class UnifiedGlRenderThread(
                 isTrueStereo = stereoRms.isTrueStereo,
                 densityScale = snap.densityScale,
                 artVisibility = artAlpha,
-                centerAlbumSpace = tvSplit
+                centerAlbumSpace = centerAlbumSplit
             )
             GlUtils.uploadBitmapToTexture(stereoDialTexId, plateBmp)
             plateBmp.recycle()
@@ -1022,7 +1021,7 @@ private class UnifiedGlRenderThread(
             cachedDialH = h
             cachedDialTrueStereo = stereoRms.isTrueStereo
             cachedDialArtVisBucket = artVisBucket
-            cachedDialTvSplit = tvSplit
+            cachedDialTvSplit = centerAlbumSplit
         }
 
         // Compute 3D perspective camera so the stereo meter panel subtly tilts with phone angle
@@ -1052,8 +1051,8 @@ private class UnifiedGlRenderThread(
         GLES20.glUniform1f(sdIsGoldLoc, isGold)
         GlUtils.drawTexturedQuad(quadVboId, sdPosLoc, quadVaoId)
 
-        // In TV split-VU landscape mode, render crisp uncropped album art centered between L and R meters
-        if (tvSplit && hasAlbumTexture && blitProgramId != 0) {
+        // Render crisp uncropped album art centered between L and R meters (landscape & portrait)
+        if (centerAlbumSplit && hasAlbumTexture && blitProgramId != 0) {
             val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
             val centerRect = StereoTiltMath.computeTvCenterAlbumRect(w.toFloat(), h.toFloat(), artAspect)
             val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
@@ -1074,7 +1073,7 @@ private class UnifiedGlRenderThread(
         }
 
         // 2. Draw crisp floating needles + subtle fast-swing trails + tilting shadows above dial
-        val slots = StereoTiltMath.computeSlotBoundsList(w.toFloat(), h.toFloat(), centerAlbumSpace = tvSplit)
+        val slots = StereoTiltMath.computeSlotBoundsList(w.toFloat(), h.toFloat(), centerAlbumSpace = centerAlbumSplit)
         val b0 = slots.getOrNull(0)?.first
         val b1 = slots.getOrNull(1)?.first
         val wf = w.toFloat().coerceAtLeast(1f)
@@ -1191,6 +1190,7 @@ private class UnifiedGlRenderThread(
         cachedOverlayStyle = null
         cachedDialStyle = null
         cachedDialArtVisBucket = -1
+        cachedDialTvSplit = null
         cachedDialTvSplit = null
 
         readoutBitmap?.recycle()

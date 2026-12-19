@@ -593,7 +593,6 @@ internal fun DrawScope.renderVisualizerFrame(
             ballistics = stereoBallistics
         )
         VisualizerStyle.VFD_STEREO_VU -> {
-            val tvSplit = isTvHost && size.width > size.height
             drawVfdStereoVu(
                 frame = frame,
                 peaks = peaks,
@@ -605,12 +604,11 @@ internal fun DrawScope.renderVisualizerFrame(
                 stereo3dEnabled = config.stereo3dDepthEnabled,
                 dtSec = dtSec,
                 ballistics = stereoBallistics,
-                artVisibility = if (tvSplit) 0f else artVisibility,
-                centerAlbumSpace = tvSplit
+                artVisibility = 0f,
+                centerAlbumSpace = true
             )
         }
         VisualizerStyle.GOLD_WATTS_VU -> {
-            val tvSplit = isTvHost && size.width > size.height
             drawGoldWattsStereoVu(
                 frame = frame,
                 peaks = peaks,
@@ -622,8 +620,8 @@ internal fun DrawScope.renderVisualizerFrame(
                 stereo3dEnabled = config.stereo3dDepthEnabled,
                 dtSec = dtSec,
                 ballistics = stereoBallistics,
-                artVisibility = if (tvSplit) 0f else artVisibility,
-                centerAlbumSpace = tvSplit
+                artVisibility = 0f,
+                centerAlbumSpace = true
             )
         }
         VisualizerStyle.STEREO_NEON_DOTS -> drawStereoNeonDots(

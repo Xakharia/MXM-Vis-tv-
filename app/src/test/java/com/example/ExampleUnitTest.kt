@@ -2333,7 +2333,7 @@ class ExampleUnitTest {
         repeat(6) { landFluid.step(1f / 45f, fireLandParams) }
         assertTrue("Landscape fire solver remains finite and active", landFluid.primaryField.max().isFinite() && landFluid.primaryField.max() > 0.05f)
 
-        // 4. TV landscape analog stereo VU meters split L left / R right with uncropped centered album art between them
+        // 4. Analog stereo VU meters place uncropped centered album art between L & R in both landscape and portrait
         val tvSlots = StereoTiltMath.computeSlotBoundsList(1920f, 1080f, centerAlbumSpace = true)
         assertEquals(2, tvSlots.size)
         val leftSlot = tvSlots[0].first
@@ -2342,6 +2342,24 @@ class ExampleUnitTest {
         assertTrue("Left VU sits left of centered album (${leftSlot.right} <= ${albumRect.left})", leftSlot.right <= albumRect.left)
         assertTrue("Right VU sits right of centered album (${albumRect.right} <= ${rightSlot.left})", albumRect.right <= rightSlot.left)
         assertEquals("Album art stays square/uncropped for 1:1 input", albumRect.width, albumRect.height, 0.5f)
-        assertEquals("Album art is horizontally centered on TV", 960f, (albumRect.left + albumRect.right) * 0.5f, 0.5f)
+        assertEquals("Album art is horizontally centered in landscape", 960f, (albumRect.left + albumRect.right) * 0.5f, 0.5f)
+
+        val portraitSplitSlots = StereoTiltMath.computeSlotBoundsList(1080f, 2340f, centerAlbumSpace = true)
+        assertEquals(2, portraitSplitSlots.size)
+        val topSlot = portraitSplitSlots[0].first
+        val bottomSlot = portraitSplitSlots[1].first
+        val portraitAlbum = StereoTiltMath.computeTvCenterAlbumRect(1080f, 2340f, artworkAspect = 1.0f)
+        assertEquals("L", portraitSplitSlots[0].second)
+        assertEquals("R", portraitSplitSlots[1].second)
+        assertTrue("Top L VU sits above centered album (${topSlot.bottom} <= ${portraitAlbum.top})", topSlot.bottom <= portraitAlbum.top)
+        assertTrue("Bottom R VU sits below centered album (${portraitAlbum.bottom} <= ${bottomSlot.top})", portraitAlbum.bottom <= bottomSlot.top)
+        assertEquals("Portrait album art stays square/uncropped", portraitAlbum.width, portraitAlbum.height, 0.5f)
+        assertEquals("Portrait album art is horizontally centered", 540f, (portraitAlbum.left + portraitAlbum.right) * 0.5f, 0.5f)
+        assertEquals(
+            "Portrait album art is vertically centered between L and R meters",
+            (topSlot.bottom + bottomSlot.top) * 0.5f,
+            (portraitAlbum.top + portraitAlbum.bottom) * 0.5f,
+            0.5f
+        )
     }
 }

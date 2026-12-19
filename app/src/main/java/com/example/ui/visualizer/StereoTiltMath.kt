@@ -74,7 +74,23 @@ internal object StereoTiltMath {
         val headerSpace = (min(width, height) * 0.075f).coerceIn(24f, 44f)
         val gap = (min(width, height) * 0.036f).coerceIn(12f, 30f)
 
-        return if (isPortrait) {
+        return if (isPortrait && centerAlbumSpace) {
+            val maxStackW = (width - padX * 2f).coerceAtLeast(100f)
+            val availH = (height - headerSpace - padY).coerceAtLeast(180f)
+            val innerGap = (min(width, height) * 0.028f).coerceIn(14f, 30f)
+            val centerReserveH = min(maxStackW * 0.72f, availH * 0.34f).coerceAtLeast(64f)
+            val perSlotH = ((availH - centerReserveH - innerGap * 2f) * 0.5f).coerceAtLeast(48f)
+            val cardW = min(maxStackW, perSlotH * VU_CARD_ASPECT)
+            val cardH = cardW / VU_CARD_ASPECT
+            val left = (width - cardW) * 0.5f
+            val totalSpanH = cardH * 2f + centerReserveH + innerGap * 2f
+            val topOffset = headerSpace + ((availH - totalSpanH) * 0.5f).coerceAtLeast(0f)
+            val bottomTop = topOffset + cardH + innerGap + centerReserveH + innerGap
+            listOf(
+                Rect(left, topOffset, left + cardW, topOffset + cardH) to "L",
+                Rect(left, bottomTop, left + cardW, bottomTop + cardH) to "R"
+            )
+        } else if (isPortrait) {
             val maxStackW = (width - padX * 2f).coerceAtLeast(100f)
             val availH = (height - headerSpace - padY - gap).coerceAtLeast(100f)
             val perSlotH = availH / 2f
@@ -91,7 +107,7 @@ internal object StereoTiltMath {
             val availH = (height - headerSpace - padY).coerceAtLeast(90f)
             val innerGap = (min(width, height) * 0.025f).coerceIn(14f, 28f)
             val centerReserveW = width * 0.34f
-            val perSlotW = ((width - padX * 2f - centerReserveW - innerGap * 2f) * 0.5f).coerceAtLeast(100f)
+            val perSlotW = ((width - padX * 2f - centerReserveW - innerGap * 2f) * 0.5f).coerceAtLeast(48f)
             val cardW = min(perSlotW, availH * VU_CARD_ASPECT)
             val cardH = cardW / VU_CARD_ASPECT
             val topOffset = headerSpace + ((availH - cardH) * 0.5f).coerceAtLeast(0f)
@@ -117,23 +133,40 @@ internal object StereoTiltMath {
 
     /**
      * Computes the uncropped album artwork rectangle centered between the left and right
-     * analog VU meters in landscape TV host mode.
+     * analog VU meters in both landscape (L | Art | R) and portrait (L / Art / R) modes.
      */
     fun computeTvCenterAlbumRect(
         width: Float,
         height: Float,
         artworkAspect: Float = 1.0f
     ): Rect {
+        val isPortrait = height > width
         val slots = computeSlotBoundsList(width, height, centerAlbumSpace = true)
-        val leftSlot = slots.getOrNull(0)?.first ?: return Rect(0f, 0f, width, height)
-        val rightSlot = slots.getOrNull(1)?.first ?: return Rect(0f, 0f, width, height)
-        val headerSpace = (min(width, height) * 0.075f).coerceIn(24f, 44f)
-        val padY = height * 0.04f
-        val availH = (height - headerSpace - padY).coerceAtLeast(90f)
-        val innerGap = (min(width, height) * 0.025f).coerceIn(14f, 28f)
-        val maxW = (rightSlot.left - leftSlot.right - innerGap * 2f).coerceAtLeast(64f)
-        val maxH = kotlin.math.max(leftSlot.height, availH * 0.62f).coerceAtMost(availH * 0.78f)
+        val firstSlot = slots.getOrNull(0)?.first ?: return Rect(0f, 0f, width, height)
+        val secondSlot = slots.getOrNull(1)?.first ?: return Rect(0f, 0f, width, height)
         val safeAsp = artworkAspect.coerceIn(0.35f, 3.0f)
+
+        val maxW: Float
+        val maxH: Float
+        val cx = width * 0.5f
+        val cy: Float
+
+        if (isPortrait) {
+            val padX = width * 0.04f
+            val innerGap = (min(width, height) * 0.028f).coerceIn(14f, 30f)
+            maxW = (width - padX * 2f).coerceAtLeast(64f)
+            maxH = (secondSlot.top - firstSlot.bottom - innerGap * 2f).coerceAtLeast(64f)
+            cy = (firstSlot.bottom + secondSlot.top) * 0.5f
+        } else {
+            val headerSpace = (min(width, height) * 0.075f).coerceIn(24f, 44f)
+            val padY = height * 0.04f
+            val availH = (height - headerSpace - padY).coerceAtLeast(90f)
+            val innerGap = (min(width, height) * 0.025f).coerceIn(14f, 28f)
+            maxW = (secondSlot.left - firstSlot.right - innerGap * 2f).coerceAtLeast(64f)
+            maxH = kotlin.math.max(firstSlot.height, availH * 0.62f).coerceAtMost(availH * 0.78f)
+            cy = (firstSlot.top + firstSlot.bottom) * 0.5f
+        }
+
         val artW: Float
         val artH: Float
         if (maxW / maxH > safeAsp) {
@@ -143,8 +176,6 @@ internal object StereoTiltMath {
             artW = maxW
             artH = maxW / safeAsp
         }
-        val cx = width * 0.5f
-        val cy = (leftSlot.top + leftSlot.bottom) * 0.5f
         return Rect(cx - artW * 0.5f, cy - artH * 0.5f, cx + artW * 0.5f, cy + artH * 0.5f)
     }
 

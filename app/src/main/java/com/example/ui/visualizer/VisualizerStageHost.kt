@@ -247,10 +247,9 @@ fun VisualizerStageHost(
                 val isSplitVuStyle = config.activeStyle == VisualizerStyle.VFD_STEREO_VU ||
                     config.activeStyle == VisualizerStyle.GOLD_WATTS_VU
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val isLandscape = constraints.maxWidth > constraints.maxHeight
-                    val tvSplitVu = isTvHost && isLandscape && isSplitVuStyle
+                    val splitVu = isSplitVuStyle
                     val artAlpha = config.effectiveAlbumArtVisibility
-                    if (!tvSplitVu && artAlpha > 0.005f && albumBitmap != null) {
+                    if (!splitVu && artAlpha > 0.005f && albumBitmap != null) {
                         Image(
                             bitmap = albumBitmap.asImageBitmap(),
                             contentDescription = "Album artwork backdrop",
@@ -276,7 +275,7 @@ fun VisualizerStageHost(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (tvSplitVu && albumBitmap != null && !albumBitmap.isRecycled) {
+                    if (splitVu && albumBitmap != null && !albumBitmap.isRecycled) {
                         val density = LocalDensity.current
                         val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
                         val centerRect = StereoTiltMath.computeTvCenterAlbumRect(
