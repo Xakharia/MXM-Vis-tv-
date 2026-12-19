@@ -215,7 +215,9 @@ internal fun DrawScope.drawVfdBackgroundAndHeader(
     }
     modePaint.textSize = (refH * 0.046f).coerceIn(13f, 22f)
     val headerY = firstSlotBounds?.let {
-        (it.top - modePaint.textSize * 0.65f).coerceIn(modePaint.textSize + 2f, it.top - 4f)
+        val minY = modePaint.textSize + 2f
+        val maxY = (it.top - 4f).coerceAtLeast(minY)
+        (it.top - modePaint.textSize * 0.65f).coerceIn(minY, maxY)
     } ?: (size.height * 0.055f).coerceIn(20f, 34f)
     drawContext.canvas.nativeCanvas.drawText(
         if (isTrueStereo) "TRUE STEREO L/R • VFD VU (RMS)" else "Stereo • VFD VU (RMS)",
@@ -369,7 +371,7 @@ internal fun DrawScope.drawVfdDialFaceOnly(bounds: Rect) {
 private fun DrawScope.drawMaxVuLedHousing(bounds: Rect, isGold: Boolean) {
     val minDim = min(bounds.width, bounds.height)
     val center = Offset(bounds.left + bounds.width * 0.895f, bounds.top + bounds.height * 0.165f)
-    val radius = (minDim * 0.034f).coerceIn(5f, 14f)
+    val radius = (minDim * 0.030f).coerceAtLeast(3f)
 
     // Metallic bezel ring
     drawCircle(
@@ -389,7 +391,7 @@ private fun DrawScope.drawMaxVuLedHousing(bounds: Rect, isGold: Boolean) {
     } else {
         android.graphics.Color.argb(210, 255, 115, 102)
     }
-    maxPaint.textSize = (minDim * 0.052f).coerceIn(8f, 15f)
+    maxPaint.textSize = (minDim * 0.048f).coerceAtLeast(6f)
     drawContext.canvas.nativeCanvas.drawText(
         "MAX",
         center.x,
@@ -407,7 +409,7 @@ private fun DrawScope.drawMaxVuLedLitOverlay(
     if (maxLed <= 0.04f) return
     val minDim = min(bounds.width, bounds.height)
     val center = Offset(bounds.left + bounds.width * 0.895f, bounds.top + bounds.height * 0.165f)
-    val radius = (minDim * 0.034f).coerceIn(5f, 14f)
+    val radius = (minDim * 0.030f).coerceAtLeast(3f)
     val pulse = 0.38f + 0.62f * (0.5f + 0.5f * sin((System.nanoTime() / 1_000_000_000.0) * 12.5).toFloat())
     val intensity = (maxLed * pulse).coerceIn(0f, 1f)
 
@@ -653,7 +655,9 @@ internal fun DrawScope.drawGoldWattsBackgroundAndHeader(
     }
     modePaint.textSize = (refH * 0.046f).coerceIn(13f, 22f)
     val headerY = firstSlotBounds?.let {
-        (it.top - modePaint.textSize * 0.65f).coerceIn(modePaint.textSize + 2f, it.top - 4f)
+        val minY = modePaint.textSize + 2f
+        val maxY = (it.top - 4f).coerceAtLeast(minY)
+        (it.top - modePaint.textSize * 0.65f).coerceIn(minY, maxY)
     } ?: (size.height * 0.055f).coerceIn(20f, 34f)
     drawContext.canvas.nativeCanvas.drawText(
         if (isTrueStereo) "TRUE STEREO L/R • WATTS / dB (RMS)" else "Stereo • WATTS / dB (RMS)",

@@ -62,6 +62,7 @@ internal object StereoTiltMath {
     }
 
     internal const val VU_CARD_ASPECT = 1.18f
+    internal const val PORTRAIT_VU_CARD_ASPECT = 1.50f
 
     fun computeSlotBoundsList(
         width: Float,
@@ -69,23 +70,28 @@ internal object StereoTiltMath {
         centerAlbumSpace: Boolean = false
     ): List<Pair<Rect, String>> {
         val isPortrait = height > width
-        val padX = width * if (centerAlbumSpace && !isPortrait) 0.035f else 0.04f
-        val padY = height * 0.04f
-        val headerSpace = (min(width, height) * 0.075f).coerceIn(24f, 44f)
-        val gap = (min(width, height) * 0.036f).coerceIn(12f, 30f)
+        val minDim = min(width, height)
+        val padX = width * when {
+            isPortrait && centerAlbumSpace -> 0.025f
+            !isPortrait && centerAlbumSpace -> 0.035f
+            else -> 0.04f
+        }
+        val padY = height * if (isPortrait && centerAlbumSpace) 0.025f else 0.04f
+        val headerSpace = minDim * 0.042f
+        val gap = minDim * 0.034f
 
         return if (isPortrait && centerAlbumSpace) {
             val maxStackW = (width - padX * 2f).coerceAtLeast(100f)
             val availH = (height - headerSpace - padY).coerceAtLeast(180f)
-            val innerGap = (min(width, height) * 0.028f).coerceIn(14f, 30f)
+            val innerGap = minDim * 0.026f
             val centerReserveH = min(maxStackW * 0.72f, availH * 0.34f).coerceAtLeast(64f)
             val perSlotH = ((availH - centerReserveH - innerGap * 2f) * 0.5f).coerceAtLeast(48f)
-            val cardW = min(maxStackW, perSlotH * VU_CARD_ASPECT)
-            val cardH = cardW / VU_CARD_ASPECT
+            val cardW = min(maxStackW, perSlotH * PORTRAIT_VU_CARD_ASPECT)
+            val cardH = cardW / PORTRAIT_VU_CARD_ASPECT
             val left = (width - cardW) * 0.5f
-            val totalSpanH = cardH * 2f + centerReserveH + innerGap * 2f
-            val topOffset = headerSpace + ((availH - totalSpanH) * 0.5f).coerceAtLeast(0f)
-            val bottomTop = topOffset + cardH + innerGap + centerReserveH + innerGap
+            val actualCenterH = (availH - cardH * 2f - innerGap * 2f).coerceAtLeast(centerReserveH)
+            val topOffset = headerSpace + ((availH - (cardH * 2f + actualCenterH + innerGap * 2f)) * 0.5f).coerceAtLeast(0f)
+            val bottomTop = topOffset + cardH + innerGap + actualCenterH + innerGap
             listOf(
                 Rect(left, topOffset, left + cardW, topOffset + cardH) to "L",
                 Rect(left, bottomTop, left + cardW, bottomTop + cardH) to "R"
@@ -105,7 +111,7 @@ internal object StereoTiltMath {
             )
         } else if (centerAlbumSpace) {
             val availH = (height - headerSpace - padY).coerceAtLeast(90f)
-            val innerGap = (min(width, height) * 0.025f).coerceIn(14f, 28f)
+            val innerGap = minDim * 0.025f
             val centerReserveW = width * 0.34f
             val perSlotW = ((width - padX * 2f - centerReserveW - innerGap * 2f) * 0.5f).coerceAtLeast(48f)
             val cardW = min(perSlotW, availH * VU_CARD_ASPECT)
@@ -141,6 +147,7 @@ internal object StereoTiltMath {
         artworkAspect: Float = 1.0f
     ): Rect {
         val isPortrait = height > width
+        val minDim = min(width, height)
         val slots = computeSlotBoundsList(width, height, centerAlbumSpace = true)
         val firstSlot = slots.getOrNull(0)?.first ?: return Rect(0f, 0f, width, height)
         val secondSlot = slots.getOrNull(1)?.first ?: return Rect(0f, 0f, width, height)
@@ -152,16 +159,16 @@ internal object StereoTiltMath {
         val cy: Float
 
         if (isPortrait) {
-            val padX = width * 0.04f
-            val innerGap = (min(width, height) * 0.028f).coerceIn(14f, 30f)
+            val padX = width * 0.025f
+            val innerGap = minDim * 0.026f
             maxW = (width - padX * 2f).coerceAtLeast(64f)
             maxH = (secondSlot.top - firstSlot.bottom - innerGap * 2f).coerceAtLeast(64f)
             cy = (firstSlot.bottom + secondSlot.top) * 0.5f
         } else {
-            val headerSpace = (min(width, height) * 0.075f).coerceIn(24f, 44f)
+            val headerSpace = minDim * 0.042f
             val padY = height * 0.04f
             val availH = (height - headerSpace - padY).coerceAtLeast(90f)
-            val innerGap = (min(width, height) * 0.025f).coerceIn(14f, 28f)
+            val innerGap = minDim * 0.025f
             maxW = (secondSlot.left - firstSlot.right - innerGap * 2f).coerceAtLeast(64f)
             maxH = kotlin.math.max(firstSlot.height, availH * 0.62f).coerceAtMost(availH * 0.78f)
             cy = (firstSlot.top + firstSlot.bottom) * 0.5f
@@ -180,6 +187,25 @@ internal object StereoTiltMath {
     }
 
     /**
+     * Scales (widthPx, heightPx) uniformly so the longest side never exceeds [maxDim]
+     * while preserving the exact viewport aspect ratio.
+     */
+    internal fun computeAspectPreservingBitmapSize(
+        widthPx: Int,
+        heightPx: Int,
+        maxDim: Int = 1600
+    ): Pair<Int, Int> {
+        val safeW = widthPx.coerceAtLeast(128)
+        val safeH = heightPx.coerceAtLeast(128)
+        val longest = kotlin.math.max(safeW, safeH)
+        if (longest <= maxDim) return safeW to safeH
+        val scale = maxDim.toFloat() / longest.toFloat()
+        val w = kotlin.math.round(safeW * scale).toInt().coerceIn(128, maxDim)
+        val h = kotlin.math.round(safeH * scale).toInt().coerceIn(128, maxDim)
+        return w to h
+    }
+
+    /**
      * Renders the crisp static dial plate (without animated needle/dB value) into a Bitmap
      * so OpenGL ES 3.0 can tilt it in 3D perspective with live GPU shadows and Gaussian bloom.
      */
@@ -192,8 +218,7 @@ internal object StereoTiltMath {
         artVisibility: Float = 0.40f,
         centerAlbumSpace: Boolean = false
     ): Bitmap {
-        val w = widthPx.coerceIn(128, 1600)
-        val h = heightPx.coerceIn(128, 1600)
+        val (w, h) = computeAspectPreservingBitmapSize(widthPx, heightPx, maxDim = 1600)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val composeCanvas = ComposeCanvas(bmp.asImageBitmap())
         val drawScope = CanvasDrawScope()

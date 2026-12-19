@@ -480,6 +480,7 @@ private class UnifiedGlRenderThread(
     private var snRightTrailNeedleLoc = -1
     private var snLeftMaxLedLoc = -1
     private var snRightMaxLedLoc = -1
+    private var snDrawModeLoc = -1
     private var snShadowOffLoc = -1
     private var snPortraitLoc = -1
     private var snGlowLoc = -1
@@ -723,6 +724,7 @@ private class UnifiedGlRenderThread(
             snRightTrailNeedleLoc = GLES20.glGetUniformLocation(stereoNeedleProgramId, "uRightTrailNeedle")
             snLeftMaxLedLoc = GLES20.glGetUniformLocation(stereoNeedleProgramId, "uLeftMaxLed")
             snRightMaxLedLoc = GLES20.glGetUniformLocation(stereoNeedleProgramId, "uRightMaxLed")
+            snDrawModeLoc = GLES20.glGetUniformLocation(stereoNeedleProgramId, "uDrawMode")
             snShadowOffLoc = GLES20.glGetUniformLocation(stereoNeedleProgramId, "uShadowOffset")
             snPortraitLoc = GLES20.glGetUniformLocation(stereoNeedleProgramId, "uIsPortrait")
             snGlowLoc = GLES20.glGetUniformLocation(stereoNeedleProgramId, "uGlow")
@@ -1081,19 +1083,21 @@ private class UnifiedGlRenderThread(
         val nowNs = System.nanoTime()
         val ledPulse = 0.38f + 0.62f * (0.5f + 0.5f * sin((nowNs / 1_000_000_000.0) * 12.5).toFloat())
 
+        val leftLedVal = (stereoRms.leftMaxLed * ledPulse).coerceIn(0f, 1f)
+        val rightLedVal = (stereoRms.rightMaxLed * ledPulse).coerceIn(0f, 1f)
+
         GLES20.glUseProgram(stereoNeedleProgramId)
         GLES20.glUniformMatrix4fv(snMvpLoc, 1, false, mvpMatrix, 0)
-        GLES20.glUniform1f(snZOffLoc, if (stereo3d) 0.028f else 0.0f)
         GLES20.glUniform1f(snIsGoldLoc, isGold)
         GLES20.glUniform1f(snLeftNeedleLoc, stereoRms.leftNeedle)
         GLES20.glUniform1f(snRightNeedleLoc, stereoRms.rightNeedle)
         GLES20.glUniform1f(snLeftTrailNeedleLoc, stereoRms.leftTrailNeedle)
         GLES20.glUniform1f(snRightTrailNeedleLoc, stereoRms.rightTrailNeedle)
         if (snLeftMaxLedLoc >= 0) {
-            GLES20.glUniform1f(snLeftMaxLedLoc, (stereoRms.leftMaxLed * ledPulse).coerceIn(0f, 1f))
+            GLES20.glUniform1f(snLeftMaxLedLoc, leftLedVal)
         }
         if (snRightMaxLedLoc >= 0) {
-            GLES20.glUniform1f(snRightMaxLedLoc, (stereoRms.rightMaxLed * ledPulse).coerceIn(0f, 1f))
+            GLES20.glUniform1f(snRightMaxLedLoc, rightLedVal)
         }
         GLES20.glUniform2f(snShadowOffLoc, shadowOffX, shadowOffY)
         GLES20.glUniform1f(snPortraitLoc, if (h > w) 1f else 0f)
@@ -1104,6 +1108,17 @@ private class UnifiedGlRenderThread(
         }
         if (b1 != null) {
             GLES20.glUniform4f(snSecondaryBoundsLoc, b1.left / wf, b1.top / hf, b1.right / wf, b1.bottom / hf)
+        }
+        // Pass A: MAX LED locked directly on the dial plane (z = 0) so tilt/perspective never moves it off bezel
+        if (snDrawModeLoc >= 0 && (leftLedVal > 0.04f || rightLedVal > 0.04f)) {
+            GLES20.glUniform1f(snZOffLoc, 0.0f)
+            GLES20.glUniform1f(snDrawModeLoc, 1.0f)
+            GlUtils.drawTexturedQuad(quadVboId, snPosLoc, quadVaoId)
+        }
+        // Pass B: Floating needles, motion trails, shadows, and pivot caps above dial plane
+        GLES20.glUniform1f(snZOffLoc, if (stereo3d) 0.028f else 0.0f)
+        if (snDrawModeLoc >= 0) {
+            GLES20.glUniform1f(snDrawModeLoc, 2.0f)
         }
         GlUtils.drawTexturedQuad(quadVboId, snPosLoc, quadVaoId)
 

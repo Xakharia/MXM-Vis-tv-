@@ -2361,5 +2361,50 @@ class ExampleUnitTest {
             (portraitAlbum.top + portraitAlbum.bottom) * 0.5f,
             0.5f
         )
+
+        // 5. Portrait analog VU meters are wide (>= 90% of screen width on 9:19.5) and keep exact 1.50 aspect ratio
+        assertTrue("Portrait VU meter width (${topSlot.width}) spans >= 90% of screen", topSlot.width >= 1080f * 0.90f)
+        assertEquals(
+            "Portrait top VU keeps consistent aspect ratio",
+            StereoTiltMath.PORTRAIT_VU_CARD_ASPECT,
+            topSlot.width / topSlot.height,
+            0.01f
+        )
+        assertEquals(
+            "Portrait bottom VU matches top VU dimensions",
+            topSlot.width,
+            bottomSlot.width,
+            0.01f
+        )
+        assertEquals(topSlot.height, bottomSlot.height, 0.01f)
+
+        // 6. Dial texture sizing preserves exact viewport aspect ratio and keeps normalized LED coordinates identical
+        val (pTexW, pTexH) = StereoTiltMath.computeAspectPreservingBitmapSize(1080, 2340, maxDim = 1600)
+        assertTrue("Longest side capped at 1600 ($pTexW x $pTexH)", max(pTexW, pTexH) <= 1600)
+        assertEquals(
+            "Portrait dial texture preserves exact screen aspect ratio",
+            1080f / 2340f,
+            pTexW.toFloat() / pTexH.toFloat(),
+            0.002f
+        )
+        val (lTexW, lTexH) = StereoTiltMath.computeAspectPreservingBitmapSize(1920, 1080, maxDim = 1600)
+        assertEquals(
+            "Landscape dial texture preserves exact screen aspect ratio",
+            1920f / 1080f,
+            lTexW.toFloat() / lTexH.toFloat(),
+            0.002f
+        )
+        val pTexSlots = StereoTiltMath.computeSlotBoundsList(pTexW.toFloat(), pTexH.toFloat(), centerAlbumSpace = true)
+        assertEquals("Normalized left edge matches dial texture", topSlot.left / 1080f, pTexSlots[0].first.left / pTexW, 0.002f)
+        assertEquals("Normalized top edge matches dial texture", topSlot.top / 2340f, pTexSlots[0].first.top / pTexH, 0.002f)
+        assertEquals("Normalized bottom edge matches dial texture", topSlot.bottom / 2340f, pTexSlots[0].first.bottom / pTexH, 0.002f)
+
+        val lTexSlots = StereoTiltMath.computeSlotBoundsList(lTexW.toFloat(), lTexH.toFloat(), centerAlbumSpace = true)
+        assertEquals("Landscape normalized left edge matches dial texture", leftSlot.left / 1920f, lTexSlots[0].first.left / lTexW, 0.002f)
+        assertEquals("Landscape normalized right edge matches dial texture", leftSlot.right / 1920f, lTexSlots[0].first.right / lTexW, 0.002f)
+        assertEquals("Landscape normalized top edge matches dial texture", leftSlot.top / 1080f, lTexSlots[0].first.top / lTexH, 0.002f)
+
+        assertTrue("ES3 needle shader supports uDrawMode", com.example.ui.visualizer.UnifiedGlShaders.STEREO_NEEDLE_FRAGMENT_SHADER_ES3.contains("uDrawMode"))
+        assertTrue("ES2 needle shader supports uDrawMode", com.example.ui.visualizer.UnifiedGlShaders.STEREO_NEEDLE_FRAGMENT_SHADER_ES2.contains("uDrawMode"))
     }
 }

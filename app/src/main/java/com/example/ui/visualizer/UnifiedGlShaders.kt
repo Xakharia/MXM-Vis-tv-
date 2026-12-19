@@ -95,6 +95,7 @@ internal object UnifiedGlShaders {
         uniform float uRightTrailNeedle;
         uniform float uLeftMaxLed;
         uniform float uRightMaxLed;
+        uniform float uDrawMode;       // 0.0 = all, 1.0 = MAX LED only (dial plane), 2.0 = needle/shadow/trail/cap
         uniform vec2 uShadowOffset;
         uniform float uIsPortrait;
         uniform float uGlow;
@@ -115,12 +116,34 @@ internal object UnifiedGlShaders {
                 return vec4(0.0);
             }
 
+            bool drawLed = uDrawMode < 1.5;
+            bool drawHand = uDrawMode < 0.5 || uDrawMode > 1.5;
+            vec2 p = vec2(uv.x * aspect, uv.y);
+            vec4 outCol = vec4(0.0);
+
+            // Red Max-VU indicator jewel on dial plane (locked inside bezel ring)
+            if (drawLed && maxLed > 0.04) {
+                vec2 ledCenter = vec2((bnd.x + boxW * 0.895) * aspect, bnd.y + boxH * 0.165);
+                float ledR = min(boxW * aspect, boxH) * 0.030;
+                float dLed = length(p - ledCenter);
+                float jewelMask = (1.0 - smoothstep(ledR * 0.88, ledR * 1.06, dLed)) * maxLed;
+                float coreMaskLed = exp(-dLed * dLed / max(1e-6, ledR * ledR * 0.40)) * maxLed;
+                float ledHalo = exp(-dLed * dLed / max(1e-5, ledR * ledR * 2.8)) * (0.48 + uGlow * 0.36) * maxLed;
+                vec3 ledRgb = mix(vec3(1.0, 0.14, 0.10), vec3(1.0, 0.90, 0.88), coreMaskLed * 0.85);
+                float ledAlpha = clamp(max(jewelMask, ledHalo), 0.0, 1.0);
+                outCol.rgb = mix(outCol.rgb, ledRgb, ledAlpha);
+                outCol.a = max(outCol.a, ledAlpha);
+            }
+
+            if (!drawHand) {
+                return outCol;
+            }
+
             float arcR = min(boxW * aspect * (uIsGold > 0.5 ? 0.46 : 0.44), boxH * (uIsGold > 0.5 ? 0.78 : 0.72));
             vec2 pivotPx = vec2(
                 (bnd.x + bnd.z) * 0.5 * aspect,
                 bnd.w - boxH * (uIsGold > 0.5 ? 0.04 : 0.16)
             );
-            vec2 p = vec2(uv.x * aspect, uv.y);
 
             float startDeg = uIsGold > 0.5 ? 223.0 : 224.0;
             float sweepDeg = uIsGold > 0.5 ? 94.0 : 92.0;
@@ -141,20 +164,10 @@ internal object UnifiedGlShaders {
             float pxScale = max(minPxR, arcR * 0.025);
             float shAlpha = (1.0 - smoothstep(pxScale * 0.75, pxScale * 2.5, dShadow)) * (uIsGold > 0.5 ? 0.34 : 0.52);
 
-            vec4 outCol = vec4(0.0, 0.0, 0.0, shAlpha);
-
-            // Red Max-VU indicator jewel on right side (only illuminated at max deflection)
-            if (maxLed > 0.04) {
-                vec2 ledCenter = vec2((bnd.x + boxW * 0.895) * aspect, bnd.y + boxH * 0.165);
-                float ledR = clamp(min(boxW * aspect, boxH) * 0.034, 0.008, 0.06);
-                float dLed = length(p - ledCenter);
-                float jewelMask = (1.0 - smoothstep(ledR * 0.75, ledR * 1.08, dLed)) * maxLed;
-                float coreMaskLed = exp(-dLed * dLed / max(1e-6, ledR * ledR * 0.42)) * maxLed;
-                float ledHalo = exp(-dLed * dLed / max(1e-5, ledR * ledR * 3.8)) * (0.52 + uGlow * 0.42) * maxLed;
-                vec3 ledRgb = mix(vec3(1.0, 0.14, 0.10), vec3(1.0, 0.90, 0.88), coreMaskLed * 0.85);
-                float ledAlpha = clamp(max(jewelMask, ledHalo), 0.0, 1.0);
-                outCol.rgb = mix(outCol.rgb, ledRgb, ledAlpha);
-                outCol.a = max(outCol.a, ledAlpha);
+            if (outCol.a < 0.01) {
+                outCol = vec4(0.0, 0.0, 0.0, shAlpha);
+            } else {
+                outCol.a = max(outCol.a, shAlpha);
             }
 
             // Subtle swept motion trail behind fast-moving volume hands
