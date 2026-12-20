@@ -20,7 +20,7 @@
     <string name="tv_button_reconnect">Reconnect</string>
     <string name="tv_button_connect">Connect</string>
     <string name="tv_button_cancel">Cancel</string>
-    <string name="tv_auto_connect_label">Connect automatically</string>
+    <string name="tv_auto_connect_label">Detect automatically on this Wi-Fi</string>
     <string name="tv_discovery_scanning">Searching Wi-Fi for MXM Vis TVs…</string>
     <string name="tv_discovery_empty">No TV found yet. Open MXM Vis on your TV on the same Wi-Fi network or hotspot.</string>
     <string name="tv_manual_ip_toggle">Enter IP address manually</string>
@@ -62,4 +62,14 @@
     <string name="tv_large_video_warning">This video is over 300 MB. Transferring it over Wi-Fi may take a while.</string>
     <string name="tv_remote_no_queue">Queue is empty. Add local songs to play them on the TV.</string>
     <string name="tv_remote_add_song">Add Local Song</string>
+    <string name="tv_detected_prompt_title">%1$s detected</string>
+    <string name="tv_detected_prompt_subtitle">Same Wi-Fi • Tap to connect</string>
+    <string name="tv_qr_scan_button">Scan TV QR</string>
+    <string name="tv_qr_scan_title">Scan TV QR Code</string>
+    <string name="tv_qr_scan_hint">Point your camera at the QR code shown on your TV</string>
+    <string name="tv_qr_scan_permission_title">Camera access needed</string>
+    <string name="tv_qr_scan_permission_body">Allow camera access to scan the TV pairing QR code, or enter the 6-digit code manually.</string>
+    <string name="tv_qr_scan_permission_button">Allow Camera</string>
+    <string name="tv_qr_invalid">That QR code is not an MXM Vis TV pairing code</string>
+    <string name="tv_waiting_qr_label">Scan with phone</string>
 </resources>

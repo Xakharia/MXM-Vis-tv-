@@ -1,6 +1,8 @@
 package com.example.tv
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,20 +24,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.remote.TvHostUiState
+import com.example.remote.TvQrCodec
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Waiting & pairing overlay shown over the live idle visualizer on Android TV.
- * Displays TV name, local Wi-Fi IP:port, large 6-digit pairing code, and setup hint.
+ * Displays a scannable pairing QR code alongside the 6-digit pairing code and IP:port.
  */
 @Composable
 fun TvWaitingOverlay(
@@ -43,6 +53,23 @@ fun TvWaitingOverlay(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val qrPayload = TvQrCodec.encode(
+        tvId = tvUi.tvId,
+        tvName = tvUi.tvName,
+        host = tvUi.ipAddress,
+        port = tvUi.port,
+        pairingCode = tvUi.pairingCode
+    )
+    val qrBitmap by produceState<Bitmap?>(initialValue = null, key1 = qrPayload) {
+        value = if (tvUi.ipAddress != "0.0.0.0") {
+            withContext(Dispatchers.Default) {
+                TvQrCodec.generateQrBitmap(qrPayload, sizePx = 384)
+            }
+        } else {
+            null
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -53,10 +80,10 @@ fun TvWaitingOverlay(
             shape = RoundedCornerShape(28.dp),
             color = Color(0xBD090E1A),
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-            modifier = Modifier.width(620.dp)
+            modifier = Modifier.widthIn(max = 780.dp)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 36.dp, vertical = 28.dp),
+                modifier = Modifier.padding(horizontal = 34.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -109,43 +136,80 @@ fun TvWaitingOverlay(
 
                 Spacer(Modifier.height(2.dp))
 
-                Text(
-                    text = "PAIRING CODE",
-                    fontSize = 14.sp,
-                    letterSpacing = 2.sp,
-                    color = Color.White.copy(alpha = 0.65f)
-                )
-                val formattedCode = tvUi.pairingCode.chunked(3).joinToString("  ")
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(32.dp)
                 ) {
-                    Text(
-                        text = formattedCode,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 46.sp,
-                        letterSpacing = 6.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp)
-                    )
+                    qrBitmap?.let { bmp ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color.White,
+                                modifier = Modifier
+                                    .size(176.dp)
+                                    .testTag("tv_pairing_qr_image")
+                            ) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = stringResource(R.string.tv_waiting_qr_label),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(10.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.tv_waiting_qr_label),
+                                fontSize = 13.sp,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "PAIRING CODE",
+                            fontSize = 14.sp,
+                            letterSpacing = 2.sp,
+                            color = Color.White.copy(alpha = 0.65f)
+                        )
+                        val formattedCode = tvUi.pairingCode.chunked(3).joinToString("  ")
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.Black.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                        ) {
+                            Text(
+                                text = formattedCode,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 42.sp,
+                                letterSpacing = 5.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                            )
+                        }
+
+                        Text(
+                            text = "${tvUi.ipAddress}:${tvUi.port}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 18.sp,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
                 }
 
                 Text(
-                    text = "${tvUi.ipAddress}:${tvUi.port}",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 18.sp,
-                    color = Color.White.copy(alpha = 0.85f)
-                )
-
-                Text(
                     text = stringResource(R.string.tv_waiting_hint),
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     color = Color.White.copy(alpha = 0.82f)
                 )
-
-                Spacer(Modifier.height(2.dp))
 
                 TvFocusableSurface(
                     onClick = onOpenSettings,

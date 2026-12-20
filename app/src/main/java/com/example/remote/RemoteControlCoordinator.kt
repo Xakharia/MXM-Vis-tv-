@@ -87,6 +87,10 @@ class RemoteControlCoordinator(
     private var lastSentLyricsKey: String? = null
     private var previousValidVideoId: String = BUNDLED_VISUALIZER_VIDEOS.first().id
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var isPhoneForeground: Boolean = false
+    @Volatile private var pairingSheetOpen: Boolean = false
+    @Volatile private var dismissedPromptTvKey: String? = null
+    @Volatile private var lastObservedWifiFp: String? = null
 
     private val _phoneUi = MutableStateFlow(
         RemoteUiState(
@@ -100,6 +104,7 @@ class RemoteControlCoordinator(
 
     private val _tvUi = MutableStateFlow(
         TvHostUiState(
+            tvId = localOriginId,
             tvName = pairingStore.getTvDisplayName(),
             ipAddress = RemoteDiscovery.getLocalIpv4Address(),
             port = RemoteConstants.DEFAULT_PORT,
@@ -122,6 +127,7 @@ class RemoteControlCoordinator(
         scope.launch {
             discovery.discoveredTvs.collect { list ->
                 _phoneUi.value = _phoneUi.value.copy(discoveredTvs = list)
+                evaluateAutoDetectPrompt(list)
             }
         }
         scope.launch {
@@ -192,10 +198,10 @@ class RemoteControlCoordinator(
         } else {
             stopTvHost()
             initPhoneClientIfNeeded()
-            val rem = pairingStore.getRememberedTv()
-            if (rem != null && rem.autoConnect && _phoneUi.value.phase == ConnectionPhase.DISCONNECTED) {
-                connectToTv(rem.host, rem.port, rem.id, rem.name, token = rem.token)
-            }
+            // Never silently connect on startup — listen only in foreground on the saved TV Wi-Fi
+            // and offer a one-tap confirmation prompt when the TV broadcasts.
+            syncDiscoveryScanning()
+            evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
         }
     }
 
@@ -224,6 +230,7 @@ class RemoteControlCoordinator(
         val tvName = pairingStore.getTvDisplayName()
         discovery.startAdvertising(localOriginId, tvName, port)
         _tvUi.value = _tvUi.value.copy(
+            tvId = localOriginId,
             tvName = tvName,
             ipAddress = ip,
             port = port,
@@ -844,6 +851,106 @@ class RemoteControlCoordinator(
         )
     }
 
+    fun onPhoneForegroundChanged(inForeground: Boolean) {
+        if (activeRole != DeviceRole.PHONE) return
+        isPhoneForeground = inForeground
+        if (!inForeground) {
+            discovery.stopScanning()
+        } else {
+            dismissedPromptTvKey = null
+            syncDiscoveryScanning()
+            evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
+        }
+    }
+
+    fun confirmPendingTvPrompt() {
+        val detected = _phoneUi.value.pendingTvPrompt ?: return
+        val rem = pairingStore.getRememberedTv()
+        _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+        if (rem != null) {
+            connectToTv(
+                host = detected.host,
+                port = detected.port,
+                tvId = detected.id,
+                tvName = detected.name,
+                token = rem.token
+            )
+        }
+    }
+
+    fun dismissPendingTvPrompt() {
+        val detected = _phoneUi.value.pendingTvPrompt
+        if (detected != null) {
+            dismissedPromptTvKey = detected.id
+        }
+        _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+    }
+
+    private fun shouldPassiveScanForRememberedTv(): Boolean {
+        val rem = pairingStore.getRememberedTv() ?: return false
+        if (!rem.autoConnect) return false
+        if (_phoneUi.value.phase != ConnectionPhase.DISCONNECTED) return false
+        val currentFp = TvWifiFingerprint.current(context)
+        return TvWifiFingerprint.matchesRememberedWifi(rem.wifiFingerprint, currentFp)
+    }
+
+    private fun syncDiscoveryScanning() {
+        if (activeRole != DeviceRole.PHONE || !isPhoneForeground) {
+            discovery.stopScanning()
+            return
+        }
+        val shouldScan = pairingSheetOpen || shouldPassiveScanForRememberedTv()
+        if (shouldScan) {
+            discovery.startScanning()
+        } else {
+            discovery.stopScanning()
+        }
+    }
+
+    private fun evaluateAutoDetectPrompt(discoveredList: List<DiscoveredTv>) {
+        if (activeRole != DeviceRole.PHONE || !isPhoneForeground || pairingSheetOpen) {
+            if (_phoneUi.value.pendingTvPrompt != null) {
+                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+            }
+            return
+        }
+        if (_phoneUi.value.phase != ConnectionPhase.DISCONNECTED) {
+            if (_phoneUi.value.pendingTvPrompt != null) {
+                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+            }
+            return
+        }
+        val rem = pairingStore.getRememberedTv()
+        if (rem == null || !rem.autoConnect) {
+            if (_phoneUi.value.pendingTvPrompt != null) {
+                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+            }
+            return
+        }
+        val currentFp = TvWifiFingerprint.current(context)
+        if (!TvWifiFingerprint.matchesRememberedWifi(rem.wifiFingerprint, currentFp)) {
+            if (_phoneUi.value.pendingTvPrompt != null) {
+                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+            }
+            return
+        }
+        val matched = discoveredList.firstOrNull { TvWifiFingerprint.matchesDiscoveredTv(rem, it) }
+        if (matched == null) {
+            // Reset dismissal when the TV goes offline so re-appearing triggers a fresh prompt
+            dismissedPromptTvKey = null
+            if (_phoneUi.value.pendingTvPrompt != null) {
+                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+            }
+            return
+        }
+        if (dismissedPromptTvKey == matched.id) return
+        if (_phoneUi.value.pendingTvPrompt?.endpointKey != matched.endpointKey ||
+            _phoneUi.value.pendingTvPrompt?.name != matched.name
+        ) {
+            _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = matched)
+        }
+    }
+
     fun startDiscoveryScan() {
         discovery.startScanning()
     }
@@ -853,11 +960,14 @@ class RemoteControlCoordinator(
     }
 
     fun setPairingSheetOpen(open: Boolean) {
-        _phoneUi.value = _phoneUi.value.copy(openPairingSheet = open)
-        if (open) {
-            discovery.startScanning()
-        } else {
-            discovery.stopScanning()
+        pairingSheetOpen = open
+        _phoneUi.value = _phoneUi.value.copy(
+            openPairingSheet = open,
+            pendingTvPrompt = if (open) null else _phoneUi.value.pendingTvPrompt
+        )
+        syncDiscoveryScanning()
+        if (!open) {
+            evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
         }
     }
 
@@ -879,7 +989,8 @@ class RemoteControlCoordinator(
             lastErrorCode = null,
             connectedHost = host,
             connectedPort = port,
-            connectedTvName = tvName
+            connectedTvName = tvName,
+            pendingTvPrompt = null
         )
         phoneClient?.connect(
             host = host,
@@ -895,24 +1006,33 @@ class RemoteControlCoordinator(
         spectrumStreamJob?.cancel()
         phoneClient?.disconnect(clearReconnect = true)
         RemoteForegroundService.stop(context)
+        dismissedPromptTvKey = pairingStore.getRememberedTv()?.id
         _phoneUi.value = _phoneUi.value.copy(
             phase = ConnectionPhase.DISCONNECTED,
             openRemoteScreen = false,
-            transferProgress = null
+            transferProgress = null,
+            pendingTvPrompt = null
         )
+        syncDiscoveryScanning()
     }
 
     fun forgetRememberedTv() {
         disconnectFromTv()
         pairingStore.forgetRememberedTv()
-        _phoneUi.value = _phoneUi.value.copy(rememberedTv = null)
+        dismissedPromptTvKey = null
+        _phoneUi.value = _phoneUi.value.copy(rememberedTv = null, pendingTvPrompt = null)
+        syncDiscoveryScanning()
     }
 
     fun setAutoConnect(enabled: Boolean) {
         pairingStore.setRememberedAutoConnect(enabled)
+        dismissedPromptTvKey = null
         _phoneUi.value = _phoneUi.value.copy(
-            rememberedTv = pairingStore.getRememberedTv()
+            rememberedTv = pairingStore.getRememberedTv(),
+            pendingTvPrompt = if (!enabled) null else _phoneUi.value.pendingTvPrompt
         )
+        syncDiscoveryScanning()
+        if (enabled) evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
     }
 
     fun cancelActiveTransfers() {
@@ -1090,18 +1210,27 @@ class RemoteControlCoordinator(
             )
             when (phase) {
                 ConnectionPhase.CONNECTED -> {
+                    _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
                     RemoteForegroundService.start(context, tvName ?: "TV")
+                    syncDiscoveryScanning()
                 }
                 ConnectionPhase.DISCONNECTED, ConnectionPhase.PAIRING_REQUIRED -> {
                     spectrumStreamJob?.cancel()
                     RemoteForegroundService.stop(context)
+                    syncDiscoveryScanning()
                 }
                 else -> Unit
             }
         }
 
         override fun onHelloAck(ack: RemoteMessage.HelloAck, host: String, port: Int) {
+            val currentFp = TvWifiFingerprint.current(context)
+            if (!currentFp.isNullOrBlank()) {
+                pairingStore.updateRememberedWifiFingerprint(currentFp)
+            }
             _phoneUi.value = _phoneUi.value.copy(
+                rememberedTv = pairingStore.getRememberedTv(),
+                pendingTvPrompt = null,
                 tvMaxFps = ack.maxFps,
                 tvFreeStorageMb = ack.freeStorageMb,
                 queueCachedHashes = ack.cachedMediaHashes.toSet(),
@@ -1355,14 +1484,39 @@ class RemoteControlCoordinator(
             override fun onAvailable(network: Network) {
                 if (activeRole == DeviceRole.TV_HOST) {
                     _tvUi.value = _tvUi.value.copy(ipAddress = RemoteDiscovery.getLocalIpv4Address())
+                } else {
+                    val newFp = TvWifiFingerprint.current(context)
+                    if (newFp != lastObservedWifiFp) {
+                        lastObservedWifiFp = newFp
+                        dismissedPromptTvKey = null
+                    }
+                    syncDiscoveryScanning()
+                    evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
+                }
+            }
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
+                if (activeRole == DeviceRole.PHONE) {
+                    val newFp = TvWifiFingerprint.current(context)
+                    if (newFp != lastObservedWifiFp) {
+                        lastObservedWifiFp = newFp
+                        dismissedPromptTvKey = null
+                    }
+                    syncDiscoveryScanning()
+                    evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
                 }
             }
             override fun onLost(network: Network) {
-                if (activeRole == DeviceRole.PHONE && _phoneUi.value.phase == ConnectionPhase.CONNECTED) {
-                    _phoneUi.value = _phoneUi.value.copy(
-                        lastError = "Wi-Fi network changed — reconnecting",
-                        lastErrorCode = RemoteErrorCode.NETWORK_CHANGED
-                    )
+                if (activeRole == DeviceRole.PHONE) {
+                    lastObservedWifiFp = null
+                    dismissedPromptTvKey = null
+                    syncDiscoveryScanning()
+                    _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+                    if (_phoneUi.value.phase == ConnectionPhase.CONNECTED) {
+                        _phoneUi.value = _phoneUi.value.copy(
+                            lastError = "Wi-Fi network changed — reconnecting",
+                            lastErrorCode = RemoteErrorCode.NETWORK_CHANGED
+                        )
+                    }
                 }
             }
         }

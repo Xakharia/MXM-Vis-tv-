@@ -32,7 +32,7 @@ enum class VisualizerStyle(
     WINAMP_PEAK(7, "2000s Peak Meter", VisualizerCategory.RETRO, "Retro green-amber-red segmented VU analyzer"),
     CRT_PHOSPHOR(8, "CRT Phosphor XY", VisualizerCategory.RETRO, "Vintage Lissajous phase & scanline scope"),
     PIXEL_MATRIX(9, "Dot Matrix VU", VisualizerCategory.RETRO, "Retro 16x12 hardware LED matrix display"),
-    AUTO_MINIMAL(10, "Auto Horizon", VisualizerCategory.RADIAL, "Low-distraction automotive pulse & horizon"),
+    AUTO_MINIMAL(10, "Horizon Pulse", VisualizerCategory.RADIAL, "Clean minimal radial pulse & horizon"),
     STEREO_LED_VERTICAL(11, "Stereo LED (Vertical)", VisualizerCategory.RETRO, "Vertical stereo blue LED meter with top 2 red peak LEDs"),
     STEREO_LED_HORIZONTAL(12, "Stereo LED (Horizontal)", VisualizerCategory.RETRO, "Horizontal stereo blue LED meter with top 2 red peak LEDs"),
     VFD_STEREO_VU(13, "Cyan VFD Stereo VU", VisualizerCategory.RETRO, "Cyan & red backlit VFD stereo VU meters (stacked in portrait, side-by-side in landscape)"),
@@ -177,7 +177,7 @@ enum class AppThemeStyle(val label: String, val subtitle: String) {
     PURE_OLED("Pure Black OLED", "True #000000 black for zero glow bleed"),
     GLASS("Apple Glass", "Translucent liquid-glass panels & luminous edge reflections"),
     SKEUOMORPHIC("Hardware Rack", "Metallic bezels & recessed DSP meters"),
-    FLAT_MINIMAL("Flat Contrast", "Crisp matte automotive high-legibility UI")
+    FLAT_MINIMAL("Flat Contrast", "Crisp matte high-legibility UI")
 }
 
 enum class LyricFontFamily(val label: String) {
@@ -460,7 +460,11 @@ data class VisualizerConfig(
     val reactiveHiHatEnabled: Boolean = true,
     val reactiveVocalsEnabled: Boolean = true,
     val reactiveColorMode: ReactiveVisualizerColorMode = ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
-    val reactiveManualColorHex: Long = 0xFF38F2FF
+    val reactiveManualColorHex: Long = 0xFF38F2FF,
+    val touchEffectsEnabled: Boolean = true,
+    val touchEffectType: TouchEffectType = TouchEffectType.ELECTRIC_SPARK,
+    val touchEffectIntensity: TouchEffectIntensity = TouchEffectIntensity.MEDIUM,
+    val touchEffectSize: Float = 1.0f
 ) {
     val activeStyle: VisualizerStyle
         get() = VisualizerStyle.entries.getOrElse(styleIndex) { VisualizerStyle.CLASSIC_BARS }

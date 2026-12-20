@@ -1,8 +1,6 @@
 package com.example.audio
 
-import android.app.UiModeManager
 import android.content.Context
-import android.content.res.Configuration
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -16,7 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 
 class AudioOutputMonitor(private val context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
 
     private val _deviceDetailName = MutableStateFlow("Device Speakers")
     val deviceDetailName: StateFlow<String> = _deviceDetailName.asStateFlow()
@@ -48,7 +45,6 @@ class AudioOutputMonitor(private val context: Context) {
     }
 
     private fun detectCurrentOutputDevice(): OutputDeviceType {
-        val isCarMode = uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_CAR
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
 
         val usbDac = outputs.firstOrNull {
@@ -68,21 +64,7 @@ class AudioOutputMonitor(private val context: Context) {
         if (btA2dp != null) {
             val name = btA2dp.productName?.toString().orEmpty()
             _deviceDetailName.value = name.ifBlank { "Bluetooth Audio" }
-            val looksLikeCar = isCarMode ||
-                name.contains("car", ignoreCase = true) ||
-                name.contains("auto", ignoreCase = true) ||
-                name.contains("mazda", ignoreCase = true) ||
-                name.contains("toyota", ignoreCase = true) ||
-                name.contains("honda", ignoreCase = true) ||
-                name.contains("ford", ignoreCase = true) ||
-                name.contains("bmw", ignoreCase = true) ||
-                name.contains("audi", ignoreCase = true)
-            return if (looksLikeCar) OutputDeviceType.CAR_AUDIO else OutputDeviceType.HEADPHONES_BLUETOOTH
-        }
-
-        if (isCarMode) {
-            _deviceDetailName.value = "Vehicle Audio"
-            return OutputDeviceType.CAR_AUDIO
+            return OutputDeviceType.HEADPHONES_BLUETOOTH
         }
 
         val wired = outputs.firstOrNull {

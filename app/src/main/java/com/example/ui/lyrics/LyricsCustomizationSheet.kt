@@ -26,8 +26,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.example.ui.components.GlidingPillTabBar
+import com.example.ui.components.SquashFilterChip
+import com.example.ui.components.SquashSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -186,27 +188,19 @@ fun LyricsCustomizationSheet(
                 text = "Lyric Engine Style",
                 style = MaterialTheme.typography.labelLarge
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                LyricEngineStyle.entries.forEach { engine ->
-                    FilterChip(
-                        selected = lyricEngineStyle == engine,
-                        onClick = { onSelectEngineStyle(engine) },
-                        label = {
-                            Text(
-                                when (engine) {
-                                    LyricEngineStyle.MODERN -> "Modern Kinetic"
-                                    LyricEngineStyle.CLASSIC -> "Classic"
-                                    LyricEngineStyle.KINETIC -> "Kinetic"
-                                }
-                            )
-                        },
-                        modifier = Modifier.testTag("engine_style_chip_${engine.name}")
-                    )
-                }
-            }
+            GlidingPillTabBar(
+                items = LyricEngineStyle.entries,
+                selected = lyricEngineStyle,
+                onSelect = onSelectEngineStyle,
+                label = { engine ->
+                    when (engine) {
+                        LyricEngineStyle.MODERN -> "Modern Kinetic"
+                        LyricEngineStyle.CLASSIC -> "Classic"
+                        LyricEngineStyle.KINETIC -> "Kinetic"
+                    }
+                },
+                itemTestTag = { engine -> "engine_style_chip_${engine.name}" }
+            )
             Text(
                 text = when (lyricEngineStyle) {
                     LyricEngineStyle.MODERN -> "Cinematic 3D depth, word-by-word neon focus, and audio-reactive typography."
@@ -229,39 +223,33 @@ fun LyricsCustomizationSheet(
                     albumSecondary = albumColors.second,
                     albumBitmap = albumBitmap
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    KineticLyricColorMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = cinemaColorMode == mode,
-                            onClick = { onSetCinemaColorMode(mode) },
-                            leadingIcon = {
-                                val swatchBrush = when (mode) {
-                                    KineticLyricColorMode.ARTWORK_NEON -> Brush.linearGradient(
-                                        listOf(previewNeonPrimary, previewNeonSecondary)
-                                    )
-                                    KineticLyricColorMode.WHITE -> Brush.linearGradient(
-                                        listOf(Color.White, Color(0xFFE0E6F0))
-                                    )
-                                    KineticLyricColorMode.SLOW_RGB -> Brush.linearGradient(
-                                        listOf(Color(0xFFFF3D77), Color(0xFF39FFB4), Color(0xFF4D88FF))
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(swatchBrush)
-                                        .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
-                                )
-                            },
-                            label = { Text(mode.label) },
-                            modifier = Modifier.testTag("cinema_color_chip_${mode.name}")
+                GlidingPillTabBar(
+                    items = KineticLyricColorMode.entries,
+                    selected = cinemaColorMode,
+                    onSelect = onSetCinemaColorMode,
+                    label = { it.label },
+                    leadingIcon = { mode, _ ->
+                        val swatchBrush = when (mode) {
+                            KineticLyricColorMode.ARTWORK_NEON -> Brush.linearGradient(
+                                listOf(previewNeonPrimary, previewNeonSecondary)
+                            )
+                            KineticLyricColorMode.WHITE -> Brush.linearGradient(
+                                listOf(Color.White, Color(0xFFE0E6F0))
+                            )
+                            KineticLyricColorMode.SLOW_RGB -> Brush.linearGradient(
+                                listOf(Color(0xFFFF3D77), Color(0xFF39FFB4), Color(0xFF4D88FF))
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(swatchBrush)
+                                .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
                         )
-                    }
-                }
+                    },
+                    itemTestTag = { mode -> "cinema_color_chip_${mode.name}" }
+                )
                 Text(
                     text = when (cinemaColorMode) {
                         KineticLyricColorMode.ARTWORK_NEON -> "Glows in vivid neon colors extracted from the current track artwork."
@@ -439,7 +427,7 @@ fun LyricsCustomizationSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                SquashSwitch(
                     checked = cinemaMatchVideoMotion,
                     onCheckedChange = onSetCinemaMatchVideoMotion,
                     modifier = Modifier.testTag("cinema_match_video_switch")
@@ -477,7 +465,7 @@ fun LyricsCustomizationSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ModernLyricAnimationStyle.entries.forEach { style ->
-                        FilterChip(
+                        SquashFilterChip(
                             selected = modernAnimationStyle == style,
                             onClick = { onSelectModernAnimationStyle(style) },
                             label = { Text(style.label) },
@@ -497,19 +485,13 @@ fun LyricsCustomizationSheet(
                     text = "Synchronization Reveal",
                     style = MaterialTheme.typography.labelLarge
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ModernLyricWordMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = modernWordMode == mode,
-                            onClick = { onSelectModernWordMode(mode) },
-                            label = { Text(mode.label) },
-                            modifier = Modifier.testTag("modern_word_mode_chip_${mode.name}")
-                        )
-                    }
-                }
+                GlidingPillTabBar(
+                    items = ModernLyricWordMode.entries,
+                    selected = modernWordMode,
+                    onSelect = onSelectModernWordMode,
+                    label = { it.label },
+                    itemTestTag = { mode -> "modern_word_mode_chip_${mode.name}" }
+                )
                 Text(
                     text = "Synced timestamps drive progressive highlight; plain lyrics use line-level transitions.",
                     style = MaterialTheme.typography.bodySmall,
@@ -534,7 +516,7 @@ fun LyricsCustomizationSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
+                    SquashSwitch(
                         checked = modernWordZoomEnabled,
                         onCheckedChange = onSetModernWordZoomEnabled,
                         enabled = modernAnimationsEnabled,
@@ -553,7 +535,7 @@ fun LyricsCustomizationSheet(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             WordZoomLevel.entries.forEach { level ->
-                                FilterChip(
+                                SquashFilterChip(
                                     selected = wordZoomLevel == level,
                                     onClick = { onSelectWordZoomLevel(level) },
                                     enabled = modernAnimationsEnabled,
@@ -605,20 +587,14 @@ fun LyricsCustomizationSheet(
                         text = "Active Word Neon Light Effect",
                         style = MaterialTheme.typography.labelLarge
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ModernLyricNeonStyle.entries.forEach { style ->
-                            FilterChip(
-                                selected = modernNeonStyle == style,
-                                onClick = { onSelectModernNeonStyle(style) },
-                                enabled = modernAnimationsEnabled,
-                                label = { Text(style.label) },
-                                modifier = Modifier.testTag("modern_neon_style_chip_${style.name}")
-                            )
-                        }
-                    }
+                    GlidingPillTabBar(
+                        items = ModernLyricNeonStyle.entries,
+                        selected = modernNeonStyle,
+                        onSelect = onSelectModernNeonStyle,
+                        label = { it.label },
+                        enabled = modernAnimationsEnabled,
+                        itemTestTag = { style -> "modern_neon_style_chip_${style.name}" }
+                    )
                     Text(
                         text = if (modernNeonStyle == ModernLyricNeonStyle.FLICKER) {
                             "Flickering electric neon tube glow on active word while inactive words stay unlit."
@@ -647,7 +623,7 @@ fun LyricsCustomizationSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                SquashSwitch(
                     checked = charPreZoomEnabled,
                     onCheckedChange = onSetCharPreZoomEnabled,
                     enabled = modernAnimationsEnabled,
@@ -671,7 +647,7 @@ fun LyricsCustomizationSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                SquashSwitch(
                     checked = modernAnimationsEnabled,
                     onCheckedChange = onSetModernAnimationsEnabled,
                     modifier = Modifier.testTag("modern_anim_enabled_switch")
@@ -756,7 +732,7 @@ fun LyricsCustomizationSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                SquashSwitch(
                     checked = modernDragEnabled,
                     onCheckedChange = onSetModernDragEnabled,
                     modifier = Modifier.testTag("modern_drag_switch")
@@ -812,7 +788,7 @@ fun LyricsCustomizationSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                SquashSwitch(
                     checked = modernDoubleTapStyleEnabled,
                     onCheckedChange = onSetModernDoubleTapStyleEnabled,
                     modifier = Modifier.testTag("modern_double_tap_style_switch")
@@ -877,19 +853,13 @@ fun LyricsCustomizationSheet(
                 text = "Classic Reveal Mode (Word / Line)",
                 style = MaterialTheme.typography.labelLarge
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ModernLyricWordMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = classicWordMode == mode,
-                        onClick = { onSelectClassicWordMode(mode) },
-                        label = { Text(mode.label) },
-                        modifier = Modifier.testTag("classic_word_mode_chip_${mode.name}")
-                    )
-                }
-            }
+            GlidingPillTabBar(
+                items = ModernLyricWordMode.entries,
+                selected = classicWordMode,
+                onSelect = onSelectClassicWordMode,
+                label = { it.label },
+                itemTestTag = { mode -> "classic_word_mode_chip_${mode.name}" }
+            )
             Text(
                 text = "Choose wrapped Word-by-Word focus with smooth ease-in-out zoom & bold morph, or full line transitions across Classic styles.",
                 style = MaterialTheme.typography.bodySmall,
@@ -913,7 +883,7 @@ fun LyricsCustomizationSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(
+            SquashSwitch(
                 checked = charPreZoomEnabled,
                 onCheckedChange = onSetCharPreZoomEnabled,
                 modifier = Modifier.testTag("lyric_char_pre_zoom_switch")
@@ -931,7 +901,7 @@ fun LyricsCustomizationSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     WordZoomLevel.entries.forEach { level ->
-                        FilterChip(
+                        SquashFilterChip(
                             selected = wordZoomLevel == level,
                             onClick = { onSelectWordZoomLevel(level) },
                             label = { Text(level.label) },
@@ -987,7 +957,7 @@ fun LyricsCustomizationSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BigLyricAnimation.entries.forEach { anim ->
-                    FilterChip(
+                    SquashFilterChip(
                         selected = bigLyricAnimation == anim,
                         onClick = { onSelectBigLyricAnimation(anim) },
                         label = { Text(anim.label) },
@@ -1007,7 +977,7 @@ fun LyricsCustomizationSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BigLyricColorOption.entries.forEach { option ->
-                    FilterChip(
+                    SquashFilterChip(
                         selected = bigLyricColor == option,
                         onClick = { onSelectBigLyricColor(option) },
                         leadingIcon = {
@@ -1082,7 +1052,7 @@ fun LyricsCustomizationSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 LyricFontFamily.entries.forEach { family ->
-                    FilterChip(
+                    SquashFilterChip(
                         selected = lyricFontFamily == family,
                         onClick = { onSelectFontFamily(family) },
                         label = {
@@ -1108,7 +1078,7 @@ fun LyricsCustomizationSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 LyricFontSize.entries.forEach { size ->
-                    FilterChip(
+                    SquashFilterChip(
                         selected = lyricFontSize == size,
                         onClick = { onSelectFontSize(size) },
                         label = {
@@ -1135,7 +1105,7 @@ fun LyricsCustomizationSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 LyricVisualEffect.entries.forEach { fx ->
-                    FilterChip(
+                    SquashFilterChip(
                         selected = lyricVisualEffect == fx,
                         onClick = { onSelectVisualEffect(fx) },
                         label = {

@@ -83,6 +83,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import com.example.model.toTouchEffectConfig
+import com.example.ui.components.GlidingPillTabBar
+import com.example.ui.components.SquashSwitch
+import com.example.ui.touch.TouchImpactHost
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -594,58 +598,24 @@ fun LyricsScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Auto", style = MaterialTheme.typography.labelLarge)
-                        Switch(checked = autoLyricsEnabled, onCheckedChange = onSetAutoLyrics)
+                        SquashSwitch(checked = autoLyricsEnabled, onCheckedChange = onSetAutoLyrics)
                     }
                 }
 
-                // Engine mode toggle: Modern Kinetic (default) vs Classic (legacy presets)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LyricEngineStyle.entries.forEach { engine ->
-                        val isSelected = lyricEngineStyle == engine
-                        Surface(
-                            onClick = { onSelectEngineStyle(engine) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                            },
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                                } else {
-                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                                }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("lyric_engine_chip_${engine.name}")
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = when (engine) {
-                                        LyricEngineStyle.MODERN -> "Modern Kinetic"
-                                        LyricEngineStyle.CLASSIC -> "Classic"
-                                        LyricEngineStyle.KINETIC -> "Kinetic"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
+                // Engine mode toggle: Modern Kinetic (default) vs Classic (legacy presets) vs Kinetic
+                GlidingPillTabBar(
+                    items = LyricEngineStyle.entries,
+                    selected = lyricEngineStyle,
+                    onSelect = onSelectEngineStyle,
+                    label = { engine ->
+                        when (engine) {
+                            LyricEngineStyle.MODERN -> "Modern Kinetic"
+                            LyricEngineStyle.CLASSIC -> "Classic"
+                            LyricEngineStyle.KINETIC -> "Kinetic"
                         }
-                    }
-                }
+                    },
+                    itemTestTag = { engine -> "lyric_engine_chip_${engine.name}" }
+                )
 
                 when (lyricEngineStyle) {
                     LyricEngineStyle.MODERN -> {
@@ -1054,6 +1024,7 @@ fun LyricsScreen(
             onDismissRequest = { showCustomizeSheet = false },
             sheetState = sheetState
         ) {
+            TouchImpactHost(config = config.toTouchEffectConfig()) {
             LyricsCustomizationSheet(
                 lyricFontSize = lyricFontSize,
                 lyricFontFamily = lyricFontFamily,
@@ -1130,6 +1101,7 @@ fun LyricsScreen(
                 albumBitmap = albumBitmap,
                 albumColors = albumColors
             )
+            }
         }
     }
 }
@@ -1207,7 +1179,7 @@ private fun LyricFeedbackPill(text: String) {
     Box(
         modifier = Modifier
             .clip(pillShape)
-            .background(Color.Black.copy(alpha = 0.84f), pillShape)
+            .background(Color.Black.copy(alpha = 0.70f), pillShape)
             .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), pillShape)
     ) {
         Text(

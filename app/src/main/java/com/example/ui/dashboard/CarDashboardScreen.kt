@@ -18,6 +18,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -463,14 +464,20 @@ fun CarDashboardScreen(
                             }
 
                             Column(
-                                modifier = Modifier.align(Alignment.Center),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 16.dp, vertical = 20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                androidx.compose.animation.AnimatedVisibility(visible = volumeBannerPercent != null) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = volumeBannerPercent != null,
+                                    enter = fadeIn() + slideInVertically { it / 2 },
+                                    exit = fadeOut()
+                                ) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = Color.Black.copy(alpha = 0.78f),
+                                        color = Color.Black.copy(alpha = 0.70f),
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                                     ) {
                                         Row(
@@ -488,10 +495,14 @@ fun CarDashboardScreen(
                                         }
                                     }
                                 }
-                                androidx.compose.animation.AnimatedVisibility(visible = styleBannerTitle != null) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = styleBannerTitle != null,
+                                    enter = fadeIn() + slideInVertically { it / 2 },
+                                    exit = fadeOut()
+                                ) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = Color.Black.copy(alpha = 0.78f),
+                                        color = Color.Black.copy(alpha = 0.70f),
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
                                     ) {
                                         Text(
@@ -502,10 +513,14 @@ fun CarDashboardScreen(
                                         )
                                     }
                                 }
-                                androidx.compose.animation.AnimatedVisibility(visible = paletteBannerLabel != null) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = paletteBannerLabel != null,
+                                    enter = fadeIn() + slideInVertically { it / 2 },
+                                    exit = fadeOut()
+                                ) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = Color.Black.copy(alpha = 0.78f),
+                                        color = Color.Black.copy(alpha = 0.70f),
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary)
                                     ) {
                                         Row(
@@ -523,10 +538,14 @@ fun CarDashboardScreen(
                                         }
                                     }
                                 }
-                                androidx.compose.animation.AnimatedVisibility(visible = bigLyricBannerLabel != null) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = bigLyricBannerLabel != null,
+                                    enter = fadeIn() + slideInVertically { it / 2 },
+                                    exit = fadeOut()
+                                ) {
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = Color.Black.copy(alpha = 0.80f),
+                                        color = Color.Black.copy(alpha = 0.70f),
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                                     ) {
                                         Text(

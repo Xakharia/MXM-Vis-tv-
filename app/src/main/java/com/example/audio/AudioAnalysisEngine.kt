@@ -47,6 +47,7 @@ class AudioAnalysisEngine(private val context: Context) {
     @Volatile var drumSensitivity: Float = 1.0f
     @Volatile var frequencyTilt: Float = 0.0f
 
+    private val captureLock = Any()
     private var captureJob: Job? = null
     private var visualizer: Visualizer? = null
     private var audioRecord: AudioRecord? = null
@@ -75,7 +76,7 @@ class AudioAnalysisEngine(private val context: Context) {
         source: AudioInputSource,
         externalSessionId: Int = 0,
         projection: MediaProjection? = null
-    ) {
+    ) = synchronized(captureLock) {
         stopExternalCapture()
         _activeSource.value = source
 

@@ -6,8 +6,7 @@ enum class OutputDeviceType(val label: String, val shortLabel: String) {
     PHONE_SPEAKER("Smartphone Speakers", "Phone"),
     HEADPHONES_BLUETOOTH("Headphones & BT Earbuds", "Headphones"),
     EXTERNAL_SPEAKER("External Speakers", "External"),
-    USB_DAC("USB DAC", "USB DAC"),
-    CAR_AUDIO("Car Audio System", "Car Audio")
+    USB_DAC("USB DAC", "USB DAC")
 }
 
 enum class AudioInputSource(val label: String, val description: String) {

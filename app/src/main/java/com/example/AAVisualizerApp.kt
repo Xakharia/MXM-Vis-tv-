@@ -83,30 +83,23 @@ class AppContainer(private val context: Context) {
     private val _lyricsState = MutableStateFlow(LyricsUiState())
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState
 
-    private val defaultLauncherArtwork: Bitmap? by lazy {
-        runCatching {
-            val opts = BitmapFactory.Options().apply {
-                inScaled = false
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_art, opts)
-        }.getOrNull()
-    }
+    private val _defaultArtwork = MutableStateFlow<Bitmap?>(null)
 
     val albumBitmap: StateFlow<Bitmap?> = combine(
         currentPlayback,
         _remoteArtworkOverride,
-        _activeDeviceRole
-    ) { meta, remoteBmp, role ->
+        _activeDeviceRole,
+        _defaultArtwork
+    ) { meta, remoteBmp, role, defaultBmp ->
         if (role == DeviceRole.TV_HOST && remoteBmp != null) {
             remoteBmp
         } else {
             val decoded = meta.artworkBytes?.let { bytes ->
                 runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
             }
-            decoded ?: defaultLauncherArtwork
+            decoded ?: defaultBmp
         }
-    }.stateIn(scope, SharingStarted.Eagerly, defaultLauncherArtwork)
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val albumAccentColors: StateFlow<Pair<Color?, Color?>> = albumBitmap.map { bmp ->
         extractAlbumArtPalette(bmp)
@@ -135,6 +128,10 @@ class AppContainer(private val context: Context) {
     init {
         outputMonitor.start()
         MediaSessionBridge.refreshAccessStatus(context)
+
+        scope.launch(Dispatchers.IO) {
+            _defaultArtwork.value = decodeDefaultArtwork()
+        }
 
         scope.launch {
             val savedSrc = repository.audioInputSource.first()
@@ -198,6 +195,22 @@ class AppContainer(private val context: Context) {
             }
         }
     }
+
+    private fun decodeDefaultArtwork(): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_art, bounds)
+        var sampleSize = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sampleSize > 1024) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inScaled = false
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_art, opts)
+    }.getOrNull()
 
     fun activateRole(role: DeviceRole) {
         _activeDeviceRole.value = role

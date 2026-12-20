@@ -80,6 +80,7 @@ import com.example.remote.DeviceRole
 import com.example.remote.DeviceRoleResolver
 import com.example.remote.RemoteForegroundService
 import com.example.remote.ui.TvConnectionSheet
+import com.example.remote.ui.TvDetectedPromptBanner
 import com.example.remote.ui.TvModeARemoteScreen
 import com.example.remote.ui.TvStatusChip
 import com.example.service.AudioMonitorService
@@ -88,6 +89,8 @@ import com.example.ui.dashboard.CarDashboardScreen
 import com.example.ui.lyrics.LyricsScreen
 import com.example.ui.settings.SettingsAndToolsScreen
 import com.example.ui.theme.AAVisualizerTheme
+import com.example.model.toTouchEffectConfig
+import com.example.ui.touch.TouchImpactHost
 import com.example.ui.visualizer.VisualizerScreen
 import com.example.viewmodel.MainViewModel
 
@@ -137,13 +140,22 @@ class MainActivity : ComponentActivity() {
                     themeStyle = com.example.model.AppThemeStyle.PURE_OLED,
                     accentHex = config.customAccentHex
                 ) {
-                    TvHostApp(viewModel = viewModel)
+                    TouchImpactHost(
+                        config = config.toTouchEffectConfig(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        TvHostApp(viewModel = viewModel)
+                    }
                 }
             }
             return
         }
 
-        startMonitorService()
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                startMonitorService()
+            }
+        }
         if (intent?.getBooleanExtra(RemoteForegroundService.EXTRA_OPEN_REMOTE, false) == true) {
             viewModel.setRemoteScreenOpen(true)
         }
@@ -185,6 +197,20 @@ class MainActivity : ComponentActivity() {
             viewModel.reattachActiveAudioSource()
         }
         resumeTick++
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (resolvedRole == DeviceRole.PHONE) {
+            viewModel.onPhoneForegroundChanged(true)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (resolvedRole == DeviceRole.PHONE) {
+            viewModel.onPhoneForegroundChanged(false)
+        }
     }
 
     override fun onPause() {
@@ -331,6 +357,10 @@ fun AAVisualizerRoot(
         }
     }
 
+    TouchImpactHost(
+        config = config.toTouchEffectConfig(),
+        modifier = Modifier.fillMaxSize()
+    ) {
     // Mode A battery-saving remote screen renders NO visualizer or audio analysis UI
     if (remoteUiState.openRemoteScreen &&
         remoteUiState.phase == ConnectionPhase.CONNECTED &&
@@ -354,12 +384,13 @@ fun AAVisualizerRoot(
             onAdjustLyricsOffset = viewModel::adjustLyricsOffset,
             onSelectVideo = viewModel::selectVisualizerVideo
         )
-        return
+        return@TouchImpactHost
     }
 
     if (remoteUiState.openPairingSheet) {
         TvConnectionSheet(
             state = remoteUiState,
+            touchEffectConfig = config.toTouchEffectConfig(),
             onDismiss = { viewModel.setPairingSheetOpen(false) },
             onRescan = viewModel::startDiscoveryScan,
             onConnectTv = viewModel::connectToTv,
@@ -621,6 +652,22 @@ fun AAVisualizerRoot(
                 )
             }
         }
+
+        TvDetectedPromptBanner(
+            detectedTv = if (!remoteUiState.openPairingSheet &&
+                remoteUiState.phase == ConnectionPhase.DISCONNECTED
+            ) {
+                remoteUiState.pendingTvPrompt
+            } else {
+                null
+            },
+            onConnect = viewModel::confirmPendingTvPrompt,
+            onDismiss = viewModel::dismissPendingTvPrompt,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (hideChrome) 24.dp else 92.dp)
+        )
+    }
     }
 }
 

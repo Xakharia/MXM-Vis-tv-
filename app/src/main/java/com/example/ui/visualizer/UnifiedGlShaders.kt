@@ -599,7 +599,7 @@ internal object UnifiedGlShaders {
                         alpha = (d < 0.32) ? 0.25 : 0.0;
                     }
                 } else if (uStyleIndex == 10) {
-                    // 10: Auto Horizon
+                    // 10: Horizon Pulse
                     float env = sin(uv.x * PI);
                     float specY = 0.55 - sampleSpec(uv.x) * 0.25 * env;
                     float d = abs(uv.y - specY);

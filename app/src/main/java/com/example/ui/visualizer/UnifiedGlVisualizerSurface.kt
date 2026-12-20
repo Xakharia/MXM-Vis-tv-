@@ -189,8 +189,14 @@ fun UnifiedGlVisualizerSurface(
                             width: Int,
                             height: Int
                         ) {
-                            controller.attachSurface(ctx, st, width, height)
-                            controller.setViewVisible(visibility == View.VISIBLE && windowVisibility == View.VISIBLE)
+                            // Post attach past the initial traversal so SurfaceSyncGroup finishes
+                            // before GL context creation and shader compilation begin.
+                            post {
+                                if (isAvailable && surfaceTexture === st) {
+                                    controller.attachSurface(ctx, st, this@apply.width.coerceAtLeast(width), this@apply.height.coerceAtLeast(height))
+                                    controller.setViewVisible(visibility == View.VISIBLE && windowVisibility == View.VISIBLE)
+                                }
+                            }
                         }
 
                         override fun onSurfaceTextureSizeChanged(
@@ -434,6 +440,7 @@ private class UnifiedGlRenderThread(
 
     // 3D Analog Stereo Dial + Needle + Dynamic Tilting Shadow Shaders (styles 17..18)
     private var stereoDialTexId = 0
+    private var stereoVuProgramsAttempted = false
     private var cachedDialStyle: VisualizerStyle? = null
     private var cachedDialW = -1
     private var cachedDialH = -1
@@ -632,10 +639,6 @@ private class UnifiedGlRenderThread(
         stereoDialTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         stereoOverlayTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         stereoReadoutTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
-        readoutBitmap = Bitmap.createBitmap(READOUT_ATLAS_W, READOUT_ATLAS_H, Bitmap.Config.ARGB_8888).also { bmp ->
-            readoutCanvas = AndroidCanvas(bmp)
-            GlUtils.uploadBitmapToTexture(stereoReadoutTexId, bmp)
-        }
 
         audioTextureId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, audioTextureId)
@@ -689,6 +692,24 @@ private class UnifiedGlRenderThread(
         stHighlightLoc = GLES20.glGetUniformLocation(stageProgramId, "uHighlight")
         stRainbowLoc = GLES20.glGetUniformLocation(stageProgramId, "uRainbowPrism")
         stStemLevelsLoc = GLES20.glGetUniformLocation(stageProgramId, "uStemLevels")
+
+        val placeholder = GlUtils.createPlaceholderBitmap()
+        GlUtils.uploadBitmapToTexture(albumTextureId, placeholder)
+        placeholder.recycle()
+        return true
+    }
+
+    private fun ensureStereoVuPrograms() {
+        if (stereoVuProgramsAttempted) return
+        stereoVuProgramsAttempted = true
+        val useEs3 = eglSession.isEs3
+
+        if (readoutBitmap == null && stereoReadoutTexId != 0) {
+            readoutBitmap = Bitmap.createBitmap(READOUT_ATLAS_W, READOUT_ATLAS_H, Bitmap.Config.ARGB_8888).also { bmp ->
+                readoutCanvas = AndroidCanvas(bmp)
+                GlUtils.uploadBitmapToTexture(stereoReadoutTexId, bmp)
+            }
+        }
 
         stereoDialProgramId = if (useEs3) {
             GlUtils.createProgram(UnifiedGlShaders.STEREO_3D_QUAD_VERTEX_SHADER_ES3, UnifiedGlShaders.STEREO_DIAL_FRAGMENT_SHADER_ES3)
@@ -747,11 +768,6 @@ private class UnifiedGlRenderThread(
             srUvRectLoc = GLES20.glGetUniformLocation(stereoReadoutProgramId, "uUvRect")
             srTexLoc = GLES20.glGetUniformLocation(stereoReadoutProgramId, "uTexture")
         }
-
-        val placeholder = GlUtils.createPlaceholderBitmap()
-        GlUtils.uploadBitmapToTexture(albumTextureId, placeholder)
-        placeholder.recycle()
-        return true
     }
 
     private fun syncAlbumTextureIfNeeded() {
@@ -985,6 +1001,7 @@ private class UnifiedGlRenderThread(
         shadowOffY: Float,
         stereo3d: Boolean
     ) {
+        ensureStereoVuPrograms()
         if (stereoDialProgramId == 0 || stereoNeedleProgramId == 0) return
         val style = snap.config.activeStyle
         val isGold = if (style == VisualizerStyle.GOLD_WATTS_VU) 1f else 0f
@@ -1220,6 +1237,7 @@ private class UnifiedGlRenderThread(
         stereoDialProgramId = 0
         stereoNeedleProgramId = 0
         stereoReadoutProgramId = 0
+        stereoVuProgramsAttempted = false
     }
 
     private companion object {

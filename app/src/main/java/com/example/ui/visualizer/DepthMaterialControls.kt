@@ -25,9 +25,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.GlidingPillTabBar
+import com.example.ui.components.SquashSwitch
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -277,20 +278,13 @@ internal fun DepthStageSettingsSection(
                 )
             }
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            allowedMaterials.forEach { mat ->
-                FilterChip(
-                    selected = activeMat == mat,
-                    onClick = { onUpdateConfig { it.copy(depthMaterial = mat) } },
-                    label = { Text(mat.label, maxLines = 1) },
-                    modifier = Modifier.testTag("${materialTagPrefix}depth_material_${mat.name}")
-                )
-            }
-        }
+        GlidingPillTabBar(
+            items = allowedMaterials,
+            selected = activeMat,
+            onSelect = { mat -> onUpdateConfig { it.copy(depthMaterial = mat) } },
+            label = { it.label },
+            itemTestTag = { mat -> "${materialTagPrefix}depth_material_${mat.name}" }
+        )
 
         if (activeMat != DepthMaterial.NONE) {
             val matCfg = config.physicsFor(activeMat)
@@ -339,7 +333,7 @@ internal fun DepthStageSettingsSection(
                             )
                         }
                     }
-                    Switch(
+                    SquashSwitch(
                         checked = config.sandMatchArtworkColor,
                         onCheckedChange = { checked ->
                             onUpdateConfig { it.copy(sandMatchArtworkColor = checked) }
@@ -364,20 +358,13 @@ internal fun DepthStageSettingsSection(
                         )
                     }
                 }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FireOrigin.entries.forEach { origin ->
-                        FilterChip(
-                            selected = config.fireOrigin == origin,
-                            onClick = { onUpdateConfig { it.copy(fireOrigin = origin) } },
-                            label = { Text(origin.label, maxLines = 1) },
-                            modifier = Modifier.testTag("${materialTagPrefix}fire_origin_${origin.name}")
-                        )
-                    }
-                }
+                GlidingPillTabBar(
+                    items = FireOrigin.entries,
+                    selected = config.fireOrigin,
+                    onSelect = { origin -> onUpdateConfig { it.copy(fireOrigin = origin) } },
+                    label = { it.label },
+                    itemTestTag = { origin -> "${materialTagPrefix}fire_origin_${origin.name}" }
+                )
             }
 
             val thicknessLabel = if (activeMat == DepthMaterial.SAND) {
@@ -536,7 +523,7 @@ internal fun DepthStageSettingsSection(
                                     )
                                 }
                             }
-                            Switch(
+                            SquashSwitch(
                                 checked = config.sandBassPulseEnabled,
                                 onCheckedChange = { checked ->
                                     onUpdateConfig { it.copy(sandBassPulseEnabled = checked) }
@@ -546,20 +533,13 @@ internal fun DepthStageSettingsSection(
                         }
 
                         if (config.sandBassPulseEnabled) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                SandBassPulseMode.entries.forEach { mode ->
-                                    FilterChip(
-                                        selected = config.sandBassPulseMode == mode,
-                                        onClick = { onUpdateConfig { it.copy(sandBassPulseMode = mode) } },
-                                        label = { Text(mode.label, maxLines = 1) },
-                                        modifier = Modifier.testTag("${materialTagPrefix}sand_bass_pulse_mode_${mode.name}")
-                                    )
-                                }
-                            }
+                            GlidingPillTabBar(
+                                items = SandBassPulseMode.entries,
+                                selected = config.sandBassPulseMode,
+                                onSelect = { mode -> onUpdateConfig { it.copy(sandBassPulseMode = mode) } },
+                                label = { it.label },
+                                itemTestTag = { mode -> "${materialTagPrefix}sand_bass_pulse_mode_${mode.name}" }
+                            )
                             val clampedPulseStrength = config.sandBassPulseStrength.coerceIn(0.2f, 2.0f)
                             DepthLabeledSlider(
                                 label = "Pulse Strength",

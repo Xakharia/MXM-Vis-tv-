@@ -59,7 +59,7 @@ internal object GravityCalibrationMath {
 
 /**
  * Tracks a captured opening pose as level (0, 0, -1) using shortest-arc quaternion rotation
- * so holding the phone upright, angled in a car mount, or flat on a desk all start level.
+ * so holding the phone upright, angled on a stand, or flat on a desk all start level.
  */
 internal class GravityCalibrator {
     private var hasBaseline = false

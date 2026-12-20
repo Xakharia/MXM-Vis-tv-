@@ -124,7 +124,7 @@ object MediaSessionBridge {
         // that attach album art to the MediaStyle notification (or use restricted metadata URIs)
         // still preserve their album art in notificationFallbacks.
         val notifBmp = if (isMediaStyle) extractNotificationBitmap(context, notif, extras) else null
-        val freshArtBytes = notifBmp?.let { encodeCarSafeBitmap(it) }
+        val freshArtBytes = notifBmp?.let { encodeSafeBitmap(it) }
         val existingFb = notificationFallbacks[sbn.packageName]
         val sameTrackAsExisting = existingFb != null &&
             (title.isEmpty() || existingFb.title == title) &&
@@ -177,7 +177,7 @@ object MediaSessionBridge {
         }
         val pathExtra = intent.getStringExtra("aaPath") ?: intent.getStringExtra("albumArtPath")
         val resolvedBmp = bmpExtra ?: pathExtra?.let { loadHighResUriBitmap(context, it) }
-        val artBytes = resolvedBmp?.let { encodeCarSafeBitmap(it) } ?: return
+        val artBytes = resolvedBmp?.let { encodeSafeBitmap(it) } ?: return
 
         val existingFb = notificationFallbacks[pkg]
         val currentExt = _externalPlayback.value
@@ -312,7 +312,7 @@ object MediaSessionBridge {
             }
             ?.artworkBytes
 
-        val finalArtBytes = highResBmp?.let { encodeCarSafeBitmap(it) }
+        val finalArtBytes = highResBmp?.let { encodeSafeBitmap(it) }
             ?: notificationFallbacks[pkg]?.artworkBytes
             ?: cachedSameTrackBytes
 
@@ -435,7 +435,7 @@ object MediaSessionBridge {
         }
     }
 
-    internal fun encodeCarSafeBitmap(bmp: Bitmap): ByteArray {
+    internal fun encodeSafeBitmap(bmp: Bitmap): ByteArray {
         val soft = ensureSoftwareBitmap(bmp)
         val scaled = scaleDownIfNeeded(soft, MAX_ARTWORK_DIMENSION_PX)
         return ByteArrayOutputStream().use { out ->

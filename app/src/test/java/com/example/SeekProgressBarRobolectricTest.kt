@@ -337,7 +337,7 @@ class SeekProgressBarRobolectricTest {
                             isPlaying = true,
                             status = PlaybackStatus.PLAYING
                         ),
-                        currentDevice = OutputDeviceType.CAR_AUDIO,
+                        currentDevice = OutputDeviceType.EXTERNAL_SPEAKER,
                         activeSource = AudioInputSource.PLAYBACK_CAPTURE,
                         mediaVolumePercent = 70,
                         lyricsState = LyricsUiState(
@@ -431,8 +431,8 @@ class SeekProgressBarRobolectricTest {
         MediaSessionBridge.updateFromPowerampIntent(context, intent)
 
         val list = MediaSessionBridge.activeSessionsList.value
-        // Also verify encodeCarSafeBitmap converts bitmap cleanly to PNG bytes
-        val encoded = MediaSessionBridge.encodeCarSafeBitmap(bmp)
+        // Also verify encodeSafeBitmap converts bitmap cleanly to PNG bytes
+        val encoded = MediaSessionBridge.encodeSafeBitmap(bmp)
         assertTrue(encoded.isNotEmpty())
         assertNotNull(list)
     }
@@ -468,7 +468,7 @@ class SeekProgressBarRobolectricTest {
                             isPlaying = true,
                             status = PlaybackStatus.PLAYING
                         ),
-                        currentDevice = OutputDeviceType.CAR_AUDIO,
+                        currentDevice = OutputDeviceType.EXTERNAL_SPEAKER,
                         activeSource = AudioInputSource.EXTERNAL_SESSION,
                         mediaVolumePercent = 60,
                         lyricsState = LyricsUiState(
@@ -714,7 +714,7 @@ class SeekProgressBarRobolectricTest {
                         frame = AudioAnalysisFrame(),
                         config = config,
                         playback = PlaybackMetadata(title = "Track", artist = "Artist"),
-                        currentDevice = OutputDeviceType.CAR_AUDIO,
+                        currentDevice = OutputDeviceType.EXTERNAL_SPEAKER,
                         activeSource = AudioInputSource.EXTERNAL_SESSION,
                         mediaVolumePercent = 60,
                         lyricsState = lyricsState,
@@ -972,7 +972,7 @@ class SeekProgressBarRobolectricTest {
                         frame = AudioAnalysisFrame(bass = 0.85f, rms = 0.72f, beatIntensity = 0.9f),
                         config = config,
                         playback = playback,
-                        currentDevice = OutputDeviceType.CAR_AUDIO,
+                        currentDevice = OutputDeviceType.EXTERNAL_SPEAKER,
                         activeSource = AudioInputSource.PLAYBACK_CAPTURE,
                         mediaVolumePercent = 75,
                         lyricsState = lyricsState,
@@ -1418,7 +1418,7 @@ class SeekProgressBarRobolectricTest {
                         frame = AudioAnalysisFrame(bass = 0.5f, rms = 0.4f),
                         config = config,
                         playback = PlaybackMetadata(title = "Glass Deck", artist = "Artist"),
-                        currentDevice = OutputDeviceType.CAR_AUDIO,
+                        currentDevice = OutputDeviceType.EXTERNAL_SPEAKER,
                         activeSource = AudioInputSource.EXTERNAL_SESSION,
                         mediaVolumePercent = 60,
                         lyricsState = LyricsUiState(),

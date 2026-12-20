@@ -1671,7 +1671,7 @@ fun ModernKineticLyricsStage(
 }
 
 /**
- * Background-free Modern Kinetic overlay for Visualizer & Car Dashboard screens.
+ * Background-free Modern Kinetic overlay for Visualizer Dashboard screens.
  * Supports smooth scrolling across lines, 4-word group fit & overlap zoom, drag & drop, and double-tap style switching.
  */
 @Composable

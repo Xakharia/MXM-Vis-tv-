@@ -112,7 +112,16 @@ class PairingStore(context: Context) {
         val name = prefs.getString(KEY_REM_NAME, null) ?: "MXM Vis TV"
         val port = prefs.getInt(KEY_REM_PORT, RemoteConstants.DEFAULT_PORT)
         val autoConnect = prefs.getBoolean(KEY_REM_AUTO_CONNECT, true)
-        return RememberedTv(id = id, name = name, host = host, port = port, token = token, autoConnect = autoConnect)
+        val wifiFp = prefs.getString(KEY_REM_WIFI_FP, null)?.takeIf { it.isNotBlank() }
+        return RememberedTv(
+            id = id,
+            name = name,
+            host = host,
+            port = port,
+            token = token,
+            autoConnect = autoConnect,
+            wifiFingerprint = wifiFp
+        )
     }
 
     fun saveRememberedTv(tv: RememberedTv) {
@@ -123,7 +132,17 @@ class PairingStore(context: Context) {
             .putInt(KEY_REM_PORT, tv.port)
             .putString(KEY_REM_TOKEN, tv.token)
             .putBoolean(KEY_REM_AUTO_CONNECT, tv.autoConnect)
+            .apply {
+                if (!tv.wifiFingerprint.isNullOrBlank()) {
+                    putString(KEY_REM_WIFI_FP, tv.wifiFingerprint)
+                }
+            }
             .apply()
+    }
+
+    fun updateRememberedWifiFingerprint(fingerprint: String) {
+        if (fingerprint.isBlank()) return
+        prefs.edit().putString(KEY_REM_WIFI_FP, fingerprint).apply()
     }
 
     fun setRememberedAutoConnect(enabled: Boolean) {
@@ -137,6 +156,7 @@ class PairingStore(context: Context) {
             .remove(KEY_REM_HOST)
             .remove(KEY_REM_PORT)
             .remove(KEY_REM_TOKEN)
+            .remove(KEY_REM_WIFI_FP)
             .apply()
     }
 
@@ -172,6 +192,7 @@ class PairingStore(context: Context) {
         private const val KEY_REM_PORT = "rem_port"
         private const val KEY_REM_TOKEN = "rem_token"
         private const val KEY_REM_AUTO_CONNECT = "rem_auto_connect"
+        private const val KEY_REM_WIFI_FP = "rem_wifi_fp"
         private const val KEY_AUDIO_MODE = "audio_mode"
     }
 }

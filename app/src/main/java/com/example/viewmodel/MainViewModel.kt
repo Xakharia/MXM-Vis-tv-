@@ -122,6 +122,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelActiveTransfers() = container.remoteCoordinator.cancelActiveTransfers()
     fun clearPhoneRemoteError() = container.remoteCoordinator.clearPhoneRemoteError()
     fun refreshPhoneVideoLibraryToTv() = container.remoteCoordinator.refreshPhoneVideoLibraryToTv()
+    fun onPhoneForegroundChanged(inForeground: Boolean) =
+        container.remoteCoordinator.onPhoneForegroundChanged(inForeground)
+    fun confirmPendingTvPrompt() = container.remoteCoordinator.confirmPendingTvPrompt()
+    fun dismissPendingTvPrompt() = container.remoteCoordinator.dismissPendingTvPrompt()
 
     // TV Host actions
     fun tvTogglePlayPause() = container.remoteCoordinator.tvTogglePlayPause()
@@ -174,9 +178,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshSystemStatus() {
-        MediaSessionBridge.pollActiveSessions(app)
-        container.outputMonitor.refresh()
-        _mediaVolumePercent.value = readMediaVolumePercent()
+        viewModelScope.launch(Dispatchers.IO) {
+            MediaSessionBridge.pollActiveSessions(app)
+            container.outputMonitor.refresh()
+            _mediaVolumePercent.value = readMediaVolumePercent()
+        }
     }
 
     // Playback Controls
@@ -242,7 +248,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val src = activeInputSource.value
         if (src != AudioInputSource.LOCAL_FILE) {
             val extSession = MediaSessionBridge.externalSessionId.value
-            container.analysisEngine.switchSource(src, externalSessionId = extSession)
+            viewModelScope.launch(Dispatchers.IO) {
+                container.analysisEngine.switchSource(src, externalSessionId = extSession)
+            }
         }
     }
 

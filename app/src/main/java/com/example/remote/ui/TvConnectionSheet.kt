@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Wifi
@@ -38,9 +39,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.model.TouchEffectConfig
+import com.example.ui.components.GlidingPillTabBar
+import com.example.ui.components.SquashSwitch
+import com.example.ui.touch.TouchImpactHost
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,11 +81,13 @@ fun TvConnectionSheet(
     onSetAudioMode: (AudioMode) -> Unit,
     onSetLatencyMs: (Int) -> Unit,
     onOpenRemote: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    touchEffectConfig: TouchEffectConfig = TouchEffectConfig()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTv by remember { mutableStateOf<DiscoveredTv?>(null) }
     var showManual by remember { mutableStateOf(false) }
+    var showQrScanner by remember { mutableStateOf(false) }
     var manualIp by remember { mutableStateOf(state.rememberedTv?.host ?: "") }
     var manualPort by remember { mutableStateOf((state.rememberedTv?.port ?: RemoteConstants.DEFAULT_PORT).toString()) }
     var pairingCodeInput by remember { mutableStateOf("") }
@@ -89,11 +95,32 @@ fun TvConnectionSheet(
     val awaitingCode = state.phase == ConnectionPhase.PAIRING_REQUIRED ||
         selectedTv != null
 
+    if (showQrScanner) {
+        TvQrScannerDialog(
+            onPayloadScanned = { payload ->
+                showQrScanner = false
+                selectedTv = null
+                pairingCodeInput = ""
+                onClearError()
+                onConnectTv(
+                    payload.host,
+                    payload.port,
+                    payload.tvId,
+                    payload.tvName,
+                    payload.pairingCode,
+                    null
+                )
+            },
+            onDismiss = { showQrScanner = false }
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         modifier = Modifier.testTag("tv_connection_sheet")
     ) {
+        TouchImpactHost(config = touchEffectConfig) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -239,27 +266,19 @@ fun TvConnectionSheet(
                             text = stringResource(R.string.tv_audio_mode_title),
                             style = MaterialTheme.typography.labelLarge
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            FilterChip(
-                                selected = state.audioMode == AudioMode.TV_PLAYS,
-                                onClick = { onSetAudioMode(AudioMode.TV_PLAYS) },
-                                label = { Text(stringResource(R.string.tv_audio_mode_tv_plays), maxLines = 1) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("tv_audio_mode_tv_plays_chip")
-                            )
-                            FilterChip(
-                                selected = state.audioMode == AudioMode.PHONE_PLAYS,
-                                onClick = { onSetAudioMode(AudioMode.PHONE_PLAYS) },
-                                label = { Text("Phone plays", maxLines = 1) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("tv_audio_mode_phone_plays_chip")
-                            )
-                        }
+                        val tvPlaysLabel = stringResource(R.string.tv_audio_mode_tv_plays)
+                        GlidingPillTabBar(
+                            items = listOf(AudioMode.TV_PLAYS, AudioMode.PHONE_PLAYS),
+                            selected = state.audioMode,
+                            onSelect = onSetAudioMode,
+                            label = { mode ->
+                                if (mode == AudioMode.TV_PLAYS) tvPlaysLabel else "Phone plays"
+                            },
+                            itemTestTag = { mode ->
+                                if (mode == AudioMode.TV_PLAYS) "tv_audio_mode_tv_plays_chip"
+                                else "tv_audio_mode_phone_plays_chip"
+                            }
+                        )
                         Text(
                             text = if (state.audioMode == AudioMode.TV_PLAYS) {
                                 stringResource(R.string.tv_audio_mode_tv_plays_desc)
@@ -386,7 +405,7 @@ fun TvConnectionSheet(
                                     text = stringResource(R.string.tv_auto_connect_label),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
-                                Switch(
+                                SquashSwitch(
                                     checked = rem.autoConnect,
                                     onCheckedChange = onSetAutoConnect,
                                     modifier = Modifier.testTag("tv_auto_connect_switch")
@@ -471,6 +490,24 @@ fun TvConnectionSheet(
                             }
                         }
                     }
+                }
+            }
+
+            // QR code quick-pair button
+            if (state.phase != ConnectionPhase.CONNECTED) {
+                Button(
+                    onClick = { showQrScanner = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tv_scan_qr_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.tv_qr_scan_button))
                 }
             }
 
@@ -658,6 +695,7 @@ fun TvConnectionSheet(
                 }
             }
             Spacer(Modifier.height(6.dp))
+        }
         }
     }
 }

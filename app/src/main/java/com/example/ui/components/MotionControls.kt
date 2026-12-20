@@ -1,0 +1,365 @@
+package com.example.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableChipColors
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/**
+ * Material 3 [Switch] with a spring-driven horizontal-stretch / vertical-squash
+ * feedback pulse on press and state toggle. Preserves standard 48.dp touch target,
+ * accessibility semantics, and any testTag supplied via [modifier].
+ */
+@Composable
+fun SquashSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    thumbContent: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    colors: SwitchColors = SwitchDefaults.colors(),
+    interactionSource: MutableInteractionSource? = null
+) {
+    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+    val isPressed by resolvedInteraction.collectIsPressedAsState()
+    val squash = remember { Animatable(0f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPressed) {
+        if (!enabled) return@LaunchedEffect
+        if (isPressed) {
+            squash.animateTo(
+                targetValue = 0.85f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessHigh
+                )
+            )
+        } else if (initialized) {
+            squash.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(checked) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (!enabled) return@LaunchedEffect
+        squash.snapTo(1f)
+        squash.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        thumbContent = thumbContent,
+        enabled = enabled,
+        colors = colors,
+        interactionSource = resolvedInteraction,
+        modifier = modifier.graphicsLayer {
+            val s = squash.value
+            scaleX = 1f + 0.14f * s
+            scaleY = 1f - 0.14f * s
+        }
+    )
+}
+
+/**
+ * Material 3 [FilterChip] with a subtle spring squash-and-stretch impulse on press
+ * and selection toggle, intended for multi-row FlowRow / LazyRow chip groups where
+ * a single-row gliding pill bar does not fit cleanly.
+ */
+@Composable
+fun SquashFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    shape: Shape = FilterChipDefaults.shape,
+    colors: SelectableChipColors = FilterChipDefaults.filterChipColors(),
+    border: BorderStroke? = FilterChipDefaults.filterChipBorder(enabled, selected),
+    interactionSource: MutableInteractionSource? = null
+) {
+    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
+    val isPressed by resolvedInteraction.collectIsPressedAsState()
+    val squash = remember { Animatable(0f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPressed) {
+        if (!enabled) return@LaunchedEffect
+        if (isPressed) {
+            squash.animateTo(
+                targetValue = 0.75f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessHigh
+                )
+            )
+        } else if (initialized) {
+            squash.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(selected) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (!enabled) return@LaunchedEffect
+        squash.snapTo(1f)
+        squash.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = label,
+        enabled = enabled,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        shape = shape,
+        colors = colors,
+        border = border,
+        interactionSource = resolvedInteraction,
+        modifier = modifier.graphicsLayer {
+            val s = squash.value
+            scaleX = 1f + 0.07f * s
+            scaleY = 1f - 0.09f * s
+        }
+    )
+}
+
+/**
+ * Single-row segmented pill selector with a single spring-animated gliding active pill.
+ * Supports optional leading icons (e.g. color swatches) and preserves per-item testTags
+ * and a 48.dp minimum touch target height.
+ */
+@Composable
+fun <T> GlidingPillTabBar(
+    items: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable (T, Boolean) -> Unit)? = null,
+    itemTestTag: ((T) -> String)? = null,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    trackBorderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+    indicatorColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+    indicatorBorderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+    selectedContentColor: Color = MaterialTheme.colorScheme.primary,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    if (items.isEmpty()) return
+    val selectedIndex = items.indexOf(selected).coerceAtLeast(0)
+    val outerShape = RoundedCornerShape(14.dp)
+    val pillShape = RoundedCornerShape(10.dp)
+    val trackPadding = 4.dp
+
+    // Subtle stretch pulse on the gliding pill whenever selection changes
+    val glideSquash = remember { Animatable(0f) }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIndex) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        glideSquash.snapTo(1f)
+        glideSquash.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .height(48.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            .clip(outerShape)
+            .background(trackColor, outerShape)
+            .border(1.dp, trackBorderColor, outerShape)
+            .padding(trackPadding)
+    ) {
+        val segmentWidth = maxWidth / items.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = segmentWidth * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = 0.78f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "pill_glide_offset"
+        )
+
+        // Single gliding active pill indicator
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    val s = glideSquash.value
+                    scaleX = 1f + 0.06f * s
+                    scaleY = 1f - 0.08f * s
+                }
+                .clip(pillShape)
+                .background(indicatorColor, pillShape)
+                .border(1.dp, indicatorBorderColor, pillShape)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { item ->
+                val isSelected = item == selected
+                val interaction = remember { MutableInteractionSource() }
+                val isPressed by interaction.collectIsPressedAsState()
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) selectedContentColor else unselectedContentColor,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "pill_tab_color"
+                )
+                val pressScale by remember { Animatable(0f) }.let { anim ->
+                    LaunchedEffect(isPressed) {
+                        anim.animateTo(
+                            targetValue = if (isPressed && enabled) 1f else 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessHigh
+                            )
+                        )
+                    }
+                    anim.asState()
+                }
+
+                val itemTagModifier = itemTestTag?.invoke(item)?.let { Modifier.testTag(it) } ?: Modifier
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(pillShape)
+                        .semantics {
+                            role = Role.Tab
+                            this.selected = isSelected
+                        }
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = interaction,
+                            indication = ripple(bounded = true)
+                        ) { onSelect(item) }
+                        .then(itemTagModifier)
+                        .graphicsLayer {
+                            val p = pressScale
+                            scaleX = 1f + 0.04f * p
+                            scaleY = 1f - 0.08f * p
+                        }
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (leadingIcon != null) {
+                            leadingIcon(item, isSelected)
+                        }
+                        Text(
+                            text = label(item),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

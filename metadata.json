@@ -1,6 +1,6 @@
 {
   "name": "MXM VIS + Tv",
-  "description": "Real-time 24-style music visualizer, 10-band audio equalizer with 34 profiles, synchronized LRCLIB lyrics, and Android Auto companion.",
+  "description": "Real-time music visualizer, 10-band audio equalizer with 34 profiles, synchronized LRCLIB lyrics, and Wi-Fi TV display companion.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

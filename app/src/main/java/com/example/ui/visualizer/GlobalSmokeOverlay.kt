@@ -31,6 +31,7 @@ import com.example.model.DepthMaterial
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.concurrent.locks.ReentrantLock
@@ -69,7 +70,6 @@ private class GlobalSmokeWorker(
     val width: Int,
     val height: Int
 ) {
-    private val solver = StableFluidSolver2D(width = width, height = height)
     private val stepper = FixedTimestepStepper(1f / 30f, maxSubStepsPerTick = 2)
     private val lock = ReentrantLock()
     private val wake = lock.newCondition()
@@ -87,9 +87,8 @@ private class GlobalSmokeWorker(
     @Volatile private var pendingObsVer = -1L
     private var appliedObsVer = -1L
 
-    private val pixelCount = width * height
-    private val backBufs = arrayOf(IntArray(pixelCount), IntArray(pixelCount))
-    private val frontBufs = arrayOf(IntArray(pixelCount), IntArray(pixelCount))
+    @Volatile private var backBufs: Array<IntArray>? = null
+    @Volatile private var frontBufs: Array<IntArray>? = null
     private val snapLock = Any()
 
     @Volatile private var frontIdx = 0
@@ -109,12 +108,14 @@ private class GlobalSmokeWorker(
 
     fun stop() {
         running = false
+        val t = thread
+        thread = null
         lock.withLock {
             paused = false
             wake.signalAll()
         }
-        runCatching { thread?.join(250L) }
-        thread = null
+        // Detach without blocking the main thread; the daemon worker exits on its own.
+        t?.interrupt()
     }
 
     fun setPaused(isPaused: Boolean) {
@@ -149,14 +150,24 @@ private class GlobalSmokeWorker(
         synchronized(snapLock) {
             val idx = frontIdx
             val ver = snapshotVersion
+            val bBufs = backBufs ?: return 0L
+            val fBufs = frontBufs ?: return 0L
             if (ver == 0L) return 0L
-            backDst.setPixels(backBufs[idx], 0, width, 0, 0, width, height)
-            frontDst.setPixels(frontBufs[idx], 0, width, 0, 0, width, height)
+            backDst.setPixels(bBufs[idx], 0, width, 0, 0, width, height)
+            frontDst.setPixels(fBufs[idx], 0, width, 0, 0, width, height)
             return ver
         }
     }
 
     private fun loop() {
+        if (!running) return
+        val localSolver = StableFluidSolver2D(width = width, height = height)
+        val pixelCount = width * height
+        val localBackBufs = arrayOf(IntArray(pixelCount), IntArray(pixelCount))
+        val localFrontBufs = arrayOf(IntArray(pixelCount), IntArray(pixelCount))
+        backBufs = localBackBufs
+        frontBufs = localFrontBufs
+
         var lastNs = System.nanoTime()
         while (running) {
             lock.withLock {
@@ -175,7 +186,7 @@ private class GlobalSmokeWorker(
             val obsH = pendingObsHeights
             val obsVer = pendingObsVer
             if (obsH != null && obsVer != appliedObsVer) {
-                solver.setObstacleField(obsH, pendingObsSide)
+                localSolver.setObstacleField(obsH, pendingObsSide)
                 appliedObsVer = obsVer
             }
 
@@ -184,25 +195,26 @@ private class GlobalSmokeWorker(
             val sr = stageRight
             val sb = stageBottom
             if (sr - sl >= 16f && sb - st >= 16f) {
-                solver.setLyricObstacles(LyricObstacleBus.snapshotRelativeTo(sl, st, sr, sb))
+                localSolver.setLyricObstacles(LyricObstacleBus.snapshotRelativeTo(sl, st, sr, sb))
             } else {
-                solver.setLyricObstacles(emptyList())
+                localSolver.setLyricObstacles(emptyList())
             }
 
             val params = latestParams
             val opacity = latestOpacity
             val stepped = stepper.advance(dtSec) { fixedDt ->
-                solver.step(fixedDt, params)
+                localSolver.step(fixedDt, params)
             }
-            if (stepped > 0) {
+            if (stepped > 0 && running) {
                 val writeIdx = 1 - frontIdx
-                solver.packDualLayerArgb(backBufs[writeIdx], frontBufs[writeIdx], opacity)
+                localSolver.packDualLayerArgb(localBackBufs[writeIdx], localFrontBufs[writeIdx], opacity)
                 synchronized(snapLock) {
                     frontIdx = writeIdx
                     snapshotVersion++
                 }
             }
 
+            if (!running) break
             val elapsedNs = System.nanoTime() - nowNs
             val targetNs = 33_000_000L // ~30 Hz smooth mist, low CPU on phones & TV
             val sleepNs = targetNs - elapsedNs
@@ -237,6 +249,9 @@ class GlobalSmokeController internal constructor() {
     private var stageBottom = 0f
     private var cachedObsHeights: FloatArray? = null
     private var cachedObsSide = 0
+
+    internal val hasActiveWorker: Boolean
+        get() = worker != null
 
     internal fun ensureGrid(isLandscape: Boolean) {
         val targetW = if (isLandscape) 160 else 96
@@ -436,6 +451,12 @@ fun rememberGlobalSmokeController(
             return@LaunchedEffect
         }
         if (stageW < 16f || stageH < 16f) return@LaunchedEffect
+        if (!controller.hasActiveWorker) {
+            // Let the initial SurfaceSyncGroup frame commit before starting the fluid worker.
+            withFrameNanos { }
+            withFrameNanos { }
+            delay(200L)
+        }
         val isLandscape = stageW > stageH
         controller.ensureGrid(isLandscape)
         controller.setPaused(false)
@@ -510,7 +531,7 @@ fun rememberGlobalSmokeController(
  */
 fun Modifier.bindGlobalSmokeStage(
     controller: GlobalSmokeController?,
-    config: VisualizerConfig
+    @Suppress("UNUSED_PARAMETER") config: VisualizerConfig
 ): Modifier = if (controller == null) {
     this
 } else {
@@ -521,10 +542,6 @@ fun Modifier.bindGlobalSmokeStage(
             val h = b.bottom - b.top
             if (w >= 16f && h >= 16f) {
                 controller.updateStageBounds(b.left, b.top, b.right, b.bottom)
-                if (controller.shouldRun && config.globalSmokeEnabled) {
-                    controller.ensureGrid(isLandscape = w > h)
-                    controller.setPaused(false)
-                }
             }
         }
     }

@@ -50,9 +50,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import com.example.ui.components.GlidingPillTabBar
+import com.example.ui.components.SquashFilterChip
+import com.example.ui.components.SquashSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -496,7 +498,7 @@ fun TvModeARemoteScreen(
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(VisualizerColorScheme.entries) { scheme ->
-                            FilterChip(
+                            SquashFilterChip(
                                 selected = config.colorScheme == scheme,
                                 onClick = { onUpdateConfig { it.copy(colorScheme = scheme) } },
                                 label = { Text(scheme.label, maxLines = 1) }
@@ -529,21 +531,18 @@ fun TvModeARemoteScreen(
                             Icon(Icons.Default.Lyrics, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text("Lyrics Overlay", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         }
-                        Switch(
+                        SquashSwitch(
                             checked = config.showLyricsOverlay,
                             onCheckedChange = { enabled -> onUpdateConfig { it.copy(showLyricsOverlay = enabled) } },
                             modifier = Modifier.testTag("tv_remote_lyrics_switch")
                         )
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(LyricEngineStyle.entries) { eng ->
-                            FilterChip(
-                                selected = config.lyricEngineStyle == eng,
-                                onClick = { onUpdateConfig { it.copy(lyricEngineStyle = eng) } },
-                                label = { Text(eng.label, maxLines = 1) }
-                            )
-                        }
-                    }
+                    GlidingPillTabBar(
+                        items = LyricEngineStyle.entries,
+                        selected = config.lyricEngineStyle,
+                        onSelect = { eng -> onUpdateConfig { it.copy(lyricEngineStyle = eng) } },
+                        label = { it.label }
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -579,7 +578,7 @@ fun TvModeARemoteScreen(
                     val allVideos = BUNDLED_VISUALIZER_VIDEOS + config.userVideos
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(allVideos) { video ->
-                            FilterChip(
+                            SquashFilterChip(
                                 selected = config.selectedVideoId == video.id,
                                 onClick = { onSelectVideo(video.id) },
                                 label = { Text(video.title, maxLines = 1) }

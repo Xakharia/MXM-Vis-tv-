@@ -101,7 +101,8 @@ data class RememberedTv(
     val host: String,
     val port: Int,
     val token: String,
-    val autoConnect: Boolean = true
+    val autoConnect: Boolean = true,
+    val wifiFingerprint: String? = null
 )
 
 @Immutable
@@ -178,6 +179,7 @@ data class RemoteUiState(
     val discoveredTvs: List<DiscoveredTv> = emptyList(),
     val isScanning: Boolean = false,
     val rememberedTv: RememberedTv? = null,
+    val pendingTvPrompt: DiscoveredTv? = null,
     val audioMode: AudioMode = AudioMode.TV_PLAYS,
     val latencyMs: Int = 0,
     val roundTripMs: Long = 0L,
@@ -200,6 +202,7 @@ data class RemoteUiState(
 
 @Immutable
 data class TvHostUiState(
+    val tvId: String = "",
     val tvName: String = "MXM Vis TV",
     val ipAddress: String = "0.0.0.0",
     val port: Int = RemoteConstants.DEFAULT_PORT,

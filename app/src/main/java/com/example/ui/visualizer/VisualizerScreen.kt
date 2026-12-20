@@ -14,6 +14,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,8 +76,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.example.model.toTouchEffectConfig
+import com.example.ui.components.GlidingPillTabBar
+import com.example.ui.components.SquashFilterChip
+import com.example.ui.components.SquashSwitch
+import com.example.ui.touch.TouchImpactHost
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -497,15 +504,17 @@ fun VisualizerScreen(
             onDismissRequest = { showCustomizeSheet = false },
             sheetState = sheetState
         ) {
-            VisualizerCustomizationSheet(
-                config = config,
-                frame = renderedFrameState.value,
-                playback = playback,
-                lyricsState = lyricsState,
-                albumBitmap = albumBitmap,
-                albumColors = albumColors,
-                onUpdateConfig = onUpdateConfig
-            )
+            TouchImpactHost(config = config.toTouchEffectConfig()) {
+                VisualizerCustomizationSheet(
+                    config = config,
+                    frame = renderedFrameState.value,
+                    playback = playback,
+                    lyricsState = lyricsState,
+                    albumBitmap = albumBitmap,
+                    albumColors = albumColors,
+                    onUpdateConfig = onUpdateConfig
+                )
+            }
         }
     }
 }
@@ -737,11 +746,15 @@ private fun VisualizerStageCard(
 
             AnimatedVisibility(
                 visible = bigLyricFeedback != null,
-                modifier = Modifier.align(Alignment.Center)
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color.Black.copy(alpha = 0.82f),
+                    color = Color.Black.copy(alpha = 0.70f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
                 ) {
                     Text(
@@ -1009,7 +1022,7 @@ private fun StyleSelectorSection(
                 text = if (config.favoritesOnlyMode) "Favorites (${styles.size})" else "Visualizer Styles (${styles.size})",
                 style = MaterialTheme.typography.titleMedium
             )
-            FilterChip(
+            SquashFilterChip(
                 selected = config.favoritesOnlyMode,
                 onClick = { onSetFavoritesOnly(!config.favoritesOnlyMode) },
                 label = { Text("Favorites (${config.favoriteStyleIndices.size})") },
@@ -1025,14 +1038,14 @@ private fun StyleSelectorSection(
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                FilterChip(
+                SquashFilterChip(
                     selected = selectedCategory == null,
                     onClick = { onSelectCategory(null) },
                     label = { Text("All") }
                 )
             }
             items(VisualizerCategory.entries) { cat ->
-                FilterChip(
+                SquashFilterChip(
                     selected = selectedCategory == cat,
                     onClick = { onSelectCategory(cat) },
                     label = { Text(cat.label) }
@@ -1266,7 +1279,7 @@ private fun VisualizerCustomizationSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                SquashSwitch(
                     checked = config.stereo3dDepthEnabled,
                     onCheckedChange = { checked -> onUpdateConfig { it.copy(stereo3dDepthEnabled = checked) } },
                     modifier = Modifier.testTag("stereo_3d_depth_switch")
@@ -1365,7 +1378,7 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        SquashSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -1450,25 +1463,25 @@ private fun ReactiveStemControlsSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            FilterChip(
+            SquashFilterChip(
                 selected = config.reactiveBassEnabled,
                 onClick = { onUpdateConfig { it.copy(reactiveBassEnabled = !it.reactiveBassEnabled) } },
                 label = { Text("Bass") },
                 modifier = Modifier.testTag("${tagPrefix}reactive_bass_chip")
             )
-            FilterChip(
+            SquashFilterChip(
                 selected = config.reactiveSnareEnabled,
                 onClick = { onUpdateConfig { it.copy(reactiveSnareEnabled = !it.reactiveSnareEnabled) } },
                 label = { Text("Snare") },
                 modifier = Modifier.testTag("${tagPrefix}reactive_snare_chip")
             )
-            FilterChip(
+            SquashFilterChip(
                 selected = config.reactiveHiHatEnabled,
                 onClick = { onUpdateConfig { it.copy(reactiveHiHatEnabled = !it.reactiveHiHatEnabled) } },
                 label = { Text("Hi-Hat") },
                 modifier = Modifier.testTag("${tagPrefix}reactive_hat_chip")
             )
-            FilterChip(
+            SquashFilterChip(
                 selected = config.reactiveVocalsEnabled,
                 onClick = { onUpdateConfig { it.copy(reactiveVocalsEnabled = !it.reactiveVocalsEnabled) } },
                 label = { Text("Vocals") },
@@ -1482,19 +1495,13 @@ private fun ReactiveStemControlsSection(
         )
 
         Text("Colors", style = MaterialTheme.typography.labelLarge)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ReactiveVisualizerColorMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = config.reactiveColorMode == mode,
-                    onClick = { onUpdateConfig { it.copy(reactiveColorMode = mode) } },
-                    label = { Text(mode.label) },
-                    modifier = Modifier.testTag("${tagPrefix}reactive_color_${mode.name.lowercase()}")
-                )
-            }
-        }
+        GlidingPillTabBar(
+            items = ReactiveVisualizerColorMode.entries,
+            selected = config.reactiveColorMode,
+            onSelect = { mode -> onUpdateConfig { it.copy(reactiveColorMode = mode) } },
+            label = { it.label },
+            itemTestTag = { mode -> "${tagPrefix}reactive_color_${mode.name.lowercase()}" }
+        )
 
         if (config.reactiveColorMode == ReactiveVisualizerColorMode.ALBUM_ART &&
             (albumColors.first != null || albumColors.second != null)
@@ -1585,7 +1592,7 @@ private fun VideoPlaybackEffectsSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(
+            SquashSwitch(
                 checked = config.videoBassBoostEnabled,
                 onCheckedChange = { checked -> onUpdateConfig { it.copy(videoBassBoostEnabled = checked) } },
                 modifier = Modifier.testTag("${tagPrefix}video_bass_boost_switch")
@@ -1985,11 +1992,16 @@ private fun FullscreenVisualizerStage(
 
         androidx.compose.animation.AnimatedVisibility(
             visible = bigLyricFeedback != null,
-            modifier = Modifier.align(Alignment.Center)
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 24.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color.Black.copy(alpha = 0.82f),
+                color = Color.Black.copy(alpha = 0.70f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
             ) {
                 Text(

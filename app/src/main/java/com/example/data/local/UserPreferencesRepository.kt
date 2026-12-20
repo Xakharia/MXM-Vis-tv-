@@ -32,6 +32,9 @@ import com.example.model.ModernLyricWordMode
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RefillAudioDriver
 import com.example.model.RenderEngineMode
+import com.example.model.TouchEffectConfig
+import com.example.model.TouchEffectIntensity
+import com.example.model.TouchEffectType
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
@@ -150,6 +153,10 @@ class UserPreferencesRepository(private val context: Context) {
         val REACTIVE_VOCALS_ENABLED = booleanPreferencesKey("reactive_vocals_enabled")
         val REACTIVE_COLOR_MODE = stringPreferencesKey("reactive_color_mode")
         val REACTIVE_MANUAL_COLOR_HEX = longPreferencesKey("reactive_manual_color_hex")
+        val TOUCH_EFFECTS_ENABLED = booleanPreferencesKey("touch_effects_enabled")
+        val TOUCH_EFFECT_TYPE = stringPreferencesKey("touch_effect_type")
+        val TOUCH_EFFECT_INTENSITY = stringPreferencesKey("touch_effect_intensity")
+        val TOUCH_EFFECT_SIZE = floatPreferencesKey("touch_effect_size")
     }
 
     val visualizerConfig: Flow<VisualizerConfig> = context.dataStore.data.map { prefs ->
@@ -336,7 +343,18 @@ class UserPreferencesRepository(private val context: Context) {
             reactiveColorMode = prefs[Keys.REACTIVE_COLOR_MODE]?.let {
                 runCatching { ReactiveVisualizerColorMode.valueOf(it) }.getOrNull()
             } ?: ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
-            reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF
+            reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF,
+            touchEffectsEnabled = prefs[Keys.TOUCH_EFFECTS_ENABLED] ?: true,
+            touchEffectType = prefs[Keys.TOUCH_EFFECT_TYPE]?.let {
+                runCatching { TouchEffectType.valueOf(it) }.getOrNull()
+            } ?: TouchEffectType.ELECTRIC_SPARK,
+            touchEffectIntensity = prefs[Keys.TOUCH_EFFECT_INTENSITY]?.let {
+                runCatching { TouchEffectIntensity.valueOf(it) }.getOrNull()
+            } ?: TouchEffectIntensity.MEDIUM,
+            touchEffectSize = (prefs[Keys.TOUCH_EFFECT_SIZE] ?: 1.0f).coerceIn(
+                TouchEffectConfig.MIN_TOUCH_EFFECT_SIZE,
+                TouchEffectConfig.MAX_TOUCH_EFFECT_SIZE
+            )
         )
     }
 
@@ -447,6 +465,13 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.REACTIVE_VOCALS_ENABLED] = updated.reactiveVocalsEnabled
             prefs[Keys.REACTIVE_COLOR_MODE] = updated.reactiveColorMode.name
             prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] = updated.reactiveManualColorHex
+            prefs[Keys.TOUCH_EFFECTS_ENABLED] = updated.touchEffectsEnabled
+            prefs[Keys.TOUCH_EFFECT_TYPE] = updated.touchEffectType.name
+            prefs[Keys.TOUCH_EFFECT_INTENSITY] = updated.touchEffectIntensity.name
+            prefs[Keys.TOUCH_EFFECT_SIZE] = updated.touchEffectSize.coerceIn(
+                TouchEffectConfig.MIN_TOUCH_EFFECT_SIZE,
+                TouchEffectConfig.MAX_TOUCH_EFFECT_SIZE
+            )
         }
     }
 

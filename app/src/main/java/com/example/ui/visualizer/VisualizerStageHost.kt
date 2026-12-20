@@ -61,7 +61,7 @@ import java.util.UUID
  * Unified visualizer stage router shared across:
  * - Visualizer stage card
  * - Fullscreen visualizer stage
- * - Car Dashboard
+ * - Visualizer Dashboard
  * - Live Settings previews
  *
  * Uses OpenGL ES 3.0+ (with clean ES 2.0 fallback) when OPENGL mode is active,
@@ -94,19 +94,6 @@ fun VisualizerStageHost(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var localGlFailure by remember { mutableStateOf(false) }
-
-    // Probe OpenGL ES 3.0+ / ES 2.0 upfront when OPENGL is configured
-    LaunchedEffect(config.renderEngineMode, glStartupFailed) {
-        if (config.renderEngineMode == RenderEngineMode.OPENGL && !glStartupFailed && !localGlFailure) {
-            val probe = withContext(Dispatchers.Default) {
-                GlCapabilityProbe.probeOpenGlEs()
-            }
-            probe.onFailure { err ->
-                localGlFailure = true
-                onGlStartupFailed(err.message ?: "OpenGL ES is unavailable on this device. Using Standard Canvas.")
-            }
-        }
-    }
 
     val effectiveEngine = GlEngineRouting.resolveEffectiveEngine(
         config = config,

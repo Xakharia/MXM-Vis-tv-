@@ -41,9 +41,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.GlidingPillTabBar
+import com.example.ui.components.SquashFilterChip
+import com.example.ui.components.SquashSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +77,7 @@ import com.example.remote.ConnectionPhase
 import com.example.remote.RemoteUiState
 import com.example.ui.theme.AccentPaletteOptions
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.touch.TouchEffectsSettingsCard
 import com.example.ui.visualizer.DepthStageSettingsSection
 import com.example.ui.visualizer.DrumIndicatorStrip
 import com.example.ui.visualizer.EngineInfoButton
@@ -228,23 +231,15 @@ fun SettingsAndToolsScreen(
                 }
 
                 if (remoteUiState.phase == ConnectionPhase.CONNECTED) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        FilterChip(
-                            selected = remoteUiState.audioMode == AudioMode.TV_PLAYS,
-                            onClick = { onSetAudioMode(AudioMode.TV_PLAYS) },
-                            label = { Text(stringResource(R.string.tv_audio_mode_tv_plays), maxLines = 1) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = remoteUiState.audioMode == AudioMode.PHONE_PLAYS,
-                            onClick = { onSetAudioMode(AudioMode.PHONE_PLAYS) },
-                            label = { Text("Phone plays", maxLines = 1) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    val tvPlaysLabel = stringResource(R.string.tv_audio_mode_tv_plays)
+                    GlidingPillTabBar(
+                        items = listOf(AudioMode.TV_PLAYS, AudioMode.PHONE_PLAYS),
+                        selected = remoteUiState.audioMode,
+                        onSelect = onSetAudioMode,
+                        label = { mode ->
+                            if (mode == AudioMode.TV_PLAYS) tvPlaysLabel else "Phone plays"
+                        }
+                    )
                     if (remoteUiState.audioMode == AudioMode.PHONE_PLAYS) {
                         Column {
                             Row(
@@ -346,7 +341,7 @@ fun SettingsAndToolsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ALLOWED_FPS_OPTIONS.forEach { fps ->
-                        FilterChip(
+                        SquashFilterChip(
                             selected = config.targetFps == fps,
                             onClick = { onSetTargetFps(fps) },
                             label = { Text("$fps FPS", maxLines = 1) },
@@ -356,6 +351,12 @@ fun SettingsAndToolsScreen(
                 }
             }
         }
+
+        // Global Touch Impact Effects
+        TouchEffectsSettingsCard(
+            config = config,
+            onUpdateConfig = onUpdateConfig
+        )
 
         // Drum Onset Detection (hidden for video background and Depth/Gaussian non-Sand materials)
         if (!style.isVideoBackground &&
@@ -457,7 +458,7 @@ fun SettingsAndToolsScreen(
                             testTag = "settings_info_stereo_3d"
                         ) { t, d -> infoDialogContent = t to d }
                     }
-                    Switch(
+                    SquashSwitch(
                         checked = config.stereo3dDepthEnabled,
                         onCheckedChange = { enabled ->
                             onUpdateConfig { it.copy(stereo3dDepthEnabled = enabled) }
@@ -524,7 +525,7 @@ fun SettingsAndToolsScreen(
                             testTag = "settings_info_match_artwork"
                         ) { t, d -> infoDialogContent = t to d }
                     }
-                    Switch(
+                    SquashSwitch(
                         checked = matchSongArt,
                         onCheckedChange = { enabled ->
                             onUpdateConfig {
@@ -622,7 +623,7 @@ fun SettingsAndToolsScreen(
                             testTag = "settings_info_player_glass"
                         ) { t, d -> infoDialogContent = t to d }
                     }
-                    Switch(
+                    SquashSwitch(
                         checked = config.playerMenuGlassEnabled,
                         onCheckedChange = { enabled ->
                             onUpdateConfig { it.copy(playerMenuGlassEnabled = enabled) }
@@ -633,7 +634,7 @@ fun SettingsAndToolsScreen(
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(AppThemeStyle.entries) { style ->
-                        FilterChip(
+                        SquashFilterChip(
                             selected = config.themeStyle == style,
                             onClick = { onUpdateConfig { it.copy(themeStyle = style) } },
                             label = { Text(style.label) }
@@ -764,7 +765,7 @@ fun SettingsAndToolsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                SquashSwitch(
                     checked = remoteUiState.forceTvMode,
                     onCheckedChange = onToggleForceTvMode,
                     modifier = Modifier.testTag("settings_force_tv_mode_switch")
