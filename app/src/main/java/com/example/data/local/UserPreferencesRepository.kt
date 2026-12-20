@@ -59,6 +59,7 @@ class UserPreferencesRepository(private val context: Context) {
         val INTENSITY = floatPreferencesKey("intensity")
         val SENSITIVITY = floatPreferencesKey("sensitivity")
         val DRUM_SENSITIVITY = floatPreferencesKey("drum_sensitivity")
+        val AUTO_SENSITIVITY_ENABLED = booleanPreferencesKey("auto_sensitivity_enabled")
         val FREQ_TILT = floatPreferencesKey("freq_tilt")
         val ANIM_SPEED = floatPreferencesKey("anim_speed")
         val TARGET_FPS = intPreferencesKey("target_fps")
@@ -175,12 +176,14 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.data.map { it[Keys.FIRST_RUN_PERMISSIONS_PROMPTED] ?: false }
 
     private fun buildConfig(prefs: Preferences): VisualizerConfig {
+        val validStyleIndices = VisualizerStyle.entries.map { it.index }.toSet()
         val favSet = (prefs[Keys.FAVORITE_STYLES]?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet())
-            .filter { it in 0..VisualizerStyle.entries.lastIndex }
+            .filter { it in validStyleIndices }
             .toSet()
         val storedFps = prefs[Keys.TARGET_FPS] ?: 60
         val validFps = if (storedFps in ALLOWED_FPS_OPTIONS) storedFps else 60
-        val safeStyleIdx = (prefs[Keys.STYLE_INDEX] ?: 0).coerceIn(0, VisualizerStyle.entries.lastIndex)
+        val storedStyleIdx = prefs[Keys.STYLE_INDEX] ?: VisualizerStyle.CLASSIC_BARS.index
+        val safeStyleIdx = if (storedStyleIdx in validStyleIndices) storedStyleIdx else VisualizerStyle.CLASSIC_BARS.index
         val storedArtBool = prefs[Keys.ALBUM_ART_BG]
         val clampedArtVis = (prefs[Keys.ALBUM_ART_VISIBILITY]
             ?: if (storedArtBool == false) 0f else 0.40f).coerceIn(0f, 1f)
@@ -199,6 +202,7 @@ class UserPreferencesRepository(private val context: Context) {
             intensity = prefs[Keys.INTENSITY] ?: 1.0f,
             sensitivity = prefs[Keys.SENSITIVITY] ?: 1.1f,
             drumSensitivity = (prefs[Keys.DRUM_SENSITIVITY] ?: 1.0f).coerceIn(0.3f, 2.5f),
+            autoSensitivityEnabled = prefs[Keys.AUTO_SENSITIVITY_ENABLED] ?: false,
             frequencyTilt = prefs[Keys.FREQ_TILT] ?: 0.0f,
             animationSpeed = prefs[Keys.ANIM_SPEED] ?: 1.0f,
             targetFps = validFps,
@@ -374,6 +378,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.INTENSITY] = updated.intensity
             prefs[Keys.SENSITIVITY] = updated.sensitivity
             prefs[Keys.DRUM_SENSITIVITY] = updated.drumSensitivity.coerceIn(0.3f, 2.5f)
+            prefs[Keys.AUTO_SENSITIVITY_ENABLED] = updated.autoSensitivityEnabled
             prefs[Keys.FREQ_TILT] = updated.frequencyTilt
             prefs[Keys.ANIM_SPEED] = updated.animationSpeed
             prefs[Keys.TARGET_FPS] = validFps

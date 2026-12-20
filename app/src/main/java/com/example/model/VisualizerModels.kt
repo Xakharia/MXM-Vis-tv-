@@ -42,7 +42,6 @@ enum class VisualizerStyle(
     GAUSSIAN_3D_SPLAT(17, "Gaussian 3D Splat", VisualizerCategory.DEPTH, "OpenGL 3D volumetric Gaussian splatting from album art depth"),
     STEREO_NEON_DOTS(18, "Neon Dots Stereo", VisualizerCategory.RETRO, "Vertical tapered neon dot bars (Cyan Left, Amber Right)"),
     STEREO_VFD_TAPE(19, "Tape Deck VFD", VisualizerCategory.RETRO, "Fluorescent ice-cyan & red -40 to +10 dB twin horizontal peak meter"),
-    STEREO_CONSOLE_GREEN(20, "Studio Console Bars", VisualizerCategory.RETRO, "Angled mixing console twin green micro-slat bars with dB scale"),
     RADIAL_FUME(21, "Radial Fume", VisualizerCategory.PSYCHEDELIC, "Radial cymatic fume ripples reacting to bass, snare, hi-hat & vocals"),
     SAPPHIRE_WISP(22, "Sapphire Wisp", VisualizerCategory.RADIAL, "Symmetrical sapphire wisp energy portal reacting to bass, snare, hi-hat & vocals");
 
@@ -52,8 +51,7 @@ enum class VisualizerStyle(
             this == VFD_STEREO_VU ||
             this == GOLD_WATTS_VU ||
             this == STEREO_NEON_DOTS ||
-            this == STEREO_VFD_TAPE ||
-            this == STEREO_CONSOLE_GREEN
+            this == STEREO_VFD_TAPE
 
     val isVideoBackground: Boolean
         get() = this == VIDEO_BACKGROUND
@@ -385,6 +383,7 @@ data class VisualizerConfig(
     val intensity: Float = 1.0f,
     val sensitivity: Float = 1.1f,
     val drumSensitivity: Float = 1.0f,
+    val autoSensitivityEnabled: Boolean = false,
     val frequencyTilt: Float = 0.0f,
     val animationSpeed: Float = 1.0f,
     val targetFps: Int = 60,
@@ -467,13 +466,14 @@ data class VisualizerConfig(
     val touchEffectSize: Float = 1.0f
 ) {
     val activeStyle: VisualizerStyle
-        get() = VisualizerStyle.entries.getOrElse(styleIndex) { VisualizerStyle.CLASSIC_BARS }
+        get() = VisualizerStyle.entries.firstOrNull { it.index == styleIndex } ?: VisualizerStyle.CLASSIC_BARS
 
     val effectiveAlbumArtVisibility: Float
         get() = if (!showAlbumArtBg) 0f else albumArtVisibility.coerceIn(0f, 1f)
 
     fun displayableStyles(): List<VisualizerStyle> {
-        val favs = favoriteStyleIndices.filter { it in 0 until VisualizerStyle.entries.size }
+        val validIndices = VisualizerStyle.entries.map { it.index }.toSet()
+        val favs = favoriteStyleIndices.filter { it in validIndices }
         return if (favoritesOnlyMode && favs.isNotEmpty()) {
             VisualizerStyle.entries.filter { it.index in favs }
         } else {

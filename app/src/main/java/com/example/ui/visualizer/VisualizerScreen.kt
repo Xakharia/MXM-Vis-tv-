@@ -1306,7 +1306,16 @@ private fun VisualizerCustomizationSheet(
                     onUpdateConfig { it.copy(glowBlur = v) }
                 }
             }
-            SliderParam("Sensitivity", config.sensitivity, 0.3f..2.5f) { v ->
+            ToggleRow("Auto Sensitivity (Music & Drums)", config.autoSensitivityEnabled) { checked ->
+                onUpdateConfig { it.copy(autoSensitivityEnabled = checked) }
+            }
+            SliderParam(
+                label = "Sensitivity",
+                value = config.sensitivity,
+                range = 0.3f..2.5f,
+                valueText = if (config.autoSensitivityEnabled) "Auto" else "%.2f".format(Locale.US, config.sensitivity),
+                enabled = !config.autoSensitivityEnabled
+            ) { v ->
                 onUpdateConfig { it.copy(sensitivity = v) }
             }
             if (!style.isDepthFamily || config.depthMaterial == com.example.model.DepthMaterial.SAND) {
@@ -1334,7 +1343,9 @@ private fun VisualizerCustomizationSheet(
                             label = "Drum Sensitivity",
                             value = config.drumSensitivity,
                             range = 0.3f..2.5f,
-                            sliderModifier = Modifier.testTag("drum_sensitivity_slider")
+                            sliderModifier = Modifier.testTag("drum_sensitivity_slider"),
+                            valueText = if (config.autoSensitivityEnabled) "Auto" else "%.2f".format(Locale.US, config.drumSensitivity),
+                            enabled = !config.autoSensitivityEnabled
                         ) { v ->
                             onUpdateConfig { it.copy(drumSensitivity = v) }
                         }
@@ -1389,6 +1400,7 @@ private fun SliderParam(
     range: ClosedFloatingPointRange<Float>,
     sliderModifier: Modifier = Modifier,
     valueText: String = "%.2f".format(Locale.US, value),
+    enabled: Boolean = true,
     onChange: (Float) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -1407,6 +1419,7 @@ private fun SliderParam(
             Slider(
                 value = value,
                 onValueChange = onChange,
+                enabled = enabled,
                 valueRange = range,
                 modifier = Modifier
                     .fillMaxWidth(0.62f)

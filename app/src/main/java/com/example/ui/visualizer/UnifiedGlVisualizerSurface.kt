@@ -110,7 +110,6 @@ fun UnifiedGlVisualizerSurface(
         config.activeStyle == VisualizerStyle.GOLD_WATTS_VU -> Color(0xFF140D04)
         config.activeStyle == VisualizerStyle.STEREO_NEON_DOTS ||
             config.activeStyle == VisualizerStyle.STEREO_VFD_TAPE -> Color.Black
-        config.activeStyle == VisualizerStyle.STEREO_CONSOLE_GREEN -> Color(0xFF050706)
         config.useOledBlackBg || config.activeStyle.isVideoBackground -> Color.Black
         else -> Color(config.backgroundHex)
     }
@@ -420,6 +419,7 @@ private class UnifiedGlRenderThread(
     private var stMidLoc = -1
     private var stTrebleLoc = -1
     private var stBeatLoc = -1
+    private var stKickLoc = -1
     private var stIntensityLoc = -1
     private var stFreqTiltLoc = -1
     private var stGlowLoc = -1
@@ -675,6 +675,7 @@ private class UnifiedGlRenderThread(
         stMidLoc = GLES20.glGetUniformLocation(stageProgramId, "uMid")
         stTrebleLoc = GLES20.glGetUniformLocation(stageProgramId, "uTreble")
         stBeatLoc = GLES20.glGetUniformLocation(stageProgramId, "uBeat")
+        stKickLoc = GLES20.glGetUniformLocation(stageProgramId, "uKick")
         stIntensityLoc = GLES20.glGetUniformLocation(stageProgramId, "uIntensity")
         stFreqTiltLoc = GLES20.glGetUniformLocation(stageProgramId, "uFreqTilt")
         stGlowLoc = GLES20.glGetUniformLocation(stageProgramId, "uGlow")
@@ -830,11 +831,16 @@ private class UnifiedGlRenderThread(
         }
 
         val calGrav = gravityProvider()
+        val tiltMovementAmount = when {
+            style == VisualizerStyle.CLASSIC_BARS || style == VisualizerStyle.MIRROR_SPECTRUM -> 0.62f
+            style.isStereoMeter && snap.config.stereo3dDepthEnabled -> 0.42f
+            else -> 0.0f
+        }
         val (yawRad, pitchRad) = DepthTiltController.stepFrame(
             sensorX = calGrav.tiltX,
             sensorY = calGrav.tiltY,
             dtSec = dtSec,
-            movementAmount = if (style.isStereoMeter && snap.config.stereo3dDepthEnabled) 0.42f else 0.0f,
+            movementAmount = tiltMovementAmount,
             movementSpeed = 0.85f
         )
 
@@ -847,8 +853,10 @@ private class UnifiedGlRenderThread(
 
         // Optional album art backdrop inside GL (fit-to-screen, centered, 0%..100%)
         val isSplitVu = style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU
+        val isNeonDots = style == VisualizerStyle.STEREO_NEON_DOTS
+        val isCenteredArtStyle = isSplitVu || isNeonDots
         val artAlpha = snap.config.effectiveAlbumArtVisibility
-        if (!isSplitVu && artAlpha > 0.005f && hasAlbumTexture) {
+        if (!isCenteredArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
             val viewAspect = w.toFloat() / h.toFloat().coerceAtLeast(1f)
             val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
             val fitScaleX = if (artAspect >= viewAspect) 1f else (artAspect / viewAspect).coerceIn(0.15f, 1f)
@@ -860,6 +868,24 @@ private class UnifiedGlRenderThread(
             GLES20.glUniform1f(blitAlphaLoc, artAlpha)
             GLES20.glUniform2f(blitScaleLoc, fitScaleX, fitScaleY)
             GLES20.glUniform2f(blitOffsetLoc, 0f, 0f)
+            GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        } else if (isNeonDots && artAlpha > 0.005f && hasAlbumTexture) {
+            val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+            val centerRect = computeNeonDotsArtRect(w.toFloat(), h.toFloat(), artAspect)
+            val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
+            val scaleY = (centerRect.height / h.toFloat()).coerceIn(0.05f, 1f)
+            val centerUvX = centerRect.center.x / w.toFloat()
+            val centerUvY = 1f - (centerRect.center.y / h.toFloat())
+            val offsetX = (centerUvX - 0.5f) / scaleX
+            val offsetY = (centerUvY - 0.5f) / scaleY
+            GLES20.glUseProgram(blitProgramId)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
+            GLES20.glUniform1i(blitTexLoc, 0)
+            GLES20.glUniform1f(blitAlphaLoc, artAlpha)
+            GLES20.glUniform2f(blitScaleLoc, scaleX, scaleY)
+            GLES20.glUniform2f(blitOffsetLoc, offsetX, offsetY)
             GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         }
@@ -908,6 +934,9 @@ private class UnifiedGlRenderThread(
             GLES20.glUniform1f(stMidLoc, audioFrame.mid.coerceIn(0f, 1f))
             GLES20.glUniform1f(stTrebleLoc, audioFrame.treble.coerceIn(0f, 1f))
             GLES20.glUniform1f(stBeatLoc, audioFrame.beatIntensity.coerceIn(0f, 1f))
+            if (stKickLoc >= 0) {
+                GLES20.glUniform1f(stKickLoc, audioFrame.kick.coerceIn(0f, 1f))
+            }
             GLES20.glUniform1f(stIntensityLoc, baseIntensity)
             GLES20.glUniform1f(stFreqTiltLoc, snap.config.frequencyTilt.coerceIn(-1f, 1f))
             GLES20.glUniform1f(stGlowLoc, snap.config.glowBlur.coerceIn(0f, 1f))
@@ -934,10 +963,9 @@ private class UnifiedGlRenderThread(
             GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
 
-            // Crisp cached static channel labels & dB scale overlay for new stereo meter styles 18..20
+            // Crisp cached static channel labels & dB scale overlay for stereo meter styles 18..19
             if (style == VisualizerStyle.STEREO_NEON_DOTS ||
-                style == VisualizerStyle.STEREO_VFD_TAPE ||
-                style == VisualizerStyle.STEREO_CONSOLE_GREEN
+                style == VisualizerStyle.STEREO_VFD_TAPE
             ) {
                 if (cachedOverlayStyle != style || cachedOverlayW != w || cachedOverlayH != h) {
                     val overlayBmp = StereoReferenceOverlayRasterizer.rasterizeOverlayBitmap(
@@ -952,11 +980,7 @@ private class UnifiedGlRenderThread(
                     cachedOverlayW = w
                     cachedOverlayH = h
                 }
-                val parallaxScale = when {
-                    !stereo3d -> 0f
-                    style == VisualizerStyle.STEREO_CONSOLE_GREEN -> 0.014f
-                    else -> 0.025f
-                }
+                val parallaxScale = if (stereo3d) 0.025f else 0f
                 val offX = -yawRad * parallaxScale
                 val offY = -pitchRad * parallaxScale
                 GLES20.glUseProgram(blitProgramId)

@@ -393,6 +393,27 @@ fun SettingsAndToolsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Auto Sensitivity", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Automatically normalizes music & drum sensitivity for quiet or loud songs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        SquashSwitch(
+                            checked = config.autoSensitivityEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateConfig { it.copy(autoSensitivityEnabled = enabled) }
+                            },
+                            modifier = Modifier.testTag("settings_auto_sensitivity_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -405,7 +426,7 @@ fun SettingsAndToolsScreen(
                             ) { t, d -> infoDialogContent = t to d }
                         }
                         Text(
-                            text = "%.2fx".format(Locale.US, config.drumSensitivity),
+                            text = if (config.autoSensitivityEnabled) "Auto" else "%.2fx".format(Locale.US, config.drumSensitivity),
                             fontFamily = JetBrainsMonoFontFamily,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -419,6 +440,7 @@ fun SettingsAndToolsScreen(
                             onValueChange = { v ->
                                 onUpdateConfig { it.copy(drumSensitivity = v.coerceIn(0.3f, 2.5f)) }
                             },
+                            enabled = !config.autoSensitivityEnabled,
                             valueRange = 0.3f..2.5f,
                             modifier = Modifier
                                 .fillMaxWidth(0.62f)

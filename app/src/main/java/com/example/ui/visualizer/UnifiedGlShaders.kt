@@ -327,6 +327,7 @@ internal object UnifiedGlShaders {
             uniform float uMid;
             uniform float uTreble;
             uniform float uBeat;
+            uniform float uKick;
             uniform float uIntensity;
             uniform float uFreqTilt;
             uniform float uGlow;
@@ -429,43 +430,134 @@ internal object UnifiedGlShaders {
                 float alpha = 0.0;
 
                 if (uStyleIndex == 0) {
-                    // 0: Classic Segmented Bars
+                    // 0: Classic Segmented Bars with 3D tilt perspective, side bevel & recessed shadow
+                    vec2 tilt = clamp(uStereoTilt, vec2(-0.34), vec2(0.34));
+                    vec2 p0 = uv - vec2(0.5, 0.45);
+                    float persp = max(0.62, 1.0 + p0.x * tilt.x * 0.65 + p0.y * tilt.y * 0.55);
+                    vec2 wuv = vec2(0.5, 0.45) + p0 / persp + vec2(tilt.x * 0.055, tilt.y * 0.045);
+
                     float cols = 38.0;
-                    float cid = floor(uv.x * cols);
-                    float localX = fract(uv.x * cols) - 0.5;
-                    float binU = (cid + 0.5) / cols;
-                    float mag = max(0.025, sampleSpec(binU));
-                    float peak = max(0.025, samplePeak(binU));
-                    float barTop = 0.07 + mag * 0.85;
-                    if (uv.y >= 0.07 && uv.y <= barTop && abs(localX) < 0.36) {
-                        float gradT = clamp((uv.y - 0.07) / max(0.05, mag * 0.85), 0.0, 1.0);
-                        vec3 barCol = mix(uSecondary * 0.8, mix(uPrimary, uHighlight, gradT), gradT);
-                        float edge = 1.0 - smoothstep(0.28, 0.36, abs(localX));
-                        col = barCol;
-                        alpha = edge * 0.94;
+                    float bevelShift = clamp(-tilt.x * 0.55, -0.22, 0.22);
+                    if (abs(bevelShift) < 0.045) {
+                        bevelShift = (bevelShift >= 0.0) ? 0.045 : -0.045;
                     }
-                    float peakY = 0.07 + peak * 0.85;
-                    if (abs(uv.y - peakY) < 0.008 && abs(localX) < 0.36) {
-                        col = uHighlight;
-                        alpha = max(alpha, 0.92);
+                    float shadowOffX = -tilt.x * 0.04 + 0.012;
+                    float shadowOffY = -tilt.y * 0.03 - 0.014;
+
+                    // Subtle recessed floor horizon depth plane below bars
+                    if (wuv.y >= 0.0 && wuv.y < 0.075 && wuv.x >= 0.0 && wuv.x <= 1.0) {
+                        float floorT = 1.0 - wuv.y / 0.075;
+                        float reflCid = floor(wuv.x * cols);
+                        float reflMag = max(0.02, sampleSpec((reflCid + 0.5) / cols));
+                        float reflLx = fract(wuv.x * cols) - 0.5;
+                        float reflMask = (1.0 - smoothstep(0.26, 0.36, abs(reflLx))) * (1.0 - floorT) * 0.28;
+                        col = mix(uSecondary * 0.25, uPrimary, reflMag) * reflMask;
+                        alpha = reflMask;
+                    }
+
+                    // Soft projected drop shadow behind bars
+                    vec2 suv = wuv - vec2(shadowOffX, shadowOffY);
+                    if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.07) {
+                        float sCid = floor(suv.x * cols);
+                        float sLx = fract(suv.x * cols) - 0.5;
+                        float sMag = max(0.025, sampleSpec((sCid + 0.5) / cols));
+                        float sTop = 0.07 + sMag * 0.85;
+                        if (suv.y <= sTop && abs(sLx) < 0.38) {
+                            float sEdge = (1.0 - smoothstep(0.22, 0.38, abs(sLx))) * 0.30;
+                            alpha = max(alpha, sEdge);
+                        }
+                    }
+
+                    // Extruded 3D side bevel face shifted by phone tilt
+                    vec2 buv = wuv + vec2(bevelShift / cols, -tilt.y * 0.012);
+                    if (buv.x >= 0.0 && buv.x <= 1.0 && buv.y >= 0.07) {
+                        float bCid = floor(buv.x * cols);
+                        float bLx = fract(buv.x * cols) - 0.5;
+                        float bBinU = (bCid + 0.5) / cols;
+                        float bMag = max(0.025, sampleSpec(bBinU));
+                        float bTop = 0.07 + bMag * 0.85;
+                        if (buv.y <= bTop && abs(bLx) < 0.35) {
+                            float gradT = clamp((buv.y - 0.07) / max(0.05, bMag * 0.85), 0.0, 1.0);
+                            vec3 sideCol = mix(uSecondary * 0.38, uPrimary * 0.52, gradT) * 0.72;
+                            float bEdge = 1.0 - smoothstep(0.27, 0.35, abs(bLx));
+                            col = sideCol;
+                            alpha = max(alpha, bEdge * 0.88);
+                        }
+                    }
+
+                    // Crisp front face with depth shading & top specular cap
+                    if (wuv.x >= 0.0 && wuv.x <= 1.0) {
+                        float cid = floor(wuv.x * cols);
+                        float localX = fract(wuv.x * cols) - 0.5;
+                        float binU = (cid + 0.5) / cols;
+                        float mag = max(0.025, sampleSpec(binU));
+                        float peak = max(0.025, samplePeak(binU));
+                        float barTop = 0.07 + mag * 0.85;
+                        if (wuv.y >= 0.07 && wuv.y <= barTop && abs(localX) < 0.35) {
+                            float gradT = clamp((wuv.y - 0.07) / max(0.05, mag * 0.85), 0.0, 1.0);
+                            float sheen = 0.90 + 0.16 * (1.0 - abs(localX) / 0.35);
+                            vec3 barCol = mix(uSecondary * 0.80, mix(uPrimary, uHighlight, gradT), gradT) * sheen;
+                            if (barTop - wuv.y < 0.018) {
+                                barCol = mix(barCol, uHighlight, 0.55);
+                            }
+                            float edge = 1.0 - smoothstep(0.28, 0.35, abs(localX));
+                            col = barCol;
+                            alpha = max(alpha, edge * 0.96);
+                        }
+                        float peakY = 0.07 + peak * 0.85;
+                        if (abs(wuv.y - peakY) < 0.008 && abs(localX) < 0.35) {
+                            col = uHighlight;
+                            alpha = max(alpha, 0.95);
+                        }
                     }
                 } else if (uStyleIndex == 1) {
-                    // 1: Mirror Horizon
+                    // 1: Mirror Horizon with 3D perspective tilt, depth bevel & horizon reflection
+                    vec2 tilt = clamp(uStereoTilt, vec2(-0.34), vec2(0.34));
+                    vec2 p0 = uv - vec2(0.5, 0.5);
+                    float persp = max(0.62, 1.0 + p0.x * tilt.x * 0.65 + p0.y * tilt.y * 0.52);
+                    vec2 wuv = vec2(0.5, 0.5) + p0 / persp + vec2(tilt.x * 0.055, tilt.y * 0.042);
+
                     float cols = 44.0;
-                    float cid = floor(uv.x * cols);
-                    float localX = fract(uv.x * cols) - 0.5;
-                    float mag = max(0.03, sampleSpec((cid + 0.5) / cols));
-                    float dy = abs(uv.y - 0.5);
-                    float halfH = mag * 0.42;
-                    if (dy <= halfH && abs(localX) < 0.34) {
-                        vec3 c = paletteColor(cid / cols);
-                        float fade = 1.0 - smoothstep(halfH * 0.55, halfH, dy);
-                        col = mix(c, uHighlight, fade * 0.35);
-                        alpha = (1.0 - smoothstep(0.27, 0.34, abs(localX))) * (0.72 + 0.28 * fade);
+                    float bevelShift = clamp(-tilt.x * 0.55, -0.22, 0.22);
+                    if (abs(bevelShift) < 0.042) {
+                        bevelShift = (bevelShift >= 0.0) ? 0.042 : -0.042;
                     }
-                    float axisLine = exp(-abs(uv.y - 0.5) * 280.0) * (0.35 + uBeat * 0.65);
-                    col += uHighlight * axisLine;
-                    alpha = max(alpha, axisLine);
+
+                    // Extruded 3D rear bevel slice shifted by phone tilt
+                    vec2 buv = wuv + vec2(bevelShift / cols, -tilt.y * 0.012);
+                    if (buv.x >= 0.0 && buv.x <= 1.0) {
+                        float bCid = floor(buv.x * cols);
+                        float bLx = fract(buv.x * cols) - 0.5;
+                        float bMag = max(0.03, sampleSpec((bCid + 0.5) / cols));
+                        float bDy = abs(buv.y - 0.5);
+                        float bHalfH = bMag * 0.42;
+                        if (bDy <= bHalfH && abs(bLx) < 0.34) {
+                            vec3 bc = paletteColor(bCid / cols) * 0.42;
+                            float bFade = 1.0 - smoothstep(bHalfH * 0.45, bHalfH, bDy);
+                            float bMask = (1.0 - smoothstep(0.26, 0.34, abs(bLx))) * (0.55 + 0.30 * bFade);
+                            col = bc;
+                            alpha = max(alpha, bMask);
+                        }
+                    }
+
+                    // Front mirrored spectrum bars
+                    if (wuv.x >= 0.0 && wuv.x <= 1.0) {
+                        float cid = floor(wuv.x * cols);
+                        float localX = fract(wuv.x * cols) - 0.5;
+                        float mag = max(0.03, sampleSpec((cid + 0.5) / cols));
+                        float dy = abs(wuv.y - 0.5);
+                        float halfH = mag * 0.42;
+                        if (dy <= halfH && abs(localX) < 0.33) {
+                            vec3 c = paletteColor(cid / cols);
+                            float fade = 1.0 - smoothstep(halfH * 0.55, halfH, dy);
+                            float sheen = 0.88 + 0.20 * (1.0 - abs(localX) / 0.33);
+                            col = mix(c, uHighlight, fade * 0.38) * sheen;
+                            alpha = max(alpha, (1.0 - smoothstep(0.26, 0.33, abs(localX))) * (0.78 + 0.22 * fade));
+                        }
+                        float axisLine = exp(-abs(wuv.y - 0.5) * 260.0) * (0.38 + uBeat * 0.62);
+                        col += uHighlight * axisLine;
+                        alpha = max(alpha, axisLine);
+                    }
                 } else if (uStyleIndex == 2) {
                     // 2: Liquid Contour
                     float mag = sampleSpec(uv.x);
@@ -562,7 +654,7 @@ internal object UnifiedGlShaders {
                         alpha = activeSeg ? 0.96 : 0.45;
                     }
                 } else if (uStyleIndex == 8) {
-                    // 8: CRT Phosphor XY
+                    // 8: CRT Phosphor XY (Green full signal + Red kick-only CRT phosphor trace)
                     float cs = cos(uPhase * 0.4);
                     float sn = sin(uPhase * 0.4);
                     float bestD = 999.0;
@@ -577,8 +669,32 @@ internal object UnifiedGlShaders {
                     float core = exp(-bestD * 150.0);
                     float halo = exp(-bestD * 34.0) * (0.45 + uGlow * 0.45);
                     float scan = 0.86 + 0.14 * sin(uv.y * uResolution.y * 0.75);
-                    col = (vec3(0.72, 0.96, 0.79) * core + vec3(0.0, 1.0, 0.40) * halo) * scan;
-                    alpha = clamp(core + halo, 0.0, 1.0);
+                    vec3 greenCol = (vec3(0.72, 0.96, 0.79) * core + vec3(0.0, 1.0, 0.40) * halo) * scan;
+
+                    // Red kick-only CRT phosphor beam with identical scanline & halo characteristics
+                    float kickAmp = smoothstep(0.02, 0.18, clamp(uKick, 0.0, 1.0));
+                    vec3 redCol = vec3(0.0);
+                    float kCore = 0.0;
+                    float kHalo = 0.0;
+                    if (kickAmp > 0.005) {
+                        float kickBestD = 999.0;
+                        float kickScale = (0.14 + 0.25 * clamp(uKick, 0.0, 1.0)) * min(uIntensity, 1.35);
+                        float kRot = -uPhase * 0.55;
+                        float kcs = cos(kRot);
+                        float ksn = sin(kRot);
+                        for (int k = 0; k < 24; k++) {
+                            float ang = (float(k) / 24.0) * TAU;
+                            float modR = kickScale * (1.0 + 0.18 * clamp(uKick, 0.0, 1.0) * sin(ang * 3.0 + uPhase * 2.8));
+                            vec2 rawPt = vec2(cos(ang) * modR, sin(ang) * modR * 0.92);
+                            vec2 kPt = vec2(rawPt.x * kcs - rawPt.y * ksn, rawPt.x * ksn + rawPt.y * kcs);
+                            kickBestD = min(kickBestD, length(centered - kPt));
+                        }
+                        kCore = exp(-kickBestD * 145.0) * kickAmp;
+                        kHalo = exp(-kickBestD * 32.0) * (0.45 + uGlow * 0.45) * kickAmp;
+                        redCol = (vec3(1.0, 0.72, 0.68) * kCore + vec3(1.0, 0.14, 0.08) * kHalo) * scan;
+                    }
+                    col = greenCol + redCol;
+                    alpha = clamp(core + halo + kCore + kHalo, 0.0, 1.0);
                 } else if (uStyleIndex == 9) {
                     // 9: Dot Matrix VU
                     float cols = 16.0;
@@ -739,17 +855,23 @@ internal object UnifiedGlShaders {
                         }
                     }
                 } else if (uStyleIndex == 18) {
-                    // 18: Twin Vertical Tapered Neon Dotted Bars (Cyan Left, Amber Right)
+                    // 18: Twin Vertical Tapered Neon Dotted Bars flanking centered album artwork
                     vec2 shift = (uv - 0.5) + uStereoTilt * 0.025 * uStereo3d;
                     vec2 p = shift * vec2(aspect, 1.0);
                     float minDim = min(aspect, 1.0);
-                    float colGap = clamp(minDim * 0.25, 0.14, 0.36 * aspect);
-                    float maxDotR = clamp(minDim * 0.024, 0.009, 0.030);
+                    bool isPortrait = aspect < 1.0;
+                    float artSlotHalfW = min(0.36, aspect * 0.28);
+                    float colOffset = isPortrait
+                        ? (aspect * 0.42)
+                        : min(artSlotHalfW + clamp(minDim * 0.085, 0.032, 0.10), aspect * 0.44);
+                    float maxDotR = isPortrait
+                        ? clamp(minDim * 0.021, 0.008, 0.020)
+                        : clamp(minDim * 0.024, 0.009, 0.026);
                     float colH = 0.72;
                     float botY = -0.355;
 
                     for (int ch = 0; ch < 2; ch++) {
-                        float cx = (ch == 0 ? -0.5 : 0.5) * colGap;
+                        float cx = (ch == 0 ? -1.0 : 1.0) * colOffset;
                         float lvl = clamp(ch == 0 ? uLeftLevel : uRightLevel, 0.0, 1.0);
                         float pk = clamp(ch == 0 ? uLeftPeak : uRightPeak, 0.0, 1.0);
                         float exactLit = lvl * 20.0;
@@ -783,7 +905,7 @@ internal object UnifiedGlShaders {
                         }
                     }
                 } else if (uStyleIndex == 19) {
-                    // 19: Vintage Tape Deck Fluorescent VFD Twin Horizontal Bar (-40 .. +10 dB)
+                    // 19: Vintage Tape Deck Fluorescent VFD Twin Horizontal Bar (darker natural LEDs)
                     vec2 shift = (uv - 0.5) + uStereoTilt * 0.025 * uStereo3d;
                     vec2 p = shift * vec2(aspect, 1.0);
                     float minDim = min(aspect, 1.0);
@@ -792,10 +914,10 @@ internal object UnifiedGlShaders {
                     float cellH = clamp(minDim * 0.068, 0.024, 0.085);
                     float rowGap = cellH * 0.92;
                     float segs = 24.0;
-                    vec3 cyanLit = vec3(0.49, 0.91, 1.0);
-                    vec3 cyanOff = vec3(0.027, 0.10, 0.13);
-                    vec3 redLit = vec3(1.0, 0.17, 0.10);
-                    vec3 redOff = vec3(0.16, 0.027, 0.023);
+                    vec3 cyanLit = vec3(0.16, 0.59, 0.67);
+                    vec3 cyanOff = vec3(0.012, 0.047, 0.063);
+                    vec3 redLit = vec3(0.71, 0.11, 0.07);
+                    vec3 redOff = vec3(0.09, 0.012, 0.012);
 
                     for (int ch = 0; ch < 2; ch++) {
                         // ch 0 = Left (top row, +y), ch 1 = Right (bottom row, -y)
@@ -820,72 +942,17 @@ internal object UnifiedGlShaders {
                                 vec3 offC = isRed ? redOff : cyanOff;
 
                                 vec2 cellUv = vec2((fract(normX * segs) - 0.5) / 0.39, bp.y / max(0.001, cellH * 0.5));
-                                float mesh = 0.80 + 0.20 * cos(cellUv.x * PI * 3.0) * cos(cellUv.y * PI * 4.0);
+                                float mesh = 0.72 + 0.28 * cos(cellUv.x * PI * 3.0) * cos(cellUv.y * PI * 4.0);
                                 float core = exp(-dot(cellUv, cellUv) * 1.65);
-                                vec3 litRgb = mix(ac, vec3(1.0), core * 0.62) * mesh;
-                                col = mix(offC * 0.52 * mesh, litRgb, b);
+                                vec3 litRgb = mix(ac, vec3(0.88, 0.94, 0.96), core * 0.22) * mesh;
+                                col = mix(offC * 0.45 * mesh, litRgb, b);
                                 if (b > 0.04) {
-                                    col += ac * (0.28 + uGlow * 0.42) * b;
+                                    col += ac * (0.10 + uGlow * 0.18) * b;
                                 }
-                                alpha = 0.98;
+                                alpha = mix(0.78, 0.92, b);
                             }
                         }
                     }
-                } else if (uStyleIndex == 20) {
-                    // 20: Mixing Console Green Twin Vertical Micro-Slat Bars with Shallow-DOF Neighbors
-                    float tiltAng = radians(-2.8);
-                    float cs = cos(tiltAng);
-                    float sn = sin(tiltAng);
-                    vec2 p0 = (uv - 0.5 + uStereoTilt * 0.014 * uStereo3d) * vec2(aspect, 1.0);
-                    vec2 p = vec2(p0.x * cs - p0.y * sn, p0.x * sn + p0.y * cs);
-                    float minDim = min(aspect, 1.0);
-                    float stripW = clamp(minDim * 0.16, 0.08, 0.24);
-                    float baySpan = stripW * 2.35;
-                    float barHalfH = 0.42;
-                    float centerX = -0.02 * aspect;
-
-                    // Neighboring out-of-focus console strips + hero strip
-                    for (int bay = -1; bay <= 2; bay++) {
-                        float bayF = float(bay);
-                        float bx = centerX + (bay == -1 ? -baySpan * 1.12 : (bay == 0 ? 0.0 : (bay == 1 ? baySpan * 1.06 : baySpan * 2.02)));
-                        float bw = stripW * (bay == 0 ? 1.0 : (bay == -1 ? 0.96 : (bay == 1 ? 0.88 : 0.80)));
-                        float bayAlpha = bay == 0 ? 1.0 : (bay == 2 ? 0.13 : 0.24);
-                        float soften = bay == 0 ? 0.002 : 0.018;
-                        vec2 bp = p - vec2(bx, 0.0);
-
-                        if (abs(bp.y) <= barHalfH && abs(bp.x) <= bw * 0.5 + soften) {
-                            float normY = (bp.y + barHalfH) / (2.0 * barHalfH);
-                            bool isRightSub = bp.x > 0.0;
-                            float subDist = abs(abs(bp.x) - bw * 0.26) - bw * 0.21;
-                            float subMask = 1.0 - smoothstep(0.0, soften, subDist);
-                            float rawLvl = isRightSub ? uRightLevel : uLeftLevel;
-                            float rawPk = isRightSub ? uRightPeak : uLeftPeak;
-                            float lvlScale = bay == 0 ? 1.0 : (bay == -1 ? 0.86 : 0.92);
-                            float lvl = clamp(rawLvl * lvlScale, 0.0, 1.0);
-                            float pk = clamp(rawPk * lvlScale, 0.0, 1.0);
-
-                            float barLit = 1.0 - smoothstep(lvl - soften * 1.5, lvl + 0.002, normY);
-                            float slats = bay == 0 ? (0.42 + 0.58 * smoothstep(-0.2, 0.4, sin(normY * 120.0 * TAU))) : 1.0;
-                            vec3 baseGreen = mix(vec3(0.02, 0.84, 0.07), vec3(0.18, 1.0, 0.14), clamp(normY / 0.80, 0.0, 1.0));
-                            vec3 barRgb = normY >= 0.92 ? vec3(1.0, 0.43, 0.12) : (normY >= 0.80 ? mix(vec3(0.55, 1.0, 0.0), vec3(1.0, 0.85, 0.10), (normY - 0.80) / 0.12) : baseGreen);
-
-                            float contrib = subMask * barLit * slats * bayAlpha;
-                            col += barRgb * contrib;
-                            alpha = max(alpha, contrib);
-
-                            // Thin yellow peak-hold line
-                            if (pk > 0.02) {
-                                float pkLine = (1.0 - smoothstep(0.003, 0.006 + soften, abs(normY - pk))) * subMask * bayAlpha;
-                                col += vec3(1.0, 0.88, 0.16) * pkLine;
-                                alpha = max(alpha, pkLine);
-                            }
-                        }
-                    }
-
-                    // Shallow DOF studio horizontal edge vignette
-                    float edgeVignette = smoothstep(0.24, 0.50, abs(uv.x - 0.5));
-                    col *= (1.0 - edgeVignette * 0.62);
-                    alpha = clamp(alpha, 0.0, 1.0);
                 } else if (uStyleIndex == 21) {
                     // 21: Radial Fume (sculpted concentric coral-smoke cymatic ring on pure black)
                     float sBass = uStemLevels.x;
@@ -952,21 +1019,21 @@ internal object UnifiedGlShaders {
                     float w2 = fbm3(nUv * 1.9 + vec2(w1 * 1.8, -w1 * 1.4));
                     float filaments = pow(clamp(1.0 - abs(w2 - 0.5) * 3.8, 0.0, 1.0), 1.7);
 
-                    // Concentric portal shell + Snare horizontal crescent energy arcs
+                    // Concentric portal shell + Snare horizontal crescent energy arcs (50% darker)
                     float portalEllipse = length(vec2(q.x * 1.15, q.y * 1.45));
                     float portalShell = exp(-pow((portalEllipse - (0.31 + sSnare * 0.05)) * 12.0, 2.0));
                     float snareCrescent = exp(-pow((q.x - (0.20 + sSnare * 0.07)) * 15.0, 2.0)) *
-                        exp(-q.y * q.y * (10.5 - sSnare * 3.5)) * (0.42 + sSnare * 1.15);
+                        exp(-q.y * q.y * (10.5 - sSnare * 3.5)) * (0.42 + sSnare * 1.15) * 0.5;
 
-                    // Winged corner wisp tendrils (Hi-Hat shimmer)
+                    // Winged corner wisp tendrils (Hi-Hat shimmer, snare component 50% darker)
                     float cornerWing = smoothstep(0.18, 0.62, portalEllipse) * (1.0 - smoothstep(0.62, 0.92, portalEllipse));
-                    float wingWisps = cornerWing * filaments * (0.55 + sHat * 1.15 + sSnare * 0.35);
+                    float wingWisps = cornerWing * filaments * (0.55 + sHat * 1.15 + sSnare * 0.175);
 
-                    // Central diamond/lens burst core (Bass + Vocals)
+                    // Central diamond/lens burst core (Bass 50% darker, Vocals retained)
                     float lensDist = length(vec2(q.x * (1.15 - sBass * 0.25), q.y * 1.55));
                     float coreSize = 0.07 + sBass * 0.14 * uIntensity + sVocal * 0.04;
-                    float coreBurst = exp(-lensDist * lensDist / max(0.002, coreSize * coreSize * 1.8)) * (0.55 + sBass * 0.95 + sVocal * 0.40);
-                    float diamondShell = exp(-pow((q.x + q.y * 1.35 - (0.14 + sBass * 0.08)) * 22.0, 2.0)) * (0.30 + sVocal * 0.65);
+                    float coreBurst = exp(-lensDist * lensDist / max(0.002, coreSize * coreSize * 1.8)) * ((0.55 + sBass * 0.95) * 0.5 + sVocal * 0.28);
+                    float diamondShell = exp(-pow((q.x + q.y * 1.35 - (0.14 + sBass * 0.08)) * 22.0, 2.0)) * (0.15 + sVocal * 0.45);
 
                     float baseAura = portalShell * (0.38 + filaments * 0.65 + sVocal * 0.35);
                     float totalGlow = baseAura + snareCrescent + wingWisps * 0.72 + coreBurst + diamondShell * 0.55;

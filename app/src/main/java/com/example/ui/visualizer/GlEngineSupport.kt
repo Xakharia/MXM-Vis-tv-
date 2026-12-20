@@ -36,7 +36,6 @@ object GlEngineRouting {
         VisualizerStyle.GAUSSIAN_3D_SPLAT,
         VisualizerStyle.STEREO_NEON_DOTS,
         VisualizerStyle.STEREO_VFD_TAPE,
-        VisualizerStyle.STEREO_CONSOLE_GREEN,
         VisualizerStyle.RADIAL_FUME,
         VisualizerStyle.SAPPHIRE_WISP
     )

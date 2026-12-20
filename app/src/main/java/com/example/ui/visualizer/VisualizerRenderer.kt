@@ -557,15 +557,15 @@ internal fun DrawScope.renderVisualizerFrame(
     }
 
     when (config.activeStyle) {
-        VisualizerStyle.CLASSIC_BARS -> drawClassicBars(spec, peaks, palette, intensity)
-        VisualizerStyle.MIRROR_SPECTRUM -> drawMirrorSpectrum(spec, palette, intensity, frame.beatIntensity)
+        VisualizerStyle.CLASSIC_BARS -> drawClassicBars(spec, peaks, palette, intensity, gravityX, gravityY)
+        VisualizerStyle.MIRROR_SPECTRUM -> drawMirrorSpectrum(spec, palette, intensity, frame.beatIntensity, gravityX, gravityY)
         VisualizerStyle.LIQUID_CONTOUR -> drawLiquidContour(spec, palette, intensity, phase)
         VisualizerStyle.OSCILLOSCOPE -> drawOscilloscope(frame.waveform, palette, intensity, frame.beatIntensity)
         VisualizerStyle.RIBBON_FLOW -> drawRibbonFlow(spec, frame.waveform, palette, intensity, phase)
         VisualizerStyle.PARTICLE_CONSTELLATION -> drawParticleConstellation(spec, palette, intensity, phase, frame.beatIntensity)
         VisualizerStyle.PSYCHEDELIC_PLASMA -> drawPsychedelicPlasma(spec, palette, intensity, phase, frame.bass)
         VisualizerStyle.WINAMP_PEAK -> drawWinampPeak(spec, peaks, palette, intensity)
-        VisualizerStyle.CRT_PHOSPHOR -> drawCrtPhosphor(frame.waveform, palette, intensity, phase)
+        VisualizerStyle.CRT_PHOSPHOR -> drawCrtPhosphor(frame.waveform, palette, intensity, phase, frame.kick)
         VisualizerStyle.PIXEL_MATRIX -> drawPixelMatrix(spec, palette, intensity)
         VisualizerStyle.AUTO_MINIMAL -> drawAutoMinimal(frame, palette, intensity, phase)
         VisualizerStyle.STEREO_LED_VERTICAL -> drawStereoLedVertical(
@@ -650,19 +650,6 @@ internal fun DrawScope.renderVisualizerFrame(
             ballistics = stereoBallistics,
             artVisibility = artVisibility
         )
-        VisualizerStyle.STEREO_CONSOLE_GREEN -> drawStereoConsoleGreen(
-            frame = frame,
-            peaks = peaks,
-            intensity = intensity,
-            isGlowPass = isGlowPass,
-            glow = glow,
-            gravityX = gravityX,
-            gravityY = gravityY,
-            stereo3dEnabled = config.stereo3dDepthEnabled,
-            dtSec = dtSec,
-            ballistics = stereoBallistics,
-            artVisibility = artVisibility
-        )
         VisualizerStyle.RADIAL_FUME -> drawRadialFume(
             stems = computeReactiveStemLevels(frame, config),
             palette = palette,
@@ -695,27 +682,59 @@ private fun DrawScope.drawClassicBars(
     spec: FloatArray,
     peaks: FloatArray,
     palette: VisualizerPalette,
-    intensity: Float
+    intensity: Float,
+    gravityX: Float = 0f,
+    gravityY: Float = 0f
 ) {
     val bars = 40
     val gap = size.width * 0.008f
-    val barW = (size.width - gap * (bars + 1)) / bars
+    val baseBarW = (size.width - gap * (bars + 1)) / bars
     val maxH = size.height * 0.86f
-    val bottomY = size.height * 0.93f
+    val baseBottomY = size.height * 0.93f
+    val tx = gravityX.coerceIn(-1f, 1f)
+    val ty = gravityY.coerceIn(-1f, 1f)
+    val bevelDx = (if (kotlin.math.abs(tx) < 0.12f) 0.16f else -tx * 0.42f) * baseBarW
+    val bevelDy = (if (kotlin.math.abs(ty) < 0.12f) -0.15f else ty * 0.25f) * baseBarW
 
     for (i in 0 until bars) {
         val bin = (i * spec.size) / bars
         val mag = (spec[bin] * intensity).coerceIn(0.02f, 1f)
-        val barH = mag * maxH
-        val x = gap + i * (barW + gap)
+        val normPos = (i.toFloat() / (bars - 1f)) * 2f - 1f
+        val depthScale = (1f + normPos * tx * 0.18f - ty * 0.06f).coerceIn(0.78f, 1.22f)
+        val barW = baseBarW * (0.94f + depthScale * 0.08f)
+        val barH = mag * maxH * depthScale
+        val x = gap + i * (baseBarW + gap) + tx * size.width * 0.025f * normPos
+        val bottomY = baseBottomY + ty * size.height * 0.03f - normPos * tx * size.height * 0.015f
         val topY = bottomY - barH
 
+        // Soft recessed shadow
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.26f),
+            topLeft = Offset(x + bevelDx * 1.45f, topY - bevelDy * 1.2f + 4f),
+            size = Size(barW, barH),
+            cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f)
+        )
+        // Extruded 3D side bevel face
         drawRoundRect(
             brush = Brush.verticalGradient(
                 listOf(
-                    palette.highlight.copy(alpha = 0.92f),
+                    palette.primary.copy(alpha = 0.52f),
+                    palette.secondary.copy(alpha = 0.36f)
+                ),
+                startY = topY,
+                endY = bottomY
+            ),
+            topLeft = Offset(x + bevelDx, topY + bevelDy * 0.45f),
+            size = Size(barW, barH),
+            cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f)
+        )
+        // Crisp front face
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                listOf(
+                    palette.highlight.copy(alpha = 0.94f),
                     palette.primary,
-                    palette.secondary.copy(alpha = 0.72f)
+                    palette.secondary.copy(alpha = 0.78f)
                 ),
                 startY = topY,
                 endY = bottomY
@@ -725,9 +744,9 @@ private fun DrawScope.drawClassicBars(
             cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f)
         )
 
-        val peakY = bottomY - (peaks[bin].coerceIn(0.02f, 1f) * maxH)
+        val peakY = bottomY - (peaks[bin].coerceIn(0.02f, 1f) * maxH * depthScale)
         drawRoundRect(
-            color = palette.highlight.copy(alpha = 0.88f),
+            color = palette.highlight.copy(alpha = 0.90f),
             topLeft = Offset(x, peakY - 3.5f),
             size = Size(barW, 3.5f),
             cornerRadius = CornerRadius(barW * 0.5f, barW * 0.5f)
@@ -739,21 +758,41 @@ private fun DrawScope.drawMirrorSpectrum(
     spec: FloatArray,
     palette: VisualizerPalette,
     intensity: Float,
-    beat: Float
+    beat: Float,
+    gravityX: Float = 0f,
+    gravityY: Float = 0f
 ) {
     val bars = 44
-    val midY = size.height / 2f
-    val barW = size.width / (bars * 1.4f)
+    val baseMidY = size.height / 2f
+    val baseBarW = size.width / (bars * 1.4f)
     val step = size.width / bars
+    val tx = gravityX.coerceIn(-1f, 1f)
+    val ty = gravityY.coerceIn(-1f, 1f)
+    val bevelDx = (if (kotlin.math.abs(tx) < 0.12f) 0.18f else -tx * 0.42f) * baseBarW
+    val horizonY = baseMidY + ty * size.height * 0.032f
+
     for (i in 0 until bars) {
         val idx = (i * spec.size) / bars
         val mag = (spec[idx] * intensity).coerceIn(0.03f, 1f)
-        val halfH = mag * (size.height * 0.42f)
-        val x = i * step + (step - barW) * 0.5f
+        val normPos = (i.toFloat() / (bars - 1f)) * 2f - 1f
+        val depthScale = (1f + normPos * tx * 0.18f).coerceIn(0.80f, 1.22f)
+        val barW = baseBarW * (0.94f + depthScale * 0.06f)
+        val halfH = mag * (size.height * 0.42f) * depthScale
+        val midY = horizonY - normPos * tx * size.height * 0.018f
+        val x = i * step + (step - barW) * 0.5f + tx * size.width * 0.02f * normPos
         val c = lerp(palette.primary, palette.secondary, i.toFloat() / bars)
+
+        // Extruded 3D depth face behind bar
+        drawRoundRect(
+            color = c.copy(alpha = 0.34f),
+            topLeft = Offset(x + bevelDx, midY - halfH),
+            size = Size(barW, halfH * 2f),
+            cornerRadius = CornerRadius(barW * 0.5f)
+        )
+        // Front face
         drawRoundRect(
             brush = Brush.verticalGradient(
-                listOf(c.copy(alpha = 0.72f), c, c.copy(alpha = 0.72f)),
+                listOf(c.copy(alpha = 0.78f), c, c.copy(alpha = 0.78f)),
                 startY = midY - halfH,
                 endY = midY + halfH
             ),
@@ -763,9 +802,9 @@ private fun DrawScope.drawMirrorSpectrum(
         )
     }
     drawLine(
-        color = palette.highlight.copy(alpha = 0.30f + beat * 0.42f),
-        start = Offset(0f, midY),
-        end = Offset(size.width, midY),
+        color = palette.highlight.copy(alpha = 0.32f + beat * 0.42f),
+        start = Offset(0f, horizonY + tx * size.height * 0.018f),
+        end = Offset(size.width, horizonY - tx * size.height * 0.018f),
         strokeWidth = 2.5f + beat * 3f,
         cap = StrokeCap.Round
     )
@@ -1039,13 +1078,13 @@ private fun DrawScope.drawSapphireWisp(
     val center = Offset(cx, cy)
     val scale = min(size.width, size.height) * 0.45f
 
-    // 4-quadrant symmetric glowing wisp tendrils
+    // 4-quadrant symmetric glowing wisp tendrils (Bass 50% darker)
     val outerGlowR = (scale * (0.85f + stems.bass * 0.25f)).coerceAtLeast(16f)
     drawCircle(
         brush = Brush.radialGradient(
             listOf(
-                palette.primary.copy(alpha = (0.38f + stems.bass * 0.44f).coerceIn(0.15f, 0.9f)),
-                palette.secondary.copy(alpha = 0.22f),
+                palette.primary.copy(alpha = (0.19f + stems.bass * 0.22f).coerceIn(0.08f, 0.45f)),
+                palette.secondary.copy(alpha = 0.11f),
                 Color.Transparent
             ),
             center = center,
@@ -1055,7 +1094,7 @@ private fun DrawScope.drawSapphireWisp(
         center = center
     )
 
-    // Symmetric horizontal crescent energy arcs driven by Snare + Vocals
+    // Symmetric horizontal crescent energy arcs driven by Snare + Vocals (Snare 50% darker)
     val arcSpread = scale * (0.34f + stems.snare * 0.18f * intensity)
     val arcHeight = scale * (0.38f + stems.vocal * 0.16f)
     for (side in listOf(-1f, 1f)) {
@@ -1070,12 +1109,12 @@ private fun DrawScope.drawSapphireWisp(
         }
         drawPath(
             path = path,
-            color = palette.primary.copy(alpha = (0.50f + stems.snare * 0.45f).coerceIn(0.25f, 1f)),
+            color = palette.primary.copy(alpha = (0.25f + stems.snare * 0.225f).coerceIn(0.12f, 0.50f)),
             style = Stroke(width = (scale * (0.06f + stems.snare * 0.04f)).coerceAtLeast(3f), cap = StrokeCap.Round)
         )
         drawPath(
             path = path,
-            color = palette.highlight.copy(alpha = (0.45f + stems.snare * 0.50f).coerceIn(0.2f, 1f)),
+            color = palette.highlight.copy(alpha = (0.225f + stems.snare * 0.25f).coerceIn(0.10f, 0.50f)),
             style = Stroke(width = (scale * 0.022f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
         )
     }
@@ -1103,14 +1142,14 @@ private fun DrawScope.drawSapphireWisp(
         }
     }
 
-    // Central luminous diamond/lens core bursting on Bass & Vocals
+    // Central luminous diamond/lens core bursting on Bass & Vocals (Bass 50% darker)
     val coreRadius = (scale * (0.20f + stems.bass * 0.24f * intensity + stems.vocal * 0.08f)).coerceAtLeast(10f)
     drawCircle(
         brush = Brush.radialGradient(
             listOf(
-                palette.highlight.copy(alpha = (0.70f + stems.bass * 0.30f).coerceIn(0.4f, 1f)),
-                palette.tertiary.copy(alpha = (0.55f + stems.vocal * 0.35f).coerceIn(0.25f, 0.92f)),
-                palette.primary.copy(alpha = 0.20f),
+                palette.highlight.copy(alpha = (0.35f + stems.bass * 0.15f).coerceIn(0.20f, 0.50f)),
+                palette.tertiary.copy(alpha = (0.28f + stems.vocal * 0.35f).coerceIn(0.15f, 0.65f)),
+                palette.primary.copy(alpha = 0.10f),
                 Color.Transparent
             ),
             center = center,

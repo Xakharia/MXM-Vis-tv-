@@ -9,6 +9,44 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/**
+ * Smooth automatic gain normalizer so quiet tracks lift up and loud tracks tame down
+ * consistently for both music spectrum and drum onset sensitivity.
+ */
+class AutoSensitivityNormalizer(
+    private val targetRms: Float = 0.20f,
+    private val minMusicGain: Float = 0.38f,
+    private val maxMusicGain: Float = 2.60f,
+    private val minDrumGain: Float = 0.45f,
+    private val maxDrumGain: Float = 2.20f
+) {
+    private var envRms: Float = targetRms
+
+    val currentEnvelopeRms: Float
+        get() = envRms
+
+    fun reset() {
+        envRms = targetRms
+    }
+
+    /**
+     * Updates the smoothed energy envelope and returns normalized `(musicSensitivity, drumSensitivity)`.
+     */
+    fun update(rawRms: Float, enabled: Boolean, manualMusic: Float, manualDrum: Float): Pair<Float, Float> {
+        if (!enabled) return manualMusic to manualDrum
+        val safeRms = rawRms.coerceIn(0f, 1f)
+        // Ignore near-silence so quiet gaps don't spike gain and cause a loud burst on the next hit.
+        if (safeRms > 0.012f) {
+            val alpha = if (safeRms > envRms) 0.08f else 0.018f
+            envRms += (safeRms - envRms) * alpha
+        }
+        val ratio = (targetRms / envRms.coerceAtLeast(0.03f)).coerceIn(0.32f, 2.8f)
+        val normMusic = (1.1f * ratio).coerceIn(minMusicGain, maxMusicGain)
+        val normDrum = (1.0f * (0.55f + 0.45f * ratio)).coerceIn(minDrumGain, maxDrumGain)
+        return normMusic to normDrum
+    }
+}
+
 class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int = 44100) {
     private val real = FloatArray(fftSize)
     private val imag = FloatArray(fftSize)
@@ -81,13 +119,17 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         startBin..endBin
     }
 
+    private val pcmAutoNorm = AutoSensitivityNormalizer()
+    private val fftAutoNorm = AutoSensitivityNormalizer(targetRms = 0.16f)
+
     fun processPcm16(
         pcm: ShortArray,
         length: Int,
         sensitivity: Float = 1.0f,
         frequencyTilt: Float = 0f,
         drumSensitivity: Float = 1.0f,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        autoSensitivity: Boolean = false
     ): AudioAnalysisFrame = processInterleavedPcm16(
         pcm = pcm,
         length = length,
@@ -95,7 +137,8 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         sensitivity = sensitivity,
         frequencyTilt = frequencyTilt,
         drumSensitivity = drumSensitivity,
-        nowMs = nowMs
+        nowMs = nowMs,
+        autoSensitivity = autoSensitivity
     )
 
     fun processInterleavedPcm16(
@@ -105,7 +148,8 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         sensitivity: Float = 1.0f,
         frequencyTilt: Float = 0f,
         drumSensitivity: Float = 1.0f,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        autoSensitivity: Boolean = false
     ): AudioAnalysisFrame {
         val ch = channels.coerceAtLeast(1)
         val safeLen = length.coerceIn(0, pcm.size)
@@ -207,6 +251,12 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             if (diff > 0f) spectralFlux += diff
         }
 
+        val (effSensitivity, effDrumSensitivity) = pcmAutoNorm.update(
+            rawRms = rms,
+            enabled = autoSensitivity,
+            manualMusic = sensitivity,
+            manualDrum = drumSensitivity
+        )
         val binHz = sampleRate.toFloat() / fftSize.toFloat()
         updateDrumDetectors(
             state = state,
@@ -214,7 +264,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             half = half,
             binHz = binHz,
             signalEnergy = rms,
-            drumSensitivity = drumSensitivity,
+            drumSensitivity = effDrumSensitivity,
             nowMs = nowMs,
             kickNoiseFloor = 0.032f,
             snareNoiseFloor = 0.024f,
@@ -244,7 +294,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
                 if (magnitudes[bin] > bandMax) bandMax = magnitudes[bin]
             }
             val tiltFactor = 1f + frequencyTilt * ((b - 32f) / 32f) * 0.55f
-            val scaled = (ln(1f + bandMax * 18f * sensitivity * tiltFactor) / ln(1f + 18f))
+            val scaled = (ln(1f + bandMax * 18f * effSensitivity * tiltFactor) / ln(1f + 18f))
                 .coerceIn(0f, 1.35f)
             val prev = state.smoothedSpectrum[b]
             val smooth = if (scaled > prev) prev + (scaled - prev) * 0.55f else prev * 0.84f + scaled * 0.16f
@@ -255,7 +305,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         val bass = averageRange(outSpectrum, 0, 12)
         val mid = averageRange(outSpectrum, 12, 40)
         val treble = averageRange(outSpectrum, 40, 64)
-        val vocal = computeBandEnergyNormalized(magnitudes, half, binHz, 300f, 3000f, sensitivity, gain = 14f)
+        val vocal = computeBandEnergyNormalized(magnitudes, half, binHz, 300f, 3000f, effSensitivity, gain = 14f)
 
         return AudioAnalysisFrame(
             spectrum = outSpectrum,
@@ -263,7 +313,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             bass = bass,
             mid = mid,
             treble = treble,
-            rms = (rms * 2.2f * sensitivity).coerceIn(0f, 1f),
+            rms = (rms * 2.2f * effSensitivity).coerceIn(0f, 1f),
             beatIntensity = state.beatEnvelope,
             isBeat = isBeat,
             peakDb = peakDb,
@@ -298,7 +348,8 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         sampleRateHz: Float = sampleRate.toFloat(),
         fftCaptureSize: Int = fftBytes.size,
         drumSensitivity: Float = 1.0f,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        autoSensitivity: Boolean = false
     ): AudioAnalysisFrame {
         val n = fftBytes.size / 2
         val half = n.coerceAtLeast(2)
@@ -319,18 +370,6 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
 
         val effectiveCapture = fftCaptureSize.coerceAtLeast(fftBytes.size).coerceAtLeast(4)
         val binHz = sampleRateHz.coerceAtLeast(8000f) / effectiveCapture.toFloat()
-
-        val outSpectrum = FloatArray(64)
-        for (b in 0 until 64) {
-            val k = ((b / 63f).pow(1.45f) * (half - 2)).toInt().coerceIn(1, half - 1)
-            val tiltFactor = 1f + frequencyTilt * ((b - 32f) / 32f) * 0.55f
-            val valNorm = (ln(1f + magnitudes[k] * 14f * sensitivity * tiltFactor) / ln(1f + 14f))
-                .coerceIn(0f, 1f)
-            val prev = state.smoothedSpectrum[b]
-            val smooth = if (valNorm > prev) prev + (valNorm - prev) * 0.5f else prev * 0.85f + valNorm * 0.15f
-            state.smoothedSpectrum[b] = smooth
-            outSpectrum[b] = smooth
-        }
 
         var wavePeak = 1e-4f
         var waveSumSq = 0.0
@@ -356,13 +395,32 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             sqrt(magEnergySumSq / (half - 1)).coerceIn(0f, 1f)
         } else 0f
 
+        val (effSensitivity, effDrumSensitivity) = fftAutoNorm.update(
+            rawRms = maxOf(fullRms, fftRmsEstimate),
+            enabled = autoSensitivity,
+            manualMusic = sensitivity,
+            manualDrum = drumSensitivity
+        )
+
+        val outSpectrum = FloatArray(64)
+        for (b in 0 until 64) {
+            val k = ((b / 63f).pow(1.45f) * (half - 2)).toInt().coerceIn(1, half - 1)
+            val tiltFactor = 1f + frequencyTilt * ((b - 32f) / 32f) * 0.55f
+            val valNorm = (ln(1f + magnitudes[k] * 14f * effSensitivity * tiltFactor) / ln(1f + 14f))
+                .coerceIn(0f, 1f)
+            val prev = state.smoothedSpectrum[b]
+            val smooth = if (valNorm > prev) prev + (valNorm - prev) * 0.5f else prev * 0.85f + valNorm * 0.15f
+            state.smoothedSpectrum[b] = smooth
+            outSpectrum[b] = smooth
+        }
+
         updateDrumDetectors(
             state = state,
             magnitudes = magnitudes,
             half = half,
             binHz = binHz,
             signalEnergy = maxOf(fullRms, fftRmsEstimate),
-            drumSensitivity = drumSensitivity,
+            drumSensitivity = effDrumSensitivity,
             nowMs = nowMs,
             kickNoiseFloor = 0.048f,
             snareNoiseFloor = 0.036f,
@@ -402,7 +460,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         val monoPeakLvl = dbToMeterLevel(monoPeakDb)
         val monoRmsLvl = dbToMeterLevel(monoRmsDb)
 
-        val vocal = computeBandEnergyNormalized(magnitudes, half, binHz, 300f, 3000f, sensitivity, gain = 12f)
+        val vocal = computeBandEnergyNormalized(magnitudes, half, binHz, 300f, 3000f, effSensitivity, gain = 12f)
 
         return AudioAnalysisFrame(
             spectrum = outSpectrum,
@@ -410,7 +468,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             bass = averageRange(outSpectrum, 0, 12),
             mid = averageRange(outSpectrum, 12, 40),
             treble = averageRange(outSpectrum, 40, 64),
-            rms = (fullRms * 2f * sensitivity).coerceIn(0f, 1f),
+            rms = (fullRms * 2f * effSensitivity).coerceIn(0f, 1f),
             beatIntensity = state.beatEnvelope,
             isBeat = isBeat,
             peakDb = monoPeakDb,

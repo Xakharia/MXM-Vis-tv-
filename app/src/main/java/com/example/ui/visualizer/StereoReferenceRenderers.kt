@@ -47,14 +47,84 @@ private object StereoRefPaints {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         letterSpacing = 0.08f
     }
-    val consoleTickLeft = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.RIGHT
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+}
+
+internal data class NeonDotsLayout(
+    val leftCx: Float,
+    val rightCx: Float,
+    val colOffset: Float,
+    val topY: Float,
+    val bottomY: Float,
+    val colHeight: Float,
+    val maxDotR: Float,
+    val artMaxW: Float,
+    val artMaxH: Float,
+    val isPortrait: Boolean
+)
+
+/**
+ * Shared layout math for Neon Dots Stereo (style 18) so Canvas dots, labels, centered album
+ * artwork (GL & Canvas), and smoke obstacles align cleanly without overlapping.
+ */
+internal fun computeNeonDotsLayout(width: Float, height: Float): NeonDotsLayout {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val minDim = min(safeW, safeH)
+    val isPortrait = safeH > safeW
+    val colHeight = safeH * 0.72f
+    val topY = safeH * 0.135f
+    val bottomY = topY + colHeight
+    val colOffset: Float
+    val maxDotR: Float
+    val artMaxW: Float
+    val artMaxH: Float
+    if (isPortrait) {
+        colOffset = safeW * 0.42f
+        maxDotR = (minDim * 0.021f).coerceIn(4.0f, 13.0f)
+        val dotClearance = maxOf(maxDotR * 1.9f, minDim * 0.044f)
+        artMaxW = (colOffset - dotClearance).coerceAtLeast(safeW * 0.24f) * 2f
+        artMaxH = safeH * 0.66f
+    } else {
+        val artSlotHalfW = min(safeH * 0.36f, safeW * 0.28f)
+        maxDotR = (minDim * 0.024f).coerceIn(4.5f, 13.5f)
+        colOffset = (artSlotHalfW + (minDim * 0.085f).coerceIn(26f, 80f)).coerceAtMost(safeW * 0.44f)
+        artMaxW = artSlotHalfW * 2f
+        artMaxH = safeH * 0.72f
     }
-    val consoleTickRight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.LEFT
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    return NeonDotsLayout(
+        leftCx = safeW * 0.5f - colOffset,
+        rightCx = safeW * 0.5f + colOffset,
+        colOffset = colOffset,
+        topY = topY,
+        bottomY = bottomY,
+        colHeight = colHeight,
+        maxDotR = maxDotR,
+        artMaxW = artMaxW,
+        artMaxH = artMaxH,
+        isPortrait = isPortrait
+    )
+}
+
+internal fun computeNeonDotsArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val layout = computeNeonDotsLayout(width, height)
+    val safeAspect = artworkAspect.coerceIn(0.4f, 2.5f)
+    val boxAspect = layout.artMaxW / layout.artMaxH.coerceAtLeast(1f)
+    val drawW: Float
+    val drawH: Float
+    if (safeAspect >= boxAspect) {
+        drawW = layout.artMaxW
+        drawH = drawW / safeAspect
+    } else {
+        drawH = layout.artMaxH
+        drawW = drawH * safeAspect
     }
+    val left = (width - drawW) * 0.5f
+    val top = (height - drawH) * 0.5f
+    return androidx.compose.ui.geometry.Rect(left, top, left + drawW, top + drawH)
 }
 
 /**
@@ -84,19 +154,16 @@ internal fun DrawScope.drawStereoNeonDots(
 
     val minDim = min(size.width, size.height)
     val dotCount = 20
-    val colHeight = size.height * 0.72f
-    val topY = size.height * 0.135f
-    val bottomY = topY + colHeight
-    val colGap = (minDim * 0.25f).coerceIn(58f, size.width * 0.36f)
-    val leftCx = size.width * 0.5f - colGap * 0.5f
-    val rightCx = size.width * 0.5f + colGap * 0.5f
-    val maxDotR = (minDim * 0.024f).coerceIn(4.5f, 13f)
+    val layout = computeNeonDotsLayout(size.width, size.height)
+    val colHeight = layout.colHeight
+    val bottomY = layout.bottomY
+    val maxDotR = layout.maxDotR
 
     val levels = floatArrayOf(stereo.left, stereo.right)
     val peakVals = floatArrayOf(stereo.leftPeak, stereo.rightPeak)
     val activeColors = arrayOf(Color(0xFF1CEEA8), Color(0xFFFFAE2B))
     val offColors = arrayOf(Color(0xFF0E4A39), Color(0xFF5A390C))
-    val colX = floatArrayOf(leftCx, rightCx)
+    val colX = floatArrayOf(layout.leftCx, layout.rightCx)
 
     val parallaxX = if (stereo3dEnabled) gravityX.coerceIn(-1f, 1f) * minDim * 0.012f else 0f
     val parallaxY = if (stereo3dEnabled) -gravityY.coerceIn(-1f, 1f) * minDim * 0.012f else 0f
@@ -201,20 +268,18 @@ internal fun DrawScope.drawNeonDotsStaticLabels(
     drawDbReadout: Boolean = false
 ) {
     val minDim = min(width, height)
-    val colHeight = height * 0.72f
-    val topY = height * 0.135f
-    val bottomY = topY + colHeight
-    val colGap = (minDim * 0.25f).coerceIn(58f, width * 0.36f)
-    val leftCx = width * 0.5f - colGap * 0.5f
-    val rightCx = width * 0.5f + colGap * 0.5f
-    val maxDotR = (minDim * 0.024f).coerceIn(4.5f, 13f)
+    val layout = computeNeonDotsLayout(width, height)
+    val colHeight = layout.colHeight
+    val topY = layout.topY
+    val bottomY = layout.bottomY
+    val maxDotR = layout.maxDotR
 
     val labelOffset = (maxDotR * 2.55f).coerceIn(14f, 34f)
     val midY = topY + colHeight * 0.5f
     val vertPaint = StereoRefPaints.neonChannelVert
     vertPaint.textSize = (minDim * 0.025f).coerceIn(10f, 18f)
 
-    val colX = floatArrayOf(leftCx, rightCx)
+    val colX = floatArrayOf(layout.leftCx, layout.rightCx)
     val channelWords = arrayOf("LEFT", "RIGHT")
     val labelColors = intArrayOf(
         android.graphics.Color.argb(215, 42, 224, 168),
@@ -223,15 +288,28 @@ internal fun DrawScope.drawNeonDotsStaticLabels(
     val dbs = floatArrayOf(leftDb, rightDb)
 
     for (ch in 0..1) {
-        val textX = colX[ch] - labelOffset
         vertPaint.color = labelColors[ch]
-        rotate(degrees = -90f, pivot = Offset(textX, midY)) {
+        if (layout.isPortrait) {
+            // In portrait, place short horizontal L/R labels cleanly above each flanking column
+            val shortLabel = if (ch == 0) "L" else "R"
             drawContext.canvas.nativeCanvas.drawText(
-                channelWords[ch],
-                textX,
-                midY + vertPaint.textSize * 0.35f,
+                shortLabel,
+                colX[ch],
+                (topY - maxDotR * 1.45f).coerceAtLeast(vertPaint.textSize + 4f),
                 vertPaint
             )
+        } else {
+            // In landscape, place vertical labels along the outer side of each column away from artwork
+            val textX = if (ch == 0) colX[ch] - labelOffset else colX[ch] + labelOffset
+            val deg = if (ch == 0) -90f else 90f
+            rotate(degrees = deg, pivot = Offset(textX, midY)) {
+                drawContext.canvas.nativeCanvas.drawText(
+                    channelWords[ch],
+                    textX,
+                    midY + vertPaint.textSize * 0.35f,
+                    vertPaint
+                )
+            }
         }
         if (drawDbReadout) {
             val dbPaint = StereoRefPaints.dbSmall
@@ -285,10 +363,11 @@ internal fun DrawScope.drawStereoVfdTapeDeck(
     val topBarY = size.height * 0.5f - rowGap * 0.5f - cellH
     val bottomBarY = size.height * 0.5f + rowGap * 0.5f
 
-    val cyanLit = Color(0xFF7CE8FF)
-    val cyanOff = Color(0xFF071A21).copy(alpha = 0.45f)
-    val redLit = Color(0xFFFF2B1A)
-    val redOff = Color(0xFF280706).copy(alpha = 0.45f)
+    // Darker, natural vintage fluorescent VFD palette
+    val cyanLit = Color(0xFF2896AA)
+    val cyanOff = Color(0xFF030C10).copy(alpha = 0.58f)
+    val redLit = Color(0xFFB51B12)
+    val redOff = Color(0xFF170303).copy(alpha = 0.58f)
     val corner = CornerRadius((cellW * 0.14f).coerceIn(1.5f, 4f))
 
     val levels = floatArrayOf(stereo.left, stereo.right)
@@ -325,7 +404,10 @@ internal fun DrawScope.drawStereoVfdTapeDeck(
                 ledBright = ledBright,
                 glow = glow,
                 isGlowPass = isGlowPass,
-                horizontalMesh = true
+                horizontalMesh = true,
+                coreWhiteBlend = 0.22f,
+                glowScale = 0.42f,
+                gridAlphaBoost = 0.10f
             )
         }
     }
@@ -380,9 +462,9 @@ internal fun DrawScope.drawVfdTapeStaticLabels(
     for ((idx, label) in scaleTicks) {
         val cx = meterLeft + idx * (cellW + cellGap) + cellW * 0.5f
         scalePaint.color = if (idx >= 19) {
-            android.graphics.Color.rgb(255, 58, 36)
+            android.graphics.Color.rgb(185, 46, 34)
         } else {
-            android.graphics.Color.rgb(142, 236, 255)
+            android.graphics.Color.rgb(78, 174, 196)
         }
         drawContext.canvas.nativeCanvas.drawText(label, cx, scaleY, scalePaint)
     }
@@ -400,12 +482,12 @@ internal fun DrawScope.drawVfdTapeStaticLabels(
     }
     drawPath(
         path = triPath,
-        color = Color(0xFF9AF0FF),
+        color = Color(0xFF56B8CC),
         style = Stroke(width = (triR * 0.22f).coerceIn(1.4f, 3.2f), cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
     val footerPaint = StereoRefPaints.vfdFooter
-    footerPaint.color = android.graphics.Color.rgb(154, 240, 255)
+    footerPaint.color = android.graphics.Color.rgb(86, 184, 204)
     footerPaint.textSize = (cellH * (if (drawLiveDb) 0.54f else 0.62f)).coerceIn(8f, 19f)
     drawContext.canvas.nativeCanvas.drawText(
         if (drawLiveDb) "STEREO PEAK" else "STEREO   PEAK LEVEL",
@@ -418,7 +500,7 @@ internal fun DrawScope.drawVfdTapeStaticLabels(
         val dbPaint = StereoRefPaints.dbSmall
         val prevAlign = dbPaint.textAlign
         dbPaint.textAlign = Paint.Align.RIGHT
-        dbPaint.color = android.graphics.Color.argb(225, 132, 232, 252)
+        dbPaint.color = android.graphics.Color.argb(210, 82, 178, 198)
         dbPaint.textSize = (cellH * 0.52f).coerceIn(8f, 16f)
         drawContext.canvas.nativeCanvas.drawText(
             "L ${formatDbReadout(leftDb)}  R ${formatDbReadout(rightDb)}",
@@ -431,295 +513,7 @@ internal fun DrawScope.drawVfdTapeStaticLabels(
 }
 
 /**
- * Style 20: Mixing Console Vertical Green Twin Stereo Bars with fine horizontal micro-slats,
- * flanking -6..-48 dB tick scales, yellow peak-hold ticks, and angled shallow-DOF neighbor strips
- * matching reference image 3.
- */
-internal fun DrawScope.drawStereoConsoleGreen(
-    frame: AudioAnalysisFrame,
-    peaks: FloatArray,
-    intensity: Float,
-    isGlowPass: Boolean,
-    glow: Float,
-    gravityX: Float = 0f,
-    gravityY: Float = 0f,
-    stereo3dEnabled: Boolean = true,
-    dtSec: Float = 1f / 60f,
-    ballistics: StereoMeterBallistics? = null,
-    artVisibility: Float = 0.40f
-) {
-    val stereo = updateStereoPeakState(frame, peaks, intensity, isGlowPass, dtSec, ballistics)
-    if (!isGlowPass) {
-        val bgAlpha = if (artVisibility <= 0.005f) 1f else ((1f - artVisibility.coerceIn(0f, 1f)) * 0.28f)
-        if (bgAlpha > 0.005f) {
-            drawRect(color = Color(0xFF050706).copy(alpha = bgAlpha))
-        }
-    }
-
-    val minDim = min(size.width, size.height)
-    val tiltDeg = -2.8f
-    val shiftX = if (stereo3dEnabled) gravityX.coerceIn(-1f, 1f) * minDim * 0.014f else 0f
-    val shiftY = if (stereo3dEnabled) -gravityY.coerceIn(-1f, 1f) * minDim * 0.014f else 0f
-    val pivot = Offset(size.width * 0.5f + shiftX, size.height * 0.5f + shiftY)
-
-    withTransform({
-        translate(left = shiftX, top = shiftY)
-        rotate(degrees = tiltDeg, pivot = Offset(size.width * 0.5f, size.height * 0.5f))
-    }) {
-        val stripW = (minDim * 0.16f).coerceIn(32f, 92f)
-        val baySpan = stripW * 2.35f
-        val barTop = size.height * 0.08f
-        val barBot = size.height * 0.92f
-        val barH = barBot - barTop
-        val centerX = size.width * 0.48f
-
-        // Neighboring shallow-DOF out-of-focus studio console channels
-        if (!isGlowPass) {
-            drawConsoleChannelStrip(
-                centerX = centerX - baySpan * 1.12f,
-                stripW = stripW * 0.96f,
-                barTop = barTop,
-                barH = barH,
-                leftLvl = (stereo.left * 0.86f).coerceIn(0f, 1f),
-                rightLvl = (stereo.right * 0.82f).coerceIn(0f, 1f),
-                leftPk = stereo.leftPeak * 0.88f,
-                rightPk = stereo.rightPeak * 0.85f,
-                bayAlpha = 0.24f,
-                isHero = false,
-                isGlowPass = false,
-                glow = glow
-            )
-            drawConsoleChannelStrip(
-                centerX = centerX + baySpan * 1.06f,
-                stripW = stripW * 0.88f,
-                barTop = barTop,
-                barH = barH,
-                leftLvl = (stereo.right * 0.92f).coerceIn(0f, 1f),
-                rightLvl = (stereo.left * 0.88f).coerceIn(0f, 1f),
-                leftPk = stereo.rightPeak * 0.92f,
-                rightPk = stereo.leftPeak * 0.89f,
-                bayAlpha = 0.22f,
-                isHero = false,
-                isGlowPass = false,
-                glow = glow
-            )
-            drawConsoleChannelStrip(
-                centerX = centerX + baySpan * 2.02f,
-                stripW = stripW * 0.80f,
-                barTop = barTop,
-                barH = barH,
-                leftLvl = stereo.left * 0.96f,
-                rightLvl = stereo.right * 0.96f,
-                leftPk = stereo.leftPeak,
-                rightPk = stereo.rightPeak,
-                bayAlpha = 0.12f,
-                isHero = false,
-                isGlowPass = false,
-                glow = glow
-            )
-        }
-
-        // Crisp center hero stereo meter channel strip
-        drawConsoleChannelStrip(
-            centerX = centerX,
-            stripW = stripW,
-            barTop = barTop,
-            barH = barH,
-            leftLvl = stereo.left,
-            rightLvl = stereo.right,
-            leftPk = stereo.leftPeak,
-            rightPk = stereo.rightPeak,
-            bayAlpha = 1.0f,
-            isHero = true,
-            isGlowPass = isGlowPass,
-            glow = glow
-        )
-    }
-
-    // Subtle console vignette at far left/right edges to emphasize shallow studio focus
-    if (!isGlowPass) {
-        val vignetteScale = (1f - artVisibility.coerceIn(0f, 1f) * 0.72f).coerceIn(0.18f, 1f)
-        drawRect(
-            brush = Brush.horizontalGradient(
-                0.0f to Color.Black.copy(alpha = 0.55f * vignetteScale),
-                0.24f to Color.Transparent,
-                0.76f to Color.Transparent,
-                1.0f to Color.Black.copy(alpha = 0.62f * vignetteScale)
-            )
-        )
-    }
-}
-
-private fun DrawScope.drawConsoleChannelStrip(
-    centerX: Float,
-    stripW: Float,
-    barTop: Float,
-    barH: Float,
-    leftLvl: Float,
-    rightLvl: Float,
-    leftPk: Float,
-    rightPk: Float,
-    bayAlpha: Float,
-    isHero: Boolean,
-    isGlowPass: Boolean,
-    glow: Float
-) {
-    val barBot = barTop + barH
-    val innerGap = (stripW * 0.045f).coerceIn(1.5f, 4f)
-    val subW = (stripW - innerGap) * 0.5f
-    val leftBarX = centerX - stripW * 0.5f
-    val rightBarX = leftBarX + subW + innerGap
-
-    if (!isGlowPass) {
-        // Dark console meter well & crisp vertical chrome divider lines
-        drawRect(
-            color = Color(0xFF0A0D0B).copy(alpha = 0.90f * bayAlpha),
-            topLeft = Offset(leftBarX - 3f, barTop),
-            size = Size(stripW + 6f, barH)
-        )
-        val dividerCol = Color(0xFFD5DCD7).copy(alpha = (if (isHero) 0.55f else 0.18f) * bayAlpha)
-        val divOffset = stripW * 0.58f
-        drawLine(dividerCol, Offset(centerX - divOffset, barTop), Offset(centerX - divOffset, barBot), strokeWidth = if (isHero) 1.8f else 1.2f)
-        drawLine(dividerCol, Offset(centerX + stripW * 0.92f, barTop), Offset(centerX + stripW * 0.92f, barBot), strokeWidth = if (isHero) 1.5f else 1.0f)
-    }
-
-    val levels = floatArrayOf(leftLvl, rightLvl)
-    val pks = floatArrayOf(leftPk, rightPk)
-    val xs = floatArrayOf(leftBarX, rightBarX)
-    val slatStep = (barH / 120f).coerceIn(2.6f, 5.2f)
-    val slatStroke = (slatStep * 0.66f).coerceIn(1.6f, 3.6f)
-
-    for (ch in 0..1) {
-        val bx = xs[ch]
-        val lvl = levels[ch].coerceIn(0f, 1f)
-        val litH = lvl * barH
-        val litTop = barBot - litH
-
-        if (isGlowPass) {
-            if (lvl > 0.02f) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color(0xFFFFD600).copy(alpha = (0.65f + glow * 0.30f) * bayAlpha),
-                        0.22f to Color(0xFF1EFF24).copy(alpha = (0.62f + glow * 0.32f) * bayAlpha),
-                        1.0f to Color(0xFF0AD814).copy(alpha = (0.48f + glow * 0.28f) * bayAlpha),
-                        startY = litTop,
-                        endY = barBot
-                    ),
-                    topLeft = Offset(bx, litTop),
-                    size = Size(subW, litH)
-                )
-            }
-            continue
-        }
-
-        // Fine horizontal micro-slats glowing acid-green -> chartreuse-yellow near peak
-        var y = barBot - slatStep * 0.5f
-        while (y >= litTop) {
-            val normH = ((barBot - y) / barH).coerceIn(0f, 1f)
-            val slatCol = when {
-                normH >= 0.92f -> Color(0xFFFF6D1F)
-                normH >= 0.80f -> lerp(Color(0xFF8CFF00), Color(0xFFFFD819), (normH - 0.80f) / 0.12f)
-                else -> lerp(Color(0xFF00D612), Color(0xFF2EFF24), normH / 0.80f)
-            }.copy(alpha = bayAlpha)
-            drawLine(
-                color = slatCol,
-                start = Offset(bx, y),
-                end = Offset(bx + subW, y),
-                strokeWidth = slatStroke
-            )
-            y -= slatStep
-        }
-
-        // Thin horizontal yellow peak-hold marker above each channel
-        val pk = pks[ch].coerceIn(0f, 1f)
-        if (pk > 0.02f) {
-            val pkY = (barBot - pk * barH).coerceIn(barTop, barBot - 2f)
-            drawLine(
-                color = Color(0xFFFFE026).copy(alpha = bayAlpha),
-                start = Offset(bx, pkY),
-                end = Offset(bx + subW, pkY),
-                strokeWidth = (slatStep * 0.72f).coerceIn(2f, 4f)
-            )
-        }
-    }
-
-    if (!isGlowPass && isHero) {
-        drawConsoleScaleTicks(
-            centerX = centerX,
-            stripW = stripW,
-            barTop = barTop,
-            barH = barH
-        )
-    }
-}
-
-internal fun DrawScope.drawConsoleScaleTicks(
-    centerX: Float,
-    stripW: Float,
-    barTop: Float,
-    barH: Float
-) {
-    val barBot = barTop + barH
-    val tickCol = Color(0xFFBDC6C0).copy(alpha = 0.82f)
-    val leftTickX = centerX - stripW * 0.62f
-    val rightTickX = centerX + stripW * 0.54f
-
-    val rightLabels = listOf(
-        0.92f to "-6",
-        0.79f to "-12",
-        0.66f to "-18",
-        0.53f to "-24",
-        0.40f to "-30",
-        0.27f to "-36",
-        0.15f to "-42",
-        0.05f to "-48"
-    )
-    val rPaint = StereoRefPaints.consoleTickRight
-    rPaint.color = android.graphics.Color.argb(215, 198, 206, 200)
-    rPaint.textSize = (stripW * 0.24f).coerceIn(9f, 16f)
-    for ((frac, lbl) in rightLabels) {
-        val ty = barBot - frac * barH
-        drawLine(tickCol, Offset(rightTickX, ty), Offset(rightTickX + stripW * 0.11f, ty), strokeWidth = 1.6f)
-        drawContext.canvas.nativeCanvas.drawText(lbl, rightTickX + stripW * 0.16f, ty + rPaint.textSize * 0.34f, rPaint)
-    }
-
-    val leftLabels = listOf(
-        0.95f to "8",
-        0.89f to "5",
-        0.83f to "2",
-        0.77f to "0",
-        0.71f to "-1",
-        0.58f to "-4",
-        0.46f to "-7",
-        0.35f to "-10",
-        0.27f to "-13",
-        0.20f to "-16",
-        0.09f to "-22"
-    )
-    val lPaint = StereoRefPaints.consoleTickLeft
-    lPaint.color = android.graphics.Color.argb(200, 184, 192, 186)
-    lPaint.textSize = (stripW * 0.21f).coerceIn(8f, 14f)
-    for ((frac, lbl) in leftLabels) {
-        val ty = barBot - frac * barH
-        drawLine(tickCol, Offset(leftTickX - stripW * 0.08f, ty), Offset(leftTickX, ty), strokeWidth = 1.4f)
-        drawContext.canvas.nativeCanvas.drawText(lbl, leftTickX - stripW * 0.13f, ty + lPaint.textSize * 0.34f, lPaint)
-    }
-
-    // Crisp white console meter badge frame around the 0 / -1 unity reference
-    val badgeTop = barBot - 0.80f * barH
-    val badgeH = barH * 0.11f
-    val badgeW = stripW * 0.36f
-    drawRoundRect(
-        color = Color(0xFFE6ECE8).copy(alpha = 0.88f),
-        topLeft = Offset(leftTickX - badgeW - stripW * 0.08f, badgeTop),
-        size = Size(badgeW, badgeH),
-        cornerRadius = CornerRadius(3f, 3f),
-        style = Stroke(width = (stripW * 0.045f).coerceIn(1.5f, 3f))
-    )
-}
-
-/**
- * Generates a cached crisp static label/tick overlay bitmap for OpenGL rendering of styles 18..20,
+ * Generates a cached crisp static label/tick overlay bitmap for OpenGL rendering of styles 18..19,
  * allocated only on style/size change for 90 FPS performance.
  */
 internal object StereoReferenceOverlayRasterizer {
@@ -747,22 +541,6 @@ internal object StereoReferenceOverlayRasterizer {
                 }
                 VisualizerStyle.STEREO_VFD_TAPE -> {
                     drawVfdTapeStaticLabels(size.width, size.height, drawLiveDb = false)
-                }
-                VisualizerStyle.STEREO_CONSOLE_GREEN -> {
-                    val minDim = min(size.width, size.height)
-                    val stripW = (minDim * 0.16f).coerceIn(32f, 92f)
-                    val barTop = size.height * 0.08f
-                    val barH = size.height * 0.84f
-                    val centerX = size.width * 0.48f
-                    val pivot = Offset(size.width * 0.5f, size.height * 0.5f)
-                    withTransform({
-                        rotate(degrees = -2.8f, pivot = pivot)
-                    }) {
-                        val divCol = Color(0xFFD5DCD7).copy(alpha = 0.55f)
-                        drawLine(divCol, Offset(centerX - stripW * 0.58f, barTop), Offset(centerX - stripW * 0.58f, barTop + barH), strokeWidth = 1.8f)
-                        drawLine(divCol, Offset(centerX + stripW * 0.92f, barTop), Offset(centerX + stripW * 0.92f, barTop + barH), strokeWidth = 1.5f)
-                        drawConsoleScaleTicks(centerX = centerX, stripW = stripW, barTop = barTop, barH = barH)
-                    }
                 }
                 else -> Unit
             }

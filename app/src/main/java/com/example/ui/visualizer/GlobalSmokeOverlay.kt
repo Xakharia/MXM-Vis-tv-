@@ -370,8 +370,13 @@ private fun computeArtworkSolverUvRect(
     }
     val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
     val isSplitVu = style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU
-    if (isSplitVu) {
-        val rect = StereoTiltMath.computeTvCenterAlbumRect(stageWidth, stageHeight, artAspect)
+    val isNeonDots = style == VisualizerStyle.STEREO_NEON_DOTS
+    if (isSplitVu || isNeonDots) {
+        val rect = if (isNeonDots) {
+            computeNeonDotsArtRect(stageWidth, stageHeight, artAspect)
+        } else {
+            StereoTiltMath.computeTvCenterAlbumRect(stageWidth, stageHeight, artAspect)
+        }
         val uMin = (rect.left / stageWidth).coerceIn(0.05f, 0.90f)
         val uMax = (rect.right / stageWidth).coerceIn(uMin + 0.05f, 0.95f)
         val vMin = (1f - rect.bottom / stageHeight).coerceIn(0.05f, 0.90f)

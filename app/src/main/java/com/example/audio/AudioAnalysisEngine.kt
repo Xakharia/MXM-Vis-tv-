@@ -45,6 +45,7 @@ class AudioAnalysisEngine(private val context: Context) {
 
     @Volatile var sensitivity: Float = 1.1f
     @Volatile var drumSensitivity: Float = 1.0f
+    @Volatile var autoSensitivityEnabled: Boolean = false
     @Volatile var frequencyTilt: Float = 0.0f
 
     private val captureLock = Any()
@@ -61,7 +62,8 @@ class AudioAnalysisEngine(private val context: Context) {
                 channels = channels,
                 sensitivity = sensitivity,
                 frequencyTilt = frequencyTilt,
-                drumSensitivity = drumSensitivity
+                drumSensitivity = drumSensitivity,
+                autoSensitivity = autoSensitivityEnabled
             )
         }
     }
@@ -168,7 +170,8 @@ class AudioAnalysisEngine(private val context: Context) {
                             measuredRmsDb = measuredRmsDb,
                             sampleRateHz = visSampleRateHz,
                             fftCaptureSize = captureSize,
-                            drumSensitivity = drumSensitivity
+                            drumSensitivity = drumSensitivity,
+                            autoSensitivity = autoSensitivityEnabled
                         )
                     }
                     delay(16)
@@ -257,7 +260,8 @@ class AudioAnalysisEngine(private val context: Context) {
                             channels = channelCount,
                             sensitivity = sensitivity,
                             frequencyTilt = frequencyTilt,
-                            drumSensitivity = drumSensitivity
+                            drumSensitivity = drumSensitivity,
+                            autoSensitivity = autoSensitivityEnabled
                         )
                     }
                 }
@@ -331,7 +335,8 @@ class AudioAnalysisEngine(private val context: Context) {
                             channels = channelCount,
                             sensitivity = sensitivity,
                             frequencyTilt = frequencyTilt,
-                            drumSensitivity = drumSensitivity
+                            drumSensitivity = drumSensitivity,
+                            autoSensitivity = autoSensitivityEnabled
                         )
                     }
                 }

@@ -102,6 +102,8 @@ fun VisualizerStageHost(
 
     val needsNonDepthGravity = !config.activeStyle.isDepthFamily && (
         (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
+            config.activeStyle == VisualizerStyle.CLASSIC_BARS ||
+            config.activeStyle == VisualizerStyle.MIRROR_SPECTRUM ||
             config.showLyricsOverlay
         )
     val sensorTracker = remember(context) { DepthGravitySensorTracker(context) }
@@ -238,10 +240,12 @@ fun VisualizerStageHost(
             else -> {
                 val isSplitVuStyle = config.activeStyle == VisualizerStyle.VFD_STEREO_VU ||
                     config.activeStyle == VisualizerStyle.GOLD_WATTS_VU
+                val isNeonDotsStyle = config.activeStyle == VisualizerStyle.STEREO_NEON_DOTS
+                val isCenteredArtStyle = isSplitVuStyle || isNeonDotsStyle
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val splitVu = isSplitVuStyle
                     val artAlpha = config.effectiveAlbumArtVisibility
-                    if (!splitVu && artAlpha > 0.005f && albumBitmap != null) {
+                    if (!isCenteredArtStyle && artAlpha > 0.005f && albumBitmap != null) {
                         Image(
                             bitmap = albumBitmap.asImageBitmap(),
                             contentDescription = "Album artwork backdrop",
@@ -267,14 +271,24 @@ fun VisualizerStageHost(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (splitVu && albumBitmap != null && !albumBitmap.isRecycled) {
+                    if (isCenteredArtStyle && albumBitmap != null && !albumBitmap.isRecycled &&
+                        (splitVu || artAlpha > 0.005f)
+                    ) {
                         val density = LocalDensity.current
                         val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
-                        val centerRect = StereoTiltMath.computeTvCenterAlbumRect(
-                            width = constraints.maxWidth.toFloat(),
-                            height = constraints.maxHeight.toFloat(),
-                            artworkAspect = artAspect
-                        )
+                        val centerRect = if (isNeonDotsStyle) {
+                            computeNeonDotsArtRect(
+                                width = constraints.maxWidth.toFloat(),
+                                height = constraints.maxHeight.toFloat(),
+                                artworkAspect = artAspect
+                            )
+                        } else {
+                            StereoTiltMath.computeTvCenterAlbumRect(
+                                width = constraints.maxWidth.toFloat(),
+                                height = constraints.maxHeight.toFloat(),
+                                artworkAspect = artAspect
+                            )
+                        }
                         val leftDp = with(density) { centerRect.left.toDp() }
                         val topDp = with(density) { centerRect.top.toDp() }
                         val widthDp = with(density) { centerRect.width.toDp() }
@@ -286,6 +300,7 @@ fun VisualizerStageHost(
                             modifier = Modifier
                                 .offset(x = leftDp, y = topDp)
                                 .size(width = widthDp, height = heightDp)
+                                .alpha(if (splitVu) 1f else artAlpha)
                         )
                     }
                 }

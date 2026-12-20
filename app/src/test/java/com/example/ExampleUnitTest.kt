@@ -111,10 +111,10 @@ import kotlin.math.sin
 class ExampleUnitTest {
 
     @Test
-    fun visualizerCollectionHas23UniqueStylesAndFavoritesFilteringWorks() {
+    fun visualizerCollectionHas22UniqueStylesAndFavoritesFilteringWorks() {
         val styles = VisualizerStyle.entries
-        assertEquals(23, styles.size)
-        assertEquals(23, styles.map { it.index }.distinct().size)
+        assertEquals(22, styles.size)
+        assertEquals(22, styles.map { it.index }.distinct().size)
         assertEquals(VisualizerStyle.STEREO_LED_VERTICAL, styles[11])
         assertEquals(VisualizerStyle.STEREO_LED_HORIZONTAL, styles[12])
         assertEquals(VisualizerStyle.VFD_STEREO_VU, styles[13])
@@ -124,29 +124,31 @@ class ExampleUnitTest {
         assertEquals(VisualizerStyle.GAUSSIAN_3D_SPLAT, styles[17])
         assertEquals(VisualizerStyle.STEREO_NEON_DOTS, styles[18])
         assertEquals(VisualizerStyle.STEREO_VFD_TAPE, styles[19])
-        assertEquals(VisualizerStyle.STEREO_CONSOLE_GREEN, styles[20])
-        assertEquals(VisualizerStyle.RADIAL_FUME, styles[21])
-        assertEquals(VisualizerStyle.SAPPHIRE_WISP, styles[22])
+        assertEquals(VisualizerStyle.RADIAL_FUME, styles[20])
+        assertEquals(VisualizerStyle.SAPPHIRE_WISP, styles[21])
+        assertEquals(21, VisualizerStyle.RADIAL_FUME.index)
+        assertEquals(22, VisualizerStyle.SAPPHIRE_WISP.index)
+        assertEquals(VisualizerStyle.RADIAL_FUME, VisualizerConfig(styleIndex = 21).activeStyle)
+        assertEquals(VisualizerStyle.SAPPHIRE_WISP, VisualizerConfig(styleIndex = 22).activeStyle)
+        assertEquals(VisualizerStyle.CLASSIC_BARS, VisualizerConfig(styleIndex = 20).activeStyle)
         assertEquals(VisualizerCategory.VIDEO, VisualizerStyle.VIDEO_BACKGROUND.category)
         assertEquals(VisualizerCategory.DEPTH, VisualizerStyle.DEPTH_STAGE.category)
         assertEquals(VisualizerCategory.RETRO, VisualizerStyle.STEREO_NEON_DOTS.category)
         assertEquals(VisualizerCategory.RETRO, VisualizerStyle.STEREO_VFD_TAPE.category)
-        assertEquals(VisualizerCategory.RETRO, VisualizerStyle.STEREO_CONSOLE_GREEN.category)
         assertEquals(VisualizerCategory.PSYCHEDELIC, VisualizerStyle.RADIAL_FUME.category)
         assertEquals(VisualizerCategory.RADIAL, VisualizerStyle.SAPPHIRE_WISP.category)
         assertTrue(VisualizerStyle.RADIAL_FUME.isReactiveStemStyle)
         assertTrue(VisualizerStyle.SAPPHIRE_WISP.isReactiveStemStyle)
         assertTrue(VisualizerStyle.STEREO_NEON_DOTS.isStereoMeter)
         assertTrue(VisualizerStyle.STEREO_VFD_TAPE.isStereoMeter)
-        assertTrue(VisualizerStyle.STEREO_CONSOLE_GREEN.isStereoMeter)
         assertTrue(VisualizerStyle.STEREO_NEON_DOTS.supportsAlbumArtBackdrop)
         assertTrue(VisualizerStyle.STEREO_VFD_TAPE.supportsAlbumArtBackdrop)
-        assertTrue(VisualizerStyle.STEREO_CONSOLE_GREEN.supportsAlbumArtBackdrop)
         assertTrue(VisualizerStyle.VIDEO_BACKGROUND.isVideoBackground)
         assertTrue(VisualizerStyle.DEPTH_STAGE.isDepthStage)
         assertTrue(VisualizerStyle.GAUSSIAN_3D_SPLAT.isGaussianSplat)
 
         val removedNames = setOf(
+            "STEREO_CONSOLE_GREEN",
             "STORM_VIOLET_ROSE",
             "STORM_CYBER_BLUE",
             "STORM_EMERALD_VOLT",
@@ -166,14 +168,78 @@ class ExampleUnitTest {
         )
         assertTrue(styles.none { it.name in removedNames })
 
-        val cfgAll = VisualizerConfig(favoriteStyleIndices = setOf(2, 5, 14, 16), favoritesOnlyMode = false)
-        assertEquals(23, cfgAll.displayableStyles().size)
+        val cfgAll = VisualizerConfig(favoriteStyleIndices = setOf(2, 5, 14, 16, 20), favoritesOnlyMode = false)
+        assertEquals(22, cfgAll.displayableStyles().size)
 
         val cfgFavOnly = cfgAll.copy(favoritesOnlyMode = true)
         assertEquals(listOf(2, 5, 14, 16), cfgFavOnly.displayableStyles().map { it.index })
 
         val cfgEmptyFavFallback = VisualizerConfig(favoriteStyleIndices = emptySet(), favoritesOnlyMode = true)
-        assertEquals(23, cfgEmptyFavFallback.displayableStyles().size)
+        assertEquals(22, cfgEmptyFavFallback.displayableStyles().size)
+    }
+
+    @Test
+    fun autoSensitivityNormalizerBoostsQuietAndTamesLoudAndRespectsDisable() {
+        val norm = com.example.audio.AutoSensitivityNormalizer()
+        val (disabledMusic, disabledDrum) = norm.update(
+            rawRms = 0.05f,
+            enabled = false,
+            manualMusic = 1.35f,
+            manualDrum = 0.85f
+        )
+        assertEquals(1.35f, disabledMusic, 0.0001f)
+        assertEquals(0.85f, disabledDrum, 0.0001f)
+
+        // Quiet audio should gradually lift both music and drum gains upward
+        var quietMusic = 1f
+        var quietDrum = 1f
+        repeat(60) {
+            val res = norm.update(rawRms = 0.04f, enabled = true, manualMusic = 1f, manualDrum = 1f)
+            quietMusic = res.first
+            quietDrum = res.second
+        }
+        assertTrue(quietMusic > 1.5f)
+        assertTrue(quietDrum > 1.2f)
+
+        // Near-silence should not drive envelope down sharply
+        val envBeforeSilence = norm.currentEnvelopeRms
+        norm.update(rawRms = 0.005f, enabled = true, manualMusic = 1f, manualDrum = 1f)
+        assertEquals(envBeforeSilence, norm.currentEnvelopeRms, 0.0001f)
+
+        // Loud audio should tame both music and drum gains downward
+        norm.reset()
+        var loudMusic = 1f
+        var loudDrum = 1f
+        repeat(60) {
+            val res = norm.update(rawRms = 0.60f, enabled = true, manualMusic = 1f, manualDrum = 1f)
+            loudMusic = res.first
+            loudDrum = res.second
+        }
+        assertTrue(loudMusic < 0.7f)
+        assertTrue(loudDrum < 0.8f)
+    }
+
+    @Test
+    fun neonDotsLayoutFlanksCenteredArtworkWithoutOverlap() {
+        // Portrait phone
+        val pW = 1080f
+        val pH = 2400f
+        val pLayout = com.example.ui.visualizer.computeNeonDotsLayout(pW, pH)
+        val pArt = com.example.ui.visualizer.computeNeonDotsArtRect(pW, pH, 1f)
+        assertTrue(pLayout.leftCx + pLayout.maxDotR <= pArt.left)
+        assertTrue(pLayout.rightCx - pLayout.maxDotR >= pArt.right)
+        assertTrue(pLayout.leftCx - pLayout.maxDotR > 0f)
+        assertTrue(pLayout.rightCx + pLayout.maxDotR < pW)
+
+        // Landscape phone / TV
+        val lW = 1920f
+        val lH = 1080f
+        val lLayout = com.example.ui.visualizer.computeNeonDotsLayout(lW, lH)
+        val lArt = com.example.ui.visualizer.computeNeonDotsArtRect(lW, lH, 1f)
+        assertTrue(lLayout.leftCx + lLayout.maxDotR <= lArt.left)
+        assertTrue(lLayout.rightCx - lLayout.maxDotR >= lArt.right)
+        assertTrue(lLayout.leftCx - lLayout.maxDotR > 0f)
+        assertTrue(lLayout.rightCx + lLayout.maxDotR < lW)
     }
 
     @Test

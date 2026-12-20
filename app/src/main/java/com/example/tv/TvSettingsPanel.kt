@@ -460,12 +460,22 @@ fun TvSettingsPanel(
                                 )
                             }
                             item {
+                                TvToggleRow(
+                                    title = "Auto Sensitivity",
+                                    subtitle = "Normalize music & drum gain for quiet or loud tracks",
+                                    checked = config.autoSensitivityEnabled,
+                                    onToggle = {
+                                        onUpdateConfig { it.copy(autoSensitivityEnabled = !it.autoSensitivityEnabled) }
+                                    }
+                                )
+                            }
+                            item {
                                 TvSliderRow(
                                     title = "Sensitivity",
                                     value = config.sensitivity,
                                     valueRange = 0.4f..2.5f,
                                     step = 0.1f,
-                                    valueText = "%.1fx".format(Locale.US, config.sensitivity),
+                                    valueText = if (config.autoSensitivityEnabled) "Auto" else "%.1fx".format(Locale.US, config.sensitivity),
                                     onChange = { v -> onUpdateConfig { it.copy(sensitivity = v) } }
                                 )
                             }
@@ -475,7 +485,7 @@ fun TvSettingsPanel(
                                     value = config.drumSensitivity,
                                     valueRange = 0.3f..2.5f,
                                     step = 0.1f,
-                                    valueText = "%.1fx".format(Locale.US, config.drumSensitivity),
+                                    valueText = if (config.autoSensitivityEnabled) "Auto" else "%.1fx".format(Locale.US, config.drumSensitivity),
                                     onChange = { v -> onUpdateConfig { it.copy(drumSensitivity = v) } }
                                 )
                             }

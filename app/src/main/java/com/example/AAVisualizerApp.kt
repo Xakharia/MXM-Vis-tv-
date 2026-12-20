@@ -157,6 +157,7 @@ class AppContainer(private val context: Context) {
             visualizerConfig.collect { cfg ->
                 analysisEngine.sensitivity = cfg.sensitivity
                 analysisEngine.drumSensitivity = cfg.drumSensitivity
+                analysisEngine.autoSensitivityEnabled = cfg.autoSensitivityEnabled
                 analysisEngine.frequencyTilt = cfg.frequencyTilt
                 targetFps = cfg.targetFps
             }

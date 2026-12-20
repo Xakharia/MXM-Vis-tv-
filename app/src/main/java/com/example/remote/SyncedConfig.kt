@@ -43,6 +43,7 @@ data class SyncedConfig(
     val intensity: Float = 1.0f,
     val sensitivity: Float = 1.1f,
     val drumSensitivity: Float = 1.0f,
+    val autoSensitivityEnabled: Boolean = false,
     val frequencyTilt: Float = 0.0f,
     val animationSpeed: Float = 1.0f,
     val targetFps: Int = 60,
@@ -149,6 +150,7 @@ fun VisualizerConfig.toSyncedConfig(
     intensity = intensity,
     sensitivity = sensitivity,
     drumSensitivity = drumSensitivity,
+    autoSensitivityEnabled = autoSensitivityEnabled,
     frequencyTilt = frequencyTilt,
     animationSpeed = animationSpeed,
     targetFps = targetFps,
@@ -245,11 +247,11 @@ private inline fun <reified E : Enum<E>> safeEnum(name: String, fallback: E): E 
     enumValues<E>().firstOrNull { it.name == name } ?: fallback
 
 fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
-    val maxIdx = VisualizerStyle.entries.lastIndex
+    val validIndices = VisualizerStyle.entries.map { it.index }.toSet()
     val validFps = if (synced.targetFps in ALLOWED_FPS_OPTIONS) synced.targetFps else targetFps
     return copy(
         renderEngineMode = safeEnum(synced.renderEngineMode, renderEngineMode),
-        styleIndex = synced.styleIndex.coerceIn(0, maxIdx),
+        styleIndex = if (synced.styleIndex in validIndices) synced.styleIndex else VisualizerStyle.CLASSIC_BARS.index,
         colorScheme = safeEnum(synced.colorScheme, colorScheme),
         backgroundHex = synced.backgroundHex,
         useOledBlackBg = synced.useOledBlackBg,
@@ -258,6 +260,7 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
         intensity = synced.intensity.coerceIn(0.2f, 2.5f),
         sensitivity = synced.sensitivity.coerceIn(0.2f, 3.0f),
         drumSensitivity = synced.drumSensitivity.coerceIn(0.3f, 2.5f),
+        autoSensitivityEnabled = synced.autoSensitivityEnabled,
         frequencyTilt = synced.frequencyTilt.coerceIn(-1f, 1f),
         animationSpeed = synced.animationSpeed.coerceIn(0.2f, 2.5f),
         targetFps = validFps,
@@ -340,7 +343,7 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
         lyricCharPreZoomEnabled = synced.lyricCharPreZoomEnabled,
         bigLyricOffsetX = synced.bigLyricOffsetX.coerceIn(-0.42f, 0.42f),
         bigLyricOffsetY = synced.bigLyricOffsetY.coerceIn(-0.42f, 0.42f),
-        favoriteStyleIndices = synced.favoriteStyleIndices.filter { it in 0..maxIdx }.toSet(),
+        favoriteStyleIndices = synced.favoriteStyleIndices.filter { it in validIndices }.toSet(),
         favoritesOnlyMode = synced.favoritesOnlyMode,
         selectedVideoId = synced.selectedVideoId.ifBlank { selectedVideoId },
         videoBrightness = synced.videoBrightness.coerceIn(0.2f, 1.0f),
@@ -367,6 +370,7 @@ object SyncedConfigCodec {
         "intensity" to cfg.intensity,
         "sensitivity" to cfg.sensitivity,
         "drumSensitivity" to cfg.drumSensitivity,
+        "autoSensitivityEnabled" to cfg.autoSensitivityEnabled,
         "frequencyTilt" to cfg.frequencyTilt,
         "animationSpeed" to cfg.animationSpeed,
         "targetFps" to cfg.targetFps,
@@ -523,6 +527,7 @@ object SyncedConfigCodec {
                 "intensity" -> c.copy(intensity = v.asFloat(c.intensity))
                 "sensitivity" -> c.copy(sensitivity = v.asFloat(c.sensitivity))
                 "drumSensitivity" -> c.copy(drumSensitivity = v.asFloat(c.drumSensitivity))
+                "autoSensitivityEnabled" -> c.copy(autoSensitivityEnabled = v.asBoolean(c.autoSensitivityEnabled))
                 "frequencyTilt" -> c.copy(frequencyTilt = v.asFloat(c.frequencyTilt))
                 "animationSpeed" -> c.copy(animationSpeed = v.asFloat(c.animationSpeed))
                 "targetFps" -> c.copy(targetFps = v.asInt(c.targetFps))

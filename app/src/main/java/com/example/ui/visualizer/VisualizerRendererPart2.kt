@@ -93,7 +93,8 @@ internal fun DrawScope.drawCrtPhosphor(
     waveform: FloatArray,
     palette: VisualizerPalette,
     intensity: Float,
-    phase: Float
+    phase: Float,
+    kick: Float = 0f
 ) {
     val center = Offset(size.width / 2f, size.height / 2f)
     val scale = min(size.width, size.height) * 0.42f * intensity
@@ -127,7 +128,52 @@ internal fun DrawScope.drawCrtPhosphor(
         color = Color(0xFFB9F6CA),
         style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
-    // Soft scanline vignette
+
+    // Matching red kick-only CRT phosphor beam sharing the same scanline look
+    val clampedKick = kick.coerceIn(0f, 1f)
+    val kickAmp = ((clampedKick - 0.02f) / 0.16f).coerceIn(0f, 1f)
+    if (kickAmp > 0.005f) {
+        val kickPath = Path()
+        val kickScale = min(size.width, size.height) * (0.14f + 0.25f * clampedKick) * intensity.coerceAtMost(1.35f)
+        val kRot = -phase * 0.55f
+        val kcs = cos(kRot)
+        val ksn = sin(kRot)
+        val segs = 28
+        var kPrevX = 0f
+        var kPrevY = 0f
+        var kFirstX = 0f
+        var kFirstY = 0f
+        for (k in 0..segs) {
+            val ang = (k.toFloat() / segs) * (Math.PI * 2.0).toFloat()
+            val modR = kickScale * (1f + 0.18f * clampedKick * sin(ang * 3f + phase * 2.8f))
+            val rx = cos(ang) * modR
+            val ry = sin(ang) * modR * 0.92f
+            val px = center.x + (rx * kcs - ry * ksn)
+            val py = center.y + (rx * ksn + ry * kcs)
+            if (k == 0) {
+                kickPath.moveTo(px, py)
+                kFirstX = px
+                kFirstY = py
+            } else {
+                kickPath.quadraticTo(kPrevX, kPrevY, (kPrevX + px) * 0.5f, (kPrevY + py) * 0.5f)
+            }
+            kPrevX = px
+            kPrevY = py
+        }
+        kickPath.quadraticTo(kPrevX, kPrevY, kFirstX, kFirstY)
+        drawPath(
+            kickPath,
+            color = Color(0xFFFF2414).copy(alpha = 0.38f * kickAmp),
+            style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            kickPath,
+            color = Color(0xFFFFB8AE).copy(alpha = kickAmp),
+            style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+
+    // Soft scanline vignette over both phosphor beams
     var y = 0f
     while (y < size.height) {
         drawLine(Color.Black.copy(alpha = 0.14f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f)
@@ -1040,13 +1086,16 @@ internal fun DrawScope.drawTexturedHardwareLedSegment(
     ledBright: Float,
     glow: Float,
     isGlowPass: Boolean,
-    horizontalMesh: Boolean = false
+    horizontalMesh: Boolean = false,
+    coreWhiteBlend: Float = 0.58f,
+    glowScale: Float = 1f,
+    gridAlphaBoost: Float = 0f
 ) {
     val bright = ledBright.coerceIn(0f, 1f)
     if (isGlowPass) {
         if (bright <= 0.04f) return
         drawRoundRect(
-            color = activeColor.copy(alpha = (bright * (0.68f + glow * 0.32f)).coerceIn(0f, 1f)),
+            color = activeColor.copy(alpha = (bright * (0.68f + glow * 0.32f) * glowScale).coerceIn(0f, 1f)),
             topLeft = topLeft,
             size = segSize,
             cornerRadius = corner
@@ -1075,7 +1124,7 @@ internal fun DrawScope.drawTexturedHardwareLedSegment(
     // White-hot diffused phosphor inner core
     val center = Offset(topLeft.x + segSize.width * 0.5f, topLeft.y + segSize.height * 0.5f)
     if (bright > 0.05f) {
-        val coreColor = lerp(activeColor, Color.White, 0.58f * bright)
+        val coreColor = lerp(activeColor, Color.White, coreWhiteBlend.coerceIn(0f, 1f) * bright)
         drawRoundRect(
             brush = Brush.radialGradient(
                 colors = listOf(
@@ -1093,7 +1142,7 @@ internal fun DrawScope.drawTexturedHardwareLedSegment(
     }
 
     // Subtle VFD/LED micro-grid phosphor texture lines across the diffuser window
-    val gridAlpha = 0.14f + 0.10f * bright
+    val gridAlpha = (0.14f + gridAlphaBoost + 0.10f * bright).coerceIn(0f, 0.55f)
     val gridCol = Color.Black.copy(alpha = gridAlpha)
     val rows = if (horizontalMesh) 3 else 2
     val cols = if (horizontalMesh) 2 else 4
