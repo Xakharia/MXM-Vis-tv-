@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -302,38 +303,27 @@ fun TvSliderRow(
         },
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 66.dp)
+            .heightIn(min = 48.dp)
     ) { focused ->
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = valueText,
-                    fontSize = 15.sp,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.38f)
+            )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .weight(0.46f)
                     .height(8.dp)
                     .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
             ) {
@@ -347,6 +337,14 @@ fun TvSliderRow(
                         )
                 )
             }
+            Text(
+                text = valueText,
+                fontSize = 14.sp,
+                fontFamily = JetBrainsMonoFontFamily,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 48.dp)
+            )
         }
     }
 }

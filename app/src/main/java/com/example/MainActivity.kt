@@ -361,10 +361,9 @@ fun AAVisualizerRoot(
         config = config.toTouchEffectConfig(),
         modifier = Modifier.fillMaxSize()
     ) {
-    // Mode A battery-saving remote screen renders NO visualizer or audio analysis UI
+    // Advanced TV remote screen renders NO visualizer or audio analysis UI on the phone
     if (remoteUiState.openRemoteScreen &&
-        remoteUiState.phase == ConnectionPhase.CONNECTED &&
-        remoteUiState.audioMode == AudioMode.TV_PLAYS
+        remoteUiState.phase == ConnectionPhase.CONNECTED
     ) {
         TvModeARemoteScreen(
             state = remoteUiState,
@@ -382,7 +381,11 @@ fun AAVisualizerRoot(
             onCancelTransfer = viewModel::cancelActiveTransfers,
             onUpdateConfig = viewModel::updateVisualizerConfig,
             onAdjustLyricsOffset = viewModel::adjustLyricsOffset,
-            onSelectVideo = viewModel::selectVisualizerVideo
+            onSelectVideo = viewModel::selectVisualizerVideo,
+            onSetAudioMode = viewModel::setAudioMode,
+            onSetTvProfile = viewModel::setTvPerformanceProfile,
+            onRunDiagnostics = { viewModel.runTvDiagnostics(applyRecommended = true) },
+            onSetLatencyMs = viewModel::setPhoneLatencyMs
         )
         return@TouchImpactHost
     }
@@ -640,9 +643,7 @@ fun AAVisualizerRoot(
                 TvStatusChip(
                     state = remoteUiState,
                     onClick = {
-                        if (remoteUiState.phase == ConnectionPhase.CONNECTED &&
-                            remoteUiState.audioMode == AudioMode.TV_PLAYS
-                        ) {
+                        if (remoteUiState.phase == ConnectionPhase.CONNECTED) {
                             viewModel.setRemoteScreenOpen(true)
                         } else {
                             viewModel.setPairingSheetOpen(true)

@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.model.TouchEffectConfig
+import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashSwitch
 import com.example.ui.touch.TouchImpactHost
@@ -280,43 +281,29 @@ fun TvConnectionSheet(
                             }
                         )
                         Text(
-                            text = if (state.audioMode == AudioMode.TV_PLAYS) {
-                                stringResource(R.string.tv_audio_mode_tv_plays_desc)
-                            } else {
-                                stringResource(R.string.tv_audio_mode_phone_plays_desc)
+                            text = when (state.audioMode) {
+                                AudioMode.TV_PLAYS -> stringResource(R.string.tv_audio_mode_tv_plays_desc)
+                                AudioMode.PHONE_PLAYS -> stringResource(R.string.tv_audio_mode_phone_plays_desc)
+                                AudioMode.STREAM_PCM -> "Streams non-DRM audio to TV speakers & visualizer (DRM apps like Spotify block capture)."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         if (state.audioMode == AudioMode.PHONE_PLAYS) {
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.tv_latency_label),
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        text = "${state.latencyMs} ms",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Slider(
-                                    value = state.latencyMs.toFloat(),
-                                    onValueChange = { v ->
-                                        val snapped = (v / 25f).roundToInt() * 25
-                                        onSetLatencyMs(snapped.coerceIn(-500, 500))
-                                    },
-                                    valueRange = -500f..500f,
-                                    steps = 39,
-                                    modifier = Modifier.testTag("tv_phone_latency_slider")
-                                )
-                            }
+                            CompactSliderRow(
+                                label = stringResource(R.string.tv_latency_label),
+                                value = state.latencyMs.toFloat(),
+                                valueRange = -500f..500f,
+                                steps = 39,
+                                valueText = "${state.latencyMs} ms",
+                                onValueChange = { v ->
+                                    val snapped = (v / 25f).roundToInt() * 25
+                                    onSetLatencyMs(snapped.coerceIn(-500, 500))
+                                },
+                                sliderModifier = Modifier.testTag("tv_phone_latency_slider"),
+                                valueWidth = 58.dp
+                            )
                         }
 
                         Row(

@@ -540,7 +540,9 @@ internal class GlBloomPipeline {
         glowStrength: Float,
         brightness: Float,
         passes: Int = 2,
-        quadVaoId: Int = 0
+        quadVaoId: Int = 0,
+        screenWidth: Int = width,
+        screenHeight: Int = height
     ) {
         if (blurProgram == 0 || compositeProgram == 0 || sceneTex == 0) {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -592,7 +594,7 @@ internal class GlBloomPipeline {
 
         // Final composite to default screen framebuffer
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        GLES20.glViewport(0, 0, width, height)
+        GLES20.glViewport(0, 0, screenWidth.coerceAtLeast(16), screenHeight.coerceAtLeast(16))
         GLES20.glUseProgram(compositeProgram)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sceneTex)

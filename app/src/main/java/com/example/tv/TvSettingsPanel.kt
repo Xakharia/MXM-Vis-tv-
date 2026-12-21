@@ -74,6 +74,7 @@ import com.example.model.VisualizerStyle
 import com.example.model.WordZoomLevel
 import com.example.remote.RemoteConstants
 import com.example.remote.TvHostUiState
+import com.example.remote.TvPerformanceProfile
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import java.util.Locale
 
@@ -117,6 +118,8 @@ fun TvSettingsPanel(
     onSetAutoHide: (Int) -> Unit,
     onSetCacheLimitMb: (Int) -> Unit,
     onSetLatencyMs: (Int) -> Unit,
+    onSetTvProfile: (TvPerformanceProfile) -> Unit = {},
+    onRunDiagnostics: () -> Unit = {},
     onRequestClearCache: () -> Unit,
     onRequestForgetAll: () -> Unit,
     onExitForceTvMode: () -> Unit,
@@ -255,7 +258,7 @@ fun TvSettingsPanel(
                             item {
                                 TvNavRow(
                                     title = "TV Host",
-                                    subtitle = "Code ${tvUi.pairingCode} • ${tvUi.cacheUsedMb}/${tvUi.cacheLimitMb} MB",
+                                    subtitle = "${tvUi.tvProfile.shortLabel} • Code ${tvUi.pairingCode}",
                                     onClick = { page = TvSettingsPage.TV_HOST }
                                 )
                             }
@@ -952,14 +955,52 @@ fun TvSettingsPanel(
                                 }
                             }
                             item {
+                                val profs = TvPerformanceProfile.entries
+                                val i = profs.indexOf(tvUi.tvProfile).coerceAtLeast(0)
+                                TvOptionCycleRow(
+                                    title = "Performance Profile",
+                                    valueLabel = tvUi.tvProfile.label,
+                                    onPrev = { onSetTvProfile(profs[(i - 1 + profs.size) % profs.size]) },
+                                    onNext = { onSetTvProfile(profs[(i + 1) % profs.size]) },
+                                    modifier = Modifier.focusRequester(firstItemFocus)
+                                )
+                            }
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color.White.copy(alpha = 0.06f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            text = tvUi.tvProfile.summary,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = tvUi.tvDiagnosticsSummary,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 12.sp,
+                                            color = Color.White.copy(alpha = 0.72f)
+                                        )
+                                    }
+                                }
+                            }
+                            item {
+                                TvNavRow(
+                                    title = if (tvUi.isRunningDiagnostics) "Running Hardware Check…" else "Run Hardware Diagnostics",
+                                    subtitle = "Re-measure GPU & RAM and auto-pick best profile",
+                                    onClick = onRunDiagnostics
+                                )
+                            }
+                            item {
                                 val opts = RemoteConstants.AUTO_HIDE_OPTIONS_SEC
                                 val i = opts.indexOf(tvUi.autoHideSeconds).coerceAtLeast(0)
                                 TvOptionCycleRow(
                                     title = "Auto-hide Player Bar",
                                     valueLabel = if (tvUi.autoHideSeconds == 0) "Off" else "${tvUi.autoHideSeconds}s",
                                     onPrev = { onSetAutoHide(opts[(i - 1 + opts.size) % opts.size]) },
-                                    onNext = { onSetAutoHide(opts[(i + 1) % opts.size]) },
-                                    modifier = Modifier.focusRequester(firstItemFocus)
+                                    onNext = { onSetAutoHide(opts[(i + 1) % opts.size]) }
                                 )
                             }
                             item {

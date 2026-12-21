@@ -349,9 +349,7 @@ class UserPreferencesRepository(private val context: Context) {
             } ?: ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
             reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF,
             touchEffectsEnabled = prefs[Keys.TOUCH_EFFECTS_ENABLED] ?: true,
-            touchEffectType = prefs[Keys.TOUCH_EFFECT_TYPE]?.let {
-                runCatching { TouchEffectType.valueOf(it) }.getOrNull()
-            } ?: TouchEffectType.ELECTRIC_SPARK,
+            touchEffectType = TouchEffectType.fromStoredName(prefs[Keys.TOUCH_EFFECT_TYPE]),
             touchEffectIntensity = prefs[Keys.TOUCH_EFFECT_INTENSITY]?.let {
                 runCatching { TouchEffectIntensity.valueOf(it) }.getOrNull()
             } ?: TouchEffectIntensity.MEDIUM,

@@ -42,6 +42,7 @@ import com.example.remote.AudioMode
 import com.example.remote.RemoteCommandAction
 import com.example.remote.RemoteUiState
 import com.example.remote.TvHostUiState
+import com.example.remote.TvPerformanceProfile
 import com.example.service.AudioMonitorService
 import com.example.service.MediaSessionBridge
 import com.example.ui.visualizer.VideoLibraryManager
@@ -142,6 +143,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearTvCache() = container.remoteCoordinator.clearTvCache()
     fun forgetAllPhonesOnTv() = container.remoteCoordinator.forgetAllPhonesOnTv()
     fun approveSecondPhone(allow: Boolean) = container.remoteCoordinator.approveSecondPhone(allow)
+    fun setTvPerformanceProfile(profile: TvPerformanceProfile) =
+        container.remoteCoordinator.setTvPerformanceProfile(profile)
+    fun runTvDiagnostics(applyRecommended: Boolean = true) =
+        container.remoteCoordinator.runTvDiagnostics(applyRecommended)
 
     fun setRenderEngineMode(mode: RenderEngineMode) {
         if (mode == RenderEngineMode.OPENGL) {

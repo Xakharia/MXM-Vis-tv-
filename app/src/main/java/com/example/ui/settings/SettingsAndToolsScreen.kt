@@ -43,6 +43,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashFilterChip
 import com.example.ui.components.SquashSwitch
@@ -241,29 +242,18 @@ fun SettingsAndToolsScreen(
                         }
                     )
                     if (remoteUiState.audioMode == AudioMode.PHONE_PLAYS) {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(stringResource(R.string.tv_latency_label), style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    text = "${remoteUiState.latencyMs} ms",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                            Slider(
-                                value = remoteUiState.latencyMs.toFloat(),
-                                onValueChange = { v ->
-                                    val snapped = (v / 25f).roundToInt() * 25
-                                    onSetPhoneLatencyMs(snapped.coerceIn(-500, 500))
-                                },
-                                valueRange = -500f..500f,
-                                steps = 39
-                            )
-                        }
+                        CompactSliderRow(
+                            label = stringResource(R.string.tv_latency_label),
+                            value = remoteUiState.latencyMs.toFloat(),
+                            valueRange = -500f..500f,
+                            steps = 39,
+                            valueText = "${remoteUiState.latencyMs} ms",
+                            onValueChange = { v ->
+                                val snapped = (v / 25f).roundToInt() * 25
+                                onSetPhoneLatencyMs(snapped.coerceIn(-500, 500))
+                            },
+                            valueWidth = 58.dp
+                        )
                     }
                 }
 
@@ -409,44 +399,24 @@ fun SettingsAndToolsScreen(
                             modifier = Modifier.testTag("settings_auto_sensitivity_switch")
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text("Drum Sensitivity", style = MaterialTheme.typography.bodyMedium)
+                    CompactSliderRow(
+                        label = "Drum Sensitivity",
+                        value = config.drumSensitivity,
+                        valueRange = 0.3f..2.5f,
+                        valueText = if (config.autoSensitivityEnabled) "Auto" else "%.2fx".format(Locale.US, config.drumSensitivity),
+                        enabled = !config.autoSensitivityEnabled,
+                        onValueChange = { v ->
+                            onUpdateConfig { it.copy(drumSensitivity = v.coerceIn(0.3f, 2.5f)) }
+                        },
+                        sliderModifier = Modifier.testTag("settings_drum_sensitivity_slider"),
+                        infoAction = {
                             EngineInfoButton(
                                 title = "Drum Sensitivity",
                                 description = "Adjusts onset detection gain for kick, snare, and hi-hat triggers.",
                                 testTag = "settings_info_drum_sensitivity"
                             ) { t, d -> infoDialogContent = t to d }
                         }
-                        Text(
-                            text = if (config.autoSensitivityEnabled) "Auto" else "%.2fx".format(Locale.US, config.drumSensitivity),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Slider(
-                            value = config.drumSensitivity,
-                            onValueChange = { v ->
-                                onUpdateConfig { it.copy(drumSensitivity = v.coerceIn(0.3f, 2.5f)) }
-                            },
-                            enabled = !config.autoSensitivityEnabled,
-                            valueRange = 0.3f..2.5f,
-                            modifier = Modifier
-                                .fillMaxWidth(0.62f)
-                                .testTag("settings_drum_sensitivity_slider")
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -589,40 +559,21 @@ fun SettingsAndToolsScreen(
                 )
 
                 val artVisibility = config.effectiveAlbumArtVisibility
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Artwork Visibility", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "${(artVisibility * 100f).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Slider(
-                            value = artVisibility,
-                            onValueChange = { v ->
-                                onUpdateConfig {
-                                    it.copy(
-                                        albumArtVisibility = v.coerceIn(0f, 1f),
-                                        showAlbumArtBg = v > 0.005f
-                                    )
-                                }
-                            },
-                            valueRange = 0f..1f,
-                            modifier = Modifier
-                                .fillMaxWidth(0.62f)
-                                .testTag("settings_artwork_visibility_slider")
-                        )
-                    }
-                }
+                CompactSliderRow(
+                    label = "Artwork Visibility",
+                    value = artVisibility,
+                    valueRange = 0f..1f,
+                    valueText = "${(artVisibility * 100f).toInt()}%",
+                    onValueChange = { v ->
+                        onUpdateConfig {
+                            it.copy(
+                                albumArtVisibility = v.coerceIn(0f, 1f),
+                                showAlbumArtBg = v > 0.005f
+                            )
+                        }
+                    },
+                    sliderModifier = Modifier.testTag("settings_artwork_visibility_slider")
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

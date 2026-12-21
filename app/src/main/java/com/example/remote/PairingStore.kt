@@ -104,6 +104,26 @@ class PairingStore(context: Context) {
         prefs.edit().putInt(KEY_REMOTE_LATENCY_MS, ms.coerceIn(-500, 500)).apply()
     }
 
+    fun getTvPerformanceProfile(): TvPerformanceProfile =
+        TvPerformanceProfile.fromStoredName(prefs.getString(KEY_TV_PROFILE, null))
+
+    fun setTvPerformanceProfile(profile: TvPerformanceProfile) {
+        prefs.edit().putString(KEY_TV_PROFILE, profile.name).apply()
+    }
+
+    fun hasRunTvDiagnostics(): Boolean = prefs.getBoolean(KEY_TV_DIAG_DONE, false)
+
+    fun getTvDiagnosticsSummary(): String =
+        prefs.getString(KEY_TV_DIAG_SUMMARY, "").orEmpty()
+
+    fun saveTvDiagnostics(summary: String, recommended: TvPerformanceProfile, applyAsActive: Boolean) {
+        prefs.edit().apply {
+            putBoolean(KEY_TV_DIAG_DONE, true)
+            putString(KEY_TV_DIAG_SUMMARY, summary)
+            if (applyAsActive) putString(KEY_TV_PROFILE, recommended.name)
+        }.apply()
+    }
+
     // ---- Phone Controller state ----
     fun getRememberedTv(): RememberedTv? {
         val token = prefs.getString(KEY_REM_TOKEN, null) ?: return null
@@ -194,5 +214,8 @@ class PairingStore(context: Context) {
         private const val KEY_REM_AUTO_CONNECT = "rem_auto_connect"
         private const val KEY_REM_WIFI_FP = "rem_wifi_fp"
         private const val KEY_AUDIO_MODE = "audio_mode"
+        private const val KEY_TV_PROFILE = "tv_performance_profile"
+        private const val KEY_TV_DIAG_DONE = "tv_diag_done"
+        private const val KEY_TV_DIAG_SUMMARY = "tv_diag_summary"
     }
 }

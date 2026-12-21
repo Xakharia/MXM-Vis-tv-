@@ -49,6 +49,7 @@ import com.example.model.RenderEngineMode
 import com.example.model.SyncedLyrics
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
+import com.example.remote.TvPerformanceProfile
 import com.example.ui.lyrics.BigVisualizerLyricsOverlay
 import com.example.ui.lyrics.CinemaKineticLyricsOverlay
 import com.example.ui.lyrics.ModernKineticLyricsOverlay
@@ -82,6 +83,7 @@ fun VisualizerStageHost(
     trackVideoMotion: Boolean = false,
     isFullscreenStage: Boolean = true,
     isTvHost: Boolean = false,
+    tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
     paused: Boolean = false,
     glStartupFailed: Boolean = false,
     onGlStartupFailed: (String) -> Unit = {},
@@ -100,7 +102,8 @@ fun VisualizerStageHost(
         glStartupFailed = glStartupFailed || localGlFailure
     )
 
-    val needsNonDepthGravity = !config.activeStyle.isDepthFamily && (
+    val tiltAllowed = !isTvHost || tvProfile.tiltEnabled
+    val needsNonDepthGravity = tiltAllowed && !config.activeStyle.isDepthFamily && (
         (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
             config.activeStyle == VisualizerStyle.CLASSIC_BARS ||
             config.activeStyle == VisualizerStyle.MIRROR_SPECTRUM ||
@@ -199,6 +202,7 @@ fun VisualizerStageHost(
                     compactLyrics = compactLyrics,
                     paused = paused,
                     isTvHost = isTvHost,
+                    tvProfile = tvProfile,
                     gravityProvider = readGravity,
                     onGlStartupFailed = { msg ->
                         localGlFailure = true

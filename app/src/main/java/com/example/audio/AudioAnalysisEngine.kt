@@ -54,8 +54,12 @@ class AudioAnalysisEngine(private val context: Context) {
     private var audioRecord: AudioRecord? = null
     private var mediaProjection: MediaProjection? = null
 
+    @Volatile var onPcmCaptured: ((ShortArray, Int, Int) -> Unit)? = null
+
     fun submitInternalPcm(pcm: ShortArray, length: Int, channels: Int = 1) {
-        if (_activeSource.value == AudioInputSource.LOCAL_FILE) {
+        if (_activeSource.value == AudioInputSource.LOCAL_FILE ||
+            _activeSource.value == AudioInputSource.REMOTE_STREAM
+        ) {
             _analysisFrame.value = fftProcessor.processInterleavedPcm16(
                 pcm = pcm,
                 length = length,
@@ -254,6 +258,7 @@ class AudioAnalysisEngine(private val context: Context) {
                 while (isActive) {
                     val read = record.read(buf, 0, buf.size)
                     if (read >= 64 * channelCount) {
+                        onPcmCaptured?.invoke(buf, read, channelCount)
                         _analysisFrame.value = fftProcessor.processInterleavedPcm16(
                             pcm = buf,
                             length = read,
@@ -329,6 +334,7 @@ class AudioAnalysisEngine(private val context: Context) {
                 while (isActive) {
                     val read = record.read(buf, 0, buf.size)
                     if (read >= 64 * channelCount) {
+                        onPcmCaptured?.invoke(buf, read, channelCount)
                         _analysisFrame.value = fftProcessor.processInterleavedPcm16(
                             pcm = buf,
                             length = read,

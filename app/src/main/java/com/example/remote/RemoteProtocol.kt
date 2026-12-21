@@ -27,7 +27,10 @@ sealed interface RemoteMessage {
         val token: String? = null,
         val maxFps: Int = 60,
         val freeStorageMb: Long = 1024L,
-        val cachedMediaHashes: List<String> = emptyList()
+        val cachedMediaHashes: List<String> = emptyList(),
+        val tvProfile: String = TvPerformanceProfile.NORMAL.name,
+        val tvDiagnosticsSummary: String = "",
+        val pcmStreamPort: Int = 0
     ) : RemoteMessage
 
     data class StateSnapshot(
@@ -144,6 +147,9 @@ object RemoteProtocol {
                 obj["maxFps"] = msg.maxFps
                 obj["freeStorageMb"] = msg.freeStorageMb
                 obj["cachedMediaHashes"] = msg.cachedMediaHashes
+                obj["tvProfile"] = msg.tvProfile
+                obj["tvDiagnosticsSummary"] = msg.tvDiagnosticsSummary
+                obj["pcmStreamPort"] = msg.pcmStreamPort
             }
             is RemoteMessage.StateSnapshot -> {
                 obj["type"] = "state_snapshot"
@@ -277,7 +283,10 @@ object RemoteProtocol {
                 freeStorageMb = (root["freeStorageMb"] as? Number)?.toLong() ?: 1024L,
                 cachedMediaHashes = (root["cachedMediaHashes"] as? List<*>)
                     ?.mapNotNull { it as? String }
-                    .orEmpty()
+                    .orEmpty(),
+                tvProfile = root["tvProfile"] as? String ?: TvPerformanceProfile.NORMAL.name,
+                tvDiagnosticsSummary = root["tvDiagnosticsSummary"] as? String ?: "",
+                pcmStreamPort = (root["pcmStreamPort"] as? Number)?.toInt() ?: 0
             )
             "state_snapshot" -> {
                 val cfgMap = root["config"] as? Map<String, Any?> ?: emptyMap()

@@ -1,0 +1,115 @@
+package com.example.remote
+
+import com.example.model.AudioAnalysisFrame
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TvPerformanceAndStreamTest {
+
+    @Test
+    fun computeScaledDimensionsRespectsAllThreeProfiles() {
+        // 4K TV under SLOW -> 720p (1280x720)
+        assertEquals(
+            1280 to 720,
+            TvPerformanceProfile.computeScaledDimensions(3840, 2160, TvPerformanceProfile.SLOW)
+        )
+        // 4K TV under NORMAL -> 1080p (1920x1080)
+        assertEquals(
+            1920 to 1080,
+            TvPerformanceProfile.computeScaledDimensions(3840, 2160, TvPerformanceProfile.NORMAL)
+        )
+        // 4K TV under HIGH_END -> native 4K (3840x2160)
+        assertEquals(
+            3840 to 2160,
+            TvPerformanceProfile.computeScaledDimensions(3840, 2160, TvPerformanceProfile.HIGH_END)
+        )
+        // 1080p TV under NORMAL stays 1080p
+        assertEquals(
+            1920 to 1080,
+            TvPerformanceProfile.computeScaledDimensions(1920, 1080, TvPerformanceProfile.NORMAL)
+        )
+    }
+
+    @Test
+    fun profileFlagsDisableHeavyEffectsOnSlowTv() {
+        assertEquals(30, TvPerformanceProfile.SLOW.maxFps)
+        assertFalse(TvPerformanceProfile.SLOW.smokeEnabled)
+        assertFalse(TvPerformanceProfile.SLOW.tiltEnabled)
+        assertEquals(0, TvPerformanceProfile.SLOW.bloomPasses)
+        assertFalse(TvPerformanceProfile.SLOW.depth3dEnabled)
+
+        assertEquals(60, TvPerformanceProfile.NORMAL.maxFps)
+        assertTrue(TvPerformanceProfile.NORMAL.smokeEnabled)
+        assertTrue(TvPerformanceProfile.NORMAL.tiltEnabled)
+        assertEquals(1, TvPerformanceProfile.NORMAL.bloomPasses)
+
+        assertEquals(120, TvPerformanceProfile.HIGH_END.maxFps)
+        assertTrue(TvPerformanceProfile.HIGH_END.smokeEnabled)
+        assertTrue(TvPerformanceProfile.HIGH_END.tiltEnabled)
+        assertEquals(2, TvPerformanceProfile.HIGH_END.bloomPasses)
+    }
+
+    @Test
+    fun recommendFromMetricsClassifiesHardwareAccurately() {
+        assertEquals(
+            TvPerformanceProfile.SLOW,
+            TvPerformanceProfile.recommendFromMetrics(
+                totalRamMb = 1536,
+                cpuCores = 4,
+                glesMajor = 3,
+                avgFrameMs = 8f,
+                gpuRenderer = "Mali-G31"
+            )
+        )
+        assertEquals(
+            TvPerformanceProfile.NORMAL,
+            TvPerformanceProfile.recommendFromMetrics(
+                totalRamMb = 3072,
+                cpuCores = 4,
+                glesMajor = 3,
+                avgFrameMs = 9f,
+                gpuRenderer = "Mali-G52"
+            )
+        )
+        assertEquals(
+            TvPerformanceProfile.HIGH_END,
+            TvPerformanceProfile.recommendFromMetrics(
+                totalRamMb = 4096,
+                cpuCores = 4,
+                glesMajor = 3,
+                avgFrameMs = 4.2f,
+                gpuRenderer = "NVIDIA Tegra X1"
+            )
+        )
+    }
+
+    @Test
+    fun syncedConfigRoundTripsTvPerformanceProfile() {
+        val base = SyncedConfig()
+        val patched = SyncedConfigCodec.applyPatch(base, mapOf("tvPerformanceProfile" to "SLOW"))
+        assertEquals("SLOW", patched.tvPerformanceProfile)
+        assertEquals("SLOW", SyncedConfigCodec.toMap(patched)["tvPerformanceProfile"])
+
+        val fallback = SyncedConfigCodec.applyPatch(base, mapOf("tvPerformanceProfile" to "BOGUS"))
+        assertEquals(TvPerformanceProfile.NORMAL.name, fallback.tvPerformanceProfile)
+    }
+
+    @Test
+    fun spectrumBufferIgnoresCrossDeviceUptimeSkewWhenClockOffsetIsZero() {
+        val buffer = RemoteSpectrumBuffer()
+        // Phone uptime is 9 hours ahead of TV uptime (e.g., 32,400,000 ms vs 10,000 ms)
+        val frame = AudioAnalysisFrame(
+            timestampMs = 32_400_000L,
+            rms = 0.42f,
+            bass = 0.65f
+        )
+        buffer.push(frame, receivedLocalMs = 10_000L)
+        // Must deliver promptly on TV receipt time instead of stalling for 9 hours
+        val due = buffer.pollDue(nowLocalMs = 10_040L, clockOffsetMs = 0L, latencyMs = 0)
+        assertNotNull(due)
+        assertEquals(0.42f, due!!.rms, 0.001f)
+    }
+}

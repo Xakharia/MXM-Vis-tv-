@@ -77,6 +77,8 @@ import com.example.remote.AudioMode
 import com.example.remote.RemoteCommandAction
 import com.example.remote.RemoteConstants
 import com.example.remote.RemoteUiState
+import com.example.remote.TvPerformanceProfile
+import com.example.ui.components.CompactSliderRow
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import java.io.File
 import java.util.Locale
@@ -101,7 +103,11 @@ fun TvModeARemoteScreen(
     onCancelTransfer: () -> Unit,
     onUpdateConfig: ((VisualizerConfig) -> VisualizerConfig) -> Unit,
     onAdjustLyricsOffset: (Long) -> Unit,
-    onSelectVideo: (String) -> Unit
+    onSelectVideo: (String) -> Unit,
+    onSetAudioMode: (AudioMode) -> Unit = { if (it == AudioMode.PHONE_PLAYS) onSwitchToPhonePlays() },
+    onSetTvProfile: (TvPerformanceProfile) -> Unit = {},
+    onRunDiagnostics: () -> Unit = {},
+    onSetLatencyMs: (Int) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -144,9 +150,11 @@ fun TvModeARemoteScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = stringResource(R.string.tv_audio_mode_tv_plays),
+                            text = "${state.tvProfile.label} • ${state.audioMode.label}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -169,19 +177,116 @@ fun TvModeARemoteScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Switch to Mode B shortcut
-            OutlinedButton(
-                onClick = onSwitchToPhonePlays,
+            // TV Performance Profile & Diagnostics Card
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("tv_remote_switch_mode_b_button")
+                    .testTag("tv_remote_profile_card")
             ) {
-                Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.tv_audio_mode_phone_plays))
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "TV Performance Profile",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        OutlinedButton(
+                            onClick = onRunDiagnostics,
+                            modifier = Modifier.testTag("tv_remote_run_diagnostics_button")
+                        ) {
+                            Text("Re-check", maxLines = 1)
+                        }
+                    }
+                    GlidingPillTabBar(
+                        items = TvPerformanceProfile.entries,
+                        selected = state.tvProfile,
+                        onSelect = onSetTvProfile,
+                        label = { it.shortLabel }
+                    )
+                    Text(
+                        text = state.tvProfile.summary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (state.tvDiagnosticsSummary.isNotBlank()) {
+                        Text(
+                            text = state.tvDiagnosticsSummary,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Audio Mode Card (TV Plays / Phone Visuals / Direct PCM Stream)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tv_remote_audio_mode_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.tv_audio_mode_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    GlidingPillTabBar(
+                        items = AudioMode.entries,
+                        selected = state.audioMode,
+                        onSelect = onSetAudioMode,
+                        label = { mode ->
+                            when (mode) {
+                                AudioMode.TV_PLAYS -> "TV Plays"
+                                AudioMode.PHONE_PLAYS -> "Phone Visuals"
+                                AudioMode.STREAM_PCM -> "Stream Audio"
+                            }
+                        }
+                    )
+                    if (state.audioMode == AudioMode.STREAM_PCM) {
+                        Text(
+                            text = if (state.isPcmStreaming) {
+                                "Streaming live non-DRM phone audio to TV speaker & visualizer."
+                            } else {
+                                "Note: Android blocks DRM apps (Spotify, Apple Music, etc.) from direct audio capture. Use Phone Visuals or local files for those."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.isPcmStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        state.pcmStreamError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else if (state.audioMode == AudioMode.TV_PLAYS) {
+                        Text(
+                            text = "Playing music on phone automatically lights up TV visuals when the TV queue is idle.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             // Active Transfer Progress Card
@@ -277,32 +382,33 @@ fun TvModeARemoteScreen(
                         }
                     }
 
-                    // Seek Bar
+                    // Seek Bar (single line with timestamps)
                     if (durationMs > 0L) {
-                        Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = formatMs(state.remotePositionMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFontFamily
+                            )
                             Slider(
                                 value = state.remotePositionMs.coerceIn(0L, durationMs).toFloat(),
                                 onValueChange = { pos ->
                                     onSendCommand(RemoteCommandAction.SEEK, pos.toLong().toString())
                                 },
                                 valueRange = 0f..durationMs.toFloat(),
-                                modifier = Modifier.testTag("tv_remote_seek_slider")
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tv_remote_seek_slider")
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = formatMs(state.remotePositionMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = JetBrainsMonoFontFamily
-                                )
-                                Text(
-                                    text = formatMs(durationMs),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = JetBrainsMonoFontFamily
-                                )
-                            }
+                            Text(
+                                text = formatMs(durationMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFontFamily
+                            )
                         }
                     }
 
@@ -316,52 +422,40 @@ fun TvModeARemoteScreen(
                             onClick = { onSendCommand(RemoteCommandAction.PREV, null) },
                             modifier = Modifier.testTag("tv_remote_prev_button")
                         ) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(32.dp))
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(30.dp))
                         }
                         FilledIconButton(
                             onClick = { onSendCommand(RemoteCommandAction.TOGGLE, null) },
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(56.dp)
                                 .testTag("tv_remote_play_pause_button")
                         ) {
                             Icon(
                                 imageVector = if (state.remoteIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (state.remoteIsPlaying) "Pause" else "Play",
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(32.dp)
                             )
                         }
                         IconButton(
                             onClick = { onSendCommand(RemoteCommandAction.NEXT, null) },
                             modifier = Modifier.testTag("tv_remote_next_button")
                         ) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(32.dp))
+                            Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(30.dp))
                         }
                     }
 
-                    // TV Volume
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Volume")
-                        Slider(
-                            value = localVolume,
-                            onValueChange = { v ->
-                                localVolume = v
-                                onSendCommand(RemoteCommandAction.VOLUME_SET, v.roundToInt().toString())
-                            },
-                            valueRange = 0f..100f,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("tv_remote_volume_slider")
-                        )
-                        Text(
-                            text = "${localVolume.roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = JetBrainsMonoFontFamily
-                        )
-                    }
+                    // TV Volume (single line)
+                    CompactSliderRow(
+                        label = "Volume",
+                        value = localVolume,
+                        valueText = "${localVolume.roundToInt()}%",
+                        valueRange = 0f..100f,
+                        onValueChange = { v ->
+                            localVolume = v
+                            onSendCommand(RemoteCommandAction.VOLUME_SET, v.roundToInt().toString())
+                        },
+                        sliderModifier = Modifier.testTag("tv_remote_volume_slider")
+                    )
                 }
             }
 
@@ -505,6 +599,109 @@ fun TvModeARemoteScreen(
                             )
                         }
                     }
+                    // Quick TV feature toggles
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            SquashFilterChip(
+                                selected = config.globalSmokeEnabled,
+                                onClick = { onUpdateConfig { it.copy(globalSmokeEnabled = !it.globalSmokeEnabled) } },
+                                label = { Text("Smoke") }
+                            )
+                        }
+                        item {
+                            SquashFilterChip(
+                                selected = config.stereo3dDepthEnabled,
+                                onClick = { onUpdateConfig { it.copy(stereo3dDepthEnabled = !it.stereo3dDepthEnabled) } },
+                                label = { Text("Stereo 3D") }
+                            )
+                        }
+                        item {
+                            SquashFilterChip(
+                                selected = config.autoSensitivityEnabled,
+                                onClick = { onUpdateConfig { it.copy(autoSensitivityEnabled = !it.autoSensitivityEnabled) } },
+                                label = { Text("Auto Sens") }
+                            )
+                        }
+                        item {
+                            SquashFilterChip(
+                                selected = config.showTrackOverlay,
+                                onClick = { onUpdateConfig { it.copy(showTrackOverlay = !it.showTrackOverlay) } },
+                                label = { Text("Track") }
+                            )
+                        }
+                        item {
+                            SquashFilterChip(
+                                selected = config.showClockOverlay,
+                                onClick = { onUpdateConfig { it.copy(showClockOverlay = !it.showClockOverlay) } },
+                                label = { Text("Clock") }
+                            )
+                        }
+                    }
+                    // Compact single-line tuning sliders controlling the TV live
+                    CompactSliderRow(
+                        label = "Brightness",
+                        value = config.brightness,
+                        valueText = "${(config.brightness * 100).roundToInt()}%",
+                        valueRange = 0.2f..1.0f,
+                        onValueChange = { v -> onUpdateConfig { it.copy(brightness = v) } },
+                        sliderModifier = Modifier.testTag("tv_remote_brightness_slider")
+                    )
+                    CompactSliderRow(
+                        label = "Glow",
+                        value = config.glowBlur,
+                        valueText = "${(config.glowBlur * 100).roundToInt()}%",
+                        valueRange = 0f..1f,
+                        onValueChange = { v -> onUpdateConfig { it.copy(glowBlur = v) } },
+                        sliderModifier = Modifier.testTag("tv_remote_glow_slider")
+                    )
+                    CompactSliderRow(
+                        label = "Intensity",
+                        value = config.intensity,
+                        valueText = String.format(Locale.US, "%.2fx", config.intensity),
+                        valueRange = 0.3f..2.0f,
+                        onValueChange = { v -> onUpdateConfig { it.copy(intensity = v) } },
+                        sliderModifier = Modifier.testTag("tv_remote_intensity_slider")
+                    )
+                    CompactSliderRow(
+                        label = "Sensitivity",
+                        value = config.sensitivity,
+                        valueText = String.format(Locale.US, "%.2fx", config.sensitivity),
+                        valueRange = 0.3f..3.0f,
+                        onValueChange = { v -> onUpdateConfig { it.copy(sensitivity = v) } },
+                        sliderModifier = Modifier.testTag("tv_remote_sensitivity_slider")
+                    )
+                    CompactSliderRow(
+                        label = "Album Art",
+                        value = config.albumArtVisibility,
+                        valueText = "${(config.albumArtVisibility * 100).roundToInt()}%",
+                        valueRange = 0f..1f,
+                        onValueChange = { v -> onUpdateConfig { it.copy(albumArtVisibility = v) } },
+                        sliderModifier = Modifier.testTag("tv_remote_album_art_slider")
+                    )
+                    CompactSliderRow(
+                        label = "Speed",
+                        value = config.animationSpeed,
+                        valueText = String.format(Locale.US, "%.2fx", config.animationSpeed),
+                        valueRange = 0.3f..2.5f,
+                        onValueChange = { v -> onUpdateConfig { it.copy(animationSpeed = v) } },
+                        sliderModifier = Modifier.testTag("tv_remote_speed_slider")
+                    )
+                    CompactSliderRow(
+                        label = "3D Tilt",
+                        value = config.depthTiltSensitivity,
+                        valueText = String.format(Locale.US, "%.2fx", config.depthTiltSensitivity),
+                        valueRange = 0.2f..2.5f,
+                        onValueChange = { v -> onUpdateConfig { it.copy(depthTiltSensitivity = v) } },
+                        sliderModifier = Modifier.testTag("tv_remote_tilt_slider")
+                    )
+                    CompactSliderRow(
+                        label = "Latency",
+                        value = state.latencyMs.toFloat(),
+                        valueText = "${state.latencyMs}ms",
+                        valueRange = -500f..500f,
+                        onValueChange = { v -> onSetLatencyMs((v / 10f).roundToInt() * 10) },
+                        sliderModifier = Modifier.testTag("tv_remote_latency_slider")
+                    )
                 }
             }
 

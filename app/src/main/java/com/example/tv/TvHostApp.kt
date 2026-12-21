@@ -118,15 +118,14 @@ fun TvHostApp(
     val phaseState = remember { mutableFloatStateOf(0f) }
     val peaks = remember { FloatArray(68) }
 
-    // Subtle built-in test signal when idle or Mode B stream has timed out (>3s)
-    val useIdleSignal = !tvUi.isPhoneConnected ||
-        (tvUi.audioMode == AudioMode.PHONE_PLAYS && !tvUi.hasActiveRemoteStream) ||
-        (!playback.isPlaying && frame.rms < 0.01f)
+    // Subtle built-in test signal when idle or remote stream has timed out (>3s)
+    val hasLiveInput = tvUi.hasActiveRemoteStream || tvUi.isReceivingPcmStream || (playback.isPlaying && frame.rms > 0.005f) || frame.rms > 0.015f
+    val useIdleSignal = !tvUi.isPhoneConnected || !hasLiveInput
 
     val idleFrame = remember { AudioAnalysisFrame() }
-    LaunchedEffect(config.animationSpeed, config.targetFps, useIdleSignal) {
-        val fps = config.targetFps.coerceIn(30, 60)
-        val minIntervalNs = (1_000_000_000L / fps).coerceAtLeast(16_000_000L)
+    LaunchedEffect(config.animationSpeed, config.targetFps, tvUi.tvProfile.maxFps, useIdleSignal) {
+        val fps = config.targetFps.coerceIn(24, tvUi.tvProfile.maxFps)
+        val minIntervalNs = (1_000_000_000L / fps).coerceAtLeast(8_000_000L)
         var lastNs = 0L
         while (isActive) {
             withFrameNanos { nowNs ->
@@ -272,7 +271,8 @@ fun TvHostApp(
     val tvSmokeController = rememberGlobalSmokeController(
         config = config,
         albumBitmap = albumBitmap,
-        paused = false
+        paused = false,
+        forceDisableSmoke = !tvUi.tvProfile.smokeEnabled
     )
 
     Box(
@@ -285,7 +285,7 @@ fun TvHostApp(
         // 1) Full-bleed visualizer or video stage (center-crop, NO 90° rotation on TV)
         VisualizerStageHost(
             frameProvider = activeFrameProvider,
-            config = config.copy(targetFps = config.targetFps.coerceAtMost(60)),
+            config = config.copy(targetFps = config.targetFps.coerceAtMost(tvUi.tvProfile.maxFps)),
             phaseProvider = { phaseState.floatValue },
             peaks = peaks,
             albumBitmap = albumBitmap,
@@ -296,6 +296,7 @@ fun TvHostApp(
             trackVideoMotion = config.cinemaMatchVideoMotion,
             isFullscreenStage = true,
             isTvHost = true,
+            tvProfile = tvUi.tvProfile,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
             onVideoError = { badVideo -> viewModel.handleTvVideoPlaybackError(badVideo) },
             globalSmokeController = tvSmokeController,
@@ -307,21 +308,16 @@ fun TvHostApp(
                     val native = ev.nativeKeyEvent
                     if (ev.type == KeyEventType.KeyDown) {
                         when (native.keyCode) {
-                            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                noteKey(); viewModel.cycleVisualizer(-1); true
-                            }
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                noteKey(); viewModel.cycleVisualizer(1); true
+                            KeyEvent.KEYCODE_DPAD_LEFT,
+                            KeyEvent.KEYCODE_DPAD_RIGHT,
+                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                noteKey()
+                                runCatching { playPauseFocus.requestFocus() }
+                                true
                             }
                             KeyEvent.KEYCODE_DPAD_UP -> {
                                 noteKey()
                                 volumeHudText = viewModel.adjustTvVolume(1)
-                                showVolumeHud = true
-                                true
-                            }
-                            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                noteKey()
-                                volumeHudText = viewModel.adjustTvVolume(-1)
                                 showVolumeHud = true
                                 true
                             }
@@ -559,11 +555,14 @@ fun TvHostApp(
             albumBitmap = albumBitmap,
             volumePercent = volumePercent,
             tvUi = tvUi,
+            activeStyleTitle = config.activeStyle.title,
             playPauseFocusRequester = playPauseFocus,
             settingsFocusRequester = settingsFocus,
             onPrev = { noteKey(); viewModel.tvPrevTrack() },
             onTogglePlayPause = { noteKey(); viewModel.tvTogglePlayPause() },
             onNext = { noteKey(); viewModel.tvNextTrack() },
+            onPrevVisualizer = { noteKey(); viewModel.cycleVisualizer(-1) },
+            onNextVisualizer = { noteKey(); viewModel.cycleVisualizer(1) },
             onSeekTo = { noteKey(); viewModel.tvSeekTo(it) },
             onOpenSettings = { noteKey(); settingsOpen = true },
             onReturnToStage = { noteKey(); runCatching { stageFocus.requestFocus() } },
@@ -592,6 +591,8 @@ fun TvHostApp(
             onSetAutoHide = viewModel::setTvAutoHideSeconds,
             onSetCacheLimitMb = viewModel::setTvCacheLimitMb,
             onSetLatencyMs = viewModel::setTvLatencyMs,
+            onSetTvProfile = viewModel::setTvPerformanceProfile,
+            onRunDiagnostics = { viewModel.runTvDiagnostics(applyRecommended = true) },
             onRequestClearCache = { showClearCacheDialog = true },
             onRequestForgetAll = { showForgetDialog = true },
             onExitForceTvMode = {

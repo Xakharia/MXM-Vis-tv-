@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashFilterChip
 import com.example.ui.components.SquashSwitch
@@ -261,155 +262,60 @@ fun LyricsCustomizationSheet(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clamped = cinemaIntensity.coerceIn(0.2f, 1.5f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Motion Intensity",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${(clamped * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("cinema_intensity_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clamped,
-                        onValueChange = { onSetCinemaIntensity(it.coerceIn(0.2f, 1.5f)) },
-                        valueRange = 0.2f..1.5f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("cinema_intensity_slider")
-                    )
-                }
-            }
+            val clampedCinemaInt = cinemaIntensity.coerceIn(0.2f, 1.5f)
+            CompactSliderRow(
+                label = "Motion Intensity",
+                value = clampedCinemaInt,
+                valueRange = 0.2f..1.5f,
+                valueText = "${(clampedCinemaInt * 100f).roundToInt()}%",
+                onValueChange = { onSetCinemaIntensity(it.coerceIn(0.2f, 1.5f)) },
+                sliderModifier = Modifier.testTag("cinema_intensity_slider"),
+                valueTestTag = "cinema_intensity_value"
+            )
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clamped = cinemaSpeed.coerceIn(0.5f, 1.8f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Animation Speed",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${"%.1f".format(Locale.US, clamped)}x",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("cinema_speed_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clamped,
-                        onValueChange = { onSetCinemaSpeed(it.coerceIn(0.5f, 1.8f)) },
-                        valueRange = 0.5f..1.8f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("cinema_speed_slider")
-                    )
-                }
-            }
+            val clampedCinemaSpd = cinemaSpeed.coerceIn(0.5f, 1.8f)
+            CompactSliderRow(
+                label = "Animation Speed",
+                value = clampedCinemaSpd,
+                valueRange = 0.5f..1.8f,
+                valueText = "${"%.1f".format(Locale.US, clampedCinemaSpd)}x",
+                onValueChange = { onSetCinemaSpeed(it.coerceIn(0.5f, 1.8f)) },
+                sliderModifier = Modifier.testTag("cinema_speed_slider"),
+                valueTestTag = "cinema_speed_value"
+            )
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clamped = cinemaScale.coerceIn(0.6f, 1.6f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Typography Scale",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${(clamped * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("cinema_scale_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clamped,
-                        onValueChange = { onSetCinemaScale(it.coerceIn(0.6f, 1.6f)) },
-                        valueRange = 0.6f..1.6f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("cinema_scale_slider")
-                    )
-                }
-            }
+            val clampedCinemaScale = cinemaScale.coerceIn(0.6f, 1.6f)
+            CompactSliderRow(
+                label = "Typography Scale",
+                value = clampedCinemaScale,
+                valueRange = 0.6f..1.6f,
+                valueText = "${(clampedCinemaScale * 100f).roundToInt()}%",
+                onValueChange = { onSetCinemaScale(it.coerceIn(0.6f, 1.6f)) },
+                sliderModifier = Modifier.testTag("cinema_scale_slider"),
+                valueTestTag = "cinema_scale_value"
+            )
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clamped = cinemaSpacing.coerceIn(0.6f, 1.6f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Layer Spacing",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${(clamped * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("cinema_spacing_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clamped,
-                        onValueChange = { onSetCinemaSpacing(it.coerceIn(0.6f, 1.6f)) },
-                        valueRange = 0.6f..1.6f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("cinema_spacing_slider")
-                    )
-                }
-            }
+            val clampedCinemaSpacing = cinemaSpacing.coerceIn(0.6f, 1.6f)
+            CompactSliderRow(
+                label = "Layer Spacing",
+                value = clampedCinemaSpacing,
+                valueRange = 0.6f..1.6f,
+                valueText = "${(clampedCinemaSpacing * 100f).roundToInt()}%",
+                onValueChange = { onSetCinemaSpacing(it.coerceIn(0.6f, 1.6f)) },
+                sliderModifier = Modifier.testTag("cinema_spacing_slider"),
+                valueTestTag = "cinema_spacing_value"
+            )
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clamped = cinemaOpacity.coerceIn(0.3f, 1.0f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Text Opacity",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${(clamped * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("cinema_opacity_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clamped,
-                        onValueChange = { onSetCinemaOpacity(it.coerceIn(0.3f, 1.0f)) },
-                        valueRange = 0.3f..1.0f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("cinema_opacity_slider")
-                    )
-                }
-            }
+            val clampedCinemaOpacity = cinemaOpacity.coerceIn(0.3f, 1.0f)
+            CompactSliderRow(
+                label = "Text Opacity",
+                value = clampedCinemaOpacity,
+                valueRange = 0.3f..1.0f,
+                valueText = "${(clampedCinemaOpacity * 100f).roundToInt()}%",
+                onValueChange = { onSetCinemaOpacity(it.coerceIn(0.3f, 1.0f)) },
+                sliderModifier = Modifier.testTag("cinema_opacity_slider"),
+                valueTestTag = "cinema_opacity_value"
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -552,35 +458,16 @@ fun LyricsCustomizationSheet(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    val clampedGap = wordGapScale.coerceIn(0.5f, 2.5f)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Words Gap",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Text(
-                            text = "${(clampedGap * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("modern_word_gap_value")
-                        )
-                    }
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Slider(
-                            value = clampedGap,
-                            onValueChange = { onSetWordGapScale(it.coerceIn(0.5f, 2.5f)) },
-                            valueRange = 0.5f..2.5f,
-                            modifier = Modifier
-                                .fillMaxWidth(0.62f)
-                                .testTag("modern_word_gap_slider")
-                        )
-                    }
-                }
+                val clampedGap = wordGapScale.coerceIn(0.5f, 2.5f)
+                CompactSliderRow(
+                    label = "Words Gap",
+                    value = clampedGap,
+                    valueRange = 0.5f..2.5f,
+                    valueText = "${(clampedGap * 100f).roundToInt()}%",
+                    onValueChange = { onSetWordGapScale(it.coerceIn(0.5f, 2.5f)) },
+                    sliderModifier = Modifier.testTag("modern_word_gap_slider"),
+                    valueTestTag = "modern_word_gap_value"
+                )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -654,67 +541,29 @@ fun LyricsCustomizationSheet(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clampedIntensity = modernIntensity.coerceIn(0.2f, 1.5f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Motion & Glow Intensity",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${(clampedIntensity * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("modern_intensity_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clampedIntensity,
-                        onValueChange = { onSetModernIntensity(it.coerceIn(0.2f, 1.5f)) },
-                        valueRange = 0.2f..1.5f,
-                        enabled = modernAnimationsEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("modern_intensity_slider")
-                    )
-                }
-            }
+            val clampedModIntensity = modernIntensity.coerceIn(0.2f, 1.5f)
+            CompactSliderRow(
+                label = "Motion & Glow",
+                value = clampedModIntensity,
+                valueRange = 0.2f..1.5f,
+                valueText = "${(clampedModIntensity * 100f).roundToInt()}%",
+                enabled = modernAnimationsEnabled,
+                onValueChange = { onSetModernIntensity(it.coerceIn(0.2f, 1.5f)) },
+                sliderModifier = Modifier.testTag("modern_intensity_slider"),
+                valueTestTag = "modern_intensity_value"
+            )
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clampedSpeed = modernSpeed.coerceIn(0.5f, 1.8f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Transition Speed",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${"%.1f".format(Locale.US, clampedSpeed)}x",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("modern_speed_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clampedSpeed,
-                        onValueChange = { onSetModernSpeed(it.coerceIn(0.5f, 1.8f)) },
-                        valueRange = 0.5f..1.8f,
-                        enabled = modernAnimationsEnabled,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("modern_speed_slider")
-                    )
-                }
-            }
+            val clampedModSpeed = modernSpeed.coerceIn(0.5f, 1.8f)
+            CompactSliderRow(
+                label = "Transition Speed",
+                value = clampedModSpeed,
+                valueRange = 0.5f..1.8f,
+                valueText = "${"%.1f".format(Locale.US, clampedModSpeed)}x",
+                enabled = modernAnimationsEnabled,
+                onValueChange = { onSetModernSpeed(it.coerceIn(0.5f, 1.8f)) },
+                sliderModifier = Modifier.testTag("modern_speed_slider"),
+                valueTestTag = "modern_speed_value"
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -916,35 +765,16 @@ fun LyricsCustomizationSheet(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                val clampedGap = wordGapScale.coerceIn(0.5f, 2.5f)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Words Gap",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "${(clampedGap * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("classic_word_gap_value")
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Slider(
-                        value = clampedGap,
-                        onValueChange = { onSetWordGapScale(it.coerceIn(0.5f, 2.5f)) },
-                        valueRange = 0.5f..2.5f,
-                        modifier = Modifier
-                            .fillMaxWidth(0.62f)
-                            .testTag("classic_word_gap_slider")
-                    )
-                }
-            }
+            val clampedGap = wordGapScale.coerceIn(0.5f, 2.5f)
+            CompactSliderRow(
+                label = "Words Gap",
+                value = clampedGap,
+                valueRange = 0.5f..2.5f,
+                valueText = "${(clampedGap * 100f).roundToInt()}%",
+                onValueChange = { onSetWordGapScale(it.coerceIn(0.5f, 2.5f)) },
+                sliderModifier = Modifier.testTag("classic_word_gap_slider"),
+                valueTestTag = "classic_word_gap_value"
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1012,35 +842,19 @@ fun LyricsCustomizationSheet(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            val clamped = bigLyricTransparencyPercent.coerceIn(0, 85)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Classic Lyric Transparency",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Text(
-                    text = "$clamped% (${100 - clamped}% visible)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("big_transparency_value")
-                )
-            }
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Slider(
-                    value = clamped.toFloat(),
-                    onValueChange = { onSetBigLyricTransparencyPercent(it.roundToInt().coerceIn(0, 85)) },
-                    valueRange = 0f..85f,
-                    modifier = Modifier
-                        .fillMaxWidth(0.62f)
-                        .testTag("big_transparency_slider")
-                )
-            }
-        }
+        val clampedTrans = bigLyricTransparencyPercent.coerceIn(0, 85)
+        CompactSliderRow(
+            label = "Transparency",
+            value = clampedTrans.toFloat(),
+            valueRange = 0f..85f,
+            valueText = "$clampedTrans% (${100 - clampedTrans}% visible)",
+            onValueChange = { onSetBigLyricTransparencyPercent(it.roundToInt().coerceIn(0, 85)) },
+            sliderModifier = Modifier.testTag("big_transparency_slider"),
+            labelWeight = 0.30f,
+            sliderWeight = 0.40f,
+            valueWidth = 108.dp,
+            valueTestTag = "big_transparency_value"
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(

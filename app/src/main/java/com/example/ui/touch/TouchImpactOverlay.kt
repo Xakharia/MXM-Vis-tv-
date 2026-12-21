@@ -40,6 +40,8 @@ class TouchImpactController(
 
     private var nextId = 1L
     private var lastFrameNanos: Long = System.nanoTime()
+    private val heldPointerToImpactId = HashMap<Long, Long>()
+    private val heldPointerPos = HashMap<Long, Offset>()
 
     val impacts = mutableStateListOf<TouchImpactInstance>()
     val frameTickNanos = mutableLongStateOf(lastFrameNanos)
@@ -47,19 +49,27 @@ class TouchImpactController(
     fun spawn(
         position: Offset,
         isDragTrail: Boolean = false,
-        overrideConfig: TouchEffectConfig? = null
+        overrideConfig: TouchEffectConfig? = null,
+        holdPointerId: Long? = null
     ) {
         val activeConfig = overrideConfig ?: config
         val now = System.nanoTime()
+        val id = nextId++
         val created = TouchImpactEngine.createImpact(
-            id = nextId++,
+            id = id,
             xPx = position.x,
             yPx = position.y,
             config = activeConfig,
             startNanos = now,
             reducedMotion = reducedMotion,
-            isDragTrail = isDragTrail
+            isDragTrail = isDragTrail,
+            isHeld = holdPointerId != null
         ) ?: return
+
+        if (holdPointerId != null) {
+            heldPointerToImpactId[holdPointerId] = id
+            heldPointerPos[holdPointerId] = position
+        }
 
         val pruned = TouchImpactEngine.pruneExpired(impacts, now, TouchImpactEngine.MAX_ACTIVE_IMPACTS - 1)
         impacts.clear()
@@ -69,8 +79,36 @@ class TouchImpactController(
         frameTickNanos.longValue = now
     }
 
+    fun moveHold(pointerId: Long, position: Offset) {
+        if (pointerId in heldPointerToImpactId) {
+            heldPointerPos[pointerId] = position
+        }
+    }
+
+    fun releaseHold(pointerId: Long) {
+        val impactId = heldPointerToImpactId.remove(pointerId) ?: return
+        heldPointerPos.remove(pointerId)
+        val now = System.nanoTime()
+        val idx = impacts.indexOfFirst { it.id == impactId }
+        if (idx >= 0) {
+            impacts[idx] = TouchImpactEngine.releaseHeldSpark(impacts[idx], now)
+        }
+        frameTickNanos.longValue = now
+    }
+
     fun step(nowNanos: Long) {
         lastFrameNanos = nowNanos
+        // Grow and crackle any held sparks up to 3x size
+        if (heldPointerToImpactId.isNotEmpty()) {
+            for ((pid, impactId) in heldPointerToImpactId) {
+                val idx = impacts.indexOfFirst { it.id == impactId }
+                if (idx >= 0) {
+                    val existing = impacts[idx]
+                    val pos = heldPointerPos[pid] ?: Offset(existing.xPx, existing.yPx)
+                    impacts[idx] = TouchImpactEngine.updateHeldSpark(existing, pos.x, pos.y, nowNanos)
+                }
+            }
+        }
         val alive = TouchImpactEngine.pruneExpired(impacts, nowNanos, TouchImpactEngine.MAX_ACTIVE_IMPACTS)
         if (alive.size != impacts.size) {
             impacts.clear()
@@ -80,6 +118,8 @@ class TouchImpactController(
     }
 
     fun clear() {
+        heldPointerToImpactId.clear()
+        heldPointerPos.clear()
         impacts.clear()
     }
 }
@@ -91,7 +131,7 @@ val LocalTouchImpactController = compositionLocalOf<TouchImpactController?> { nu
  * [PointerEventPass.Initial] WITHOUT consuming them, so every click, switch,
  * slider, scroll, swipe, and navigation gesture continues to work identically.
  *
- * Frame ticker runs strictly while active impacts are animating (zero idle CPU/GPU draw).
+ * Holding a finger grows the Electric Spark smoothly up to 3x base size until released.
  */
 @Composable
 fun TouchImpactHost(
@@ -116,7 +156,6 @@ fun TouchImpactHost(
         if (!config.isActive) controller.clear()
     }
 
-    // Re-check reduced motion whenever app returns to foreground
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -154,27 +193,31 @@ fun TouchImpactHost(
                         for (change in event.changes) {
                             val pid = change.id.value
                             if (change.pressed && !change.previousPressed) {
-                                // Immediate exact-coordinate micro impact on every tap/touch-down
-                                controller.spawn(change.position, isDragTrail = false)
+                                // Start a held Electric Spark that grows up to 3x while finger stays down
+                                controller.spawn(change.position, isDragTrail = false, holdPointerId = pid)
                                 lastDragPos[pid] = change.position
                                 lastDragTime[pid] = nowMs
-                            } else if (currentAllowDrag && change.pressed && change.previousPressed) {
-                                val prevPos = lastDragPos[pid]
-                                val prevMs = lastDragTime[pid] ?: 0L
-                                if (prevPos != null &&
-                                    (nowMs - prevMs) >= TouchImpactEngine.DRAG_THROTTLE_MS
-                                ) {
-                                    val dist = hypot(
-                                        change.position.x - prevPos.x,
-                                        change.position.y - prevPos.y
-                                    )
-                                    if (dist >= minDragPx) {
-                                        controller.spawn(change.position, isDragTrail = true)
-                                        lastDragPos[pid] = change.position
-                                        lastDragTime[pid] = nowMs
+                            } else if (change.pressed && change.previousPressed) {
+                                controller.moveHold(pid, change.position)
+                                if (currentAllowDrag) {
+                                    val prevPos = lastDragPos[pid]
+                                    val prevMs = lastDragTime[pid] ?: 0L
+                                    if (prevPos != null &&
+                                        (nowMs - prevMs) >= TouchImpactEngine.DRAG_THROTTLE_MS
+                                    ) {
+                                        val dist = hypot(
+                                            change.position.x - prevPos.x,
+                                            change.position.y - prevPos.y
+                                        )
+                                        if (dist >= minDragPx) {
+                                            controller.spawn(change.position, isDragTrail = true)
+                                            lastDragPos[pid] = change.position
+                                            lastDragTime[pid] = nowMs
+                                        }
                                     }
                                 }
                             } else if (!change.pressed) {
+                                controller.releaseHold(pid)
                                 lastDragPos.remove(pid)
                                 lastDragTime.remove(pid)
                             }
@@ -185,7 +228,6 @@ fun TouchImpactHost(
         ) {
             content()
 
-            // Purely visual non-interactive overlay drawn above content at exact coordinates
             Canvas(modifier = Modifier.matchParentSize()) {
                 val now = controller.frameTickNanos.longValue
                 val snapshot = controller.impacts

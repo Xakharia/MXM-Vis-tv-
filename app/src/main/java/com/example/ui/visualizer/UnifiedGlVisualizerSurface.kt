@@ -37,6 +37,7 @@ import com.example.model.PlaybackMetadata
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
+import com.example.remote.TvPerformanceProfile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.locks.ReentrantLock
@@ -66,7 +67,8 @@ internal data class UnifiedGlRenderSnapshot(
     val phase: Float = 0f,
     val compactLyrics: Boolean = false,
     val densityScale: Float = 2f,
-    val isTvHost: Boolean = false
+    val isTvHost: Boolean = false,
+    val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL
 )
 
 /**
@@ -89,6 +91,7 @@ fun UnifiedGlVisualizerSurface(
     compactLyrics: Boolean = false,
     paused: Boolean = false,
     isTvHost: Boolean = false,
+    tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
     gravityProvider: () -> CalibratedGravity = { CalibratedGravity() },
     onGlStartupFailed: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -136,7 +139,8 @@ fun UnifiedGlVisualizerSurface(
             phase = phaseProvider(),
             compactLyrics = compactLyrics,
             densityScale = densityScale,
-            isTvHost = isTvHost
+            isTvHost = isTvHost,
+            tvProfile = tvProfile
         )
     )
     controller.frameProvider = { currentFrameProvider() }
@@ -593,19 +597,28 @@ private class UnifiedGlRenderThread(
                 smoothedFrame = smoothAudioFrame(smoothedFrame, rawFrame, dtSec)
                 val peaks = peaksProvider()
 
-                if (sizeDirty) {
-                    val w = surfaceWidth.coerceAtLeast(16)
-                    val h = surfaceHeight.coerceAtLeast(16)
-                    bloomPipeline.ensureSize(w, h)
+                val (renderW, renderH) = if (snap.isTvHost) {
+                    TvPerformanceProfile.computeScaledDimensions(surfaceWidth, surfaceHeight, snap.tvProfile)
+                } else {
+                    surfaceWidth.coerceAtLeast(16) to surfaceHeight.coerceAtLeast(16)
+                }
+                if (sizeDirty || renderW != lastRenderW || renderH != lastRenderH) {
+                    lastRenderW = renderW
+                    lastRenderH = renderH
+                    bloomPipeline.ensureSize(renderW, renderH)
                     sizeDirty = false
                 }
 
-                syncAlbumTextureIfNeeded()
-                renderGlFrame(snap, smoothedFrame, peaks, dtSec)
+                syncAlbumTextureIfNeeded(snap)
+                renderGlFrame(snap, smoothedFrame, peaks, dtSec, renderW, renderH)
                 eglSession.swapBuffers()
 
                 val postSwapNs = System.nanoTime()
-                val targetFps = snap.config.targetFps.coerceIn(30, 90)
+                val targetFps = if (snap.isTvHost) {
+                    snap.config.targetFps.coerceIn(24, snap.tvProfile.maxFps)
+                } else {
+                    snap.config.targetFps.coerceIn(30, 90)
+                }
                 if (lastPresentNs > 0L) {
                     val observedMs = (postSwapNs - lastPresentNs) / 1_000_000f
                     adaptiveQuality.recordFrame(observedMs, targetFps)
@@ -771,14 +784,35 @@ private class UnifiedGlRenderThread(
         }
     }
 
-    private fun syncAlbumTextureIfNeeded() {
+    private var lastRenderW: Int = 0
+    private var lastRenderH: Int = 0
+    private var lastUploadedAlbumScale: Float = -1f
+
+    private fun syncAlbumTextureIfNeeded(snap: UnifiedGlRenderSnapshot) {
+        val texScale = if (snap.isTvHost) snap.tvProfile.textureScale else 1f
         val ver = pendingAlbumVersion
-        if (ver == uploadedAlbumVersion) return
+        if (ver == uploadedAlbumVersion && texScale == lastUploadedAlbumScale) return
         val bmp = pendingAlbumBitmap
         if (bmp != null && !bmp.isRecycled) {
-            GlUtils.uploadBitmapToTexture(albumTextureId, bmp)
-            albumTexWidth = bmp.width.coerceAtLeast(1)
-            albumTexHeight = bmp.height.coerceAtLeast(1)
+            val uploadBmp = if (texScale < 0.99f) {
+                val maxEdge = (512f * texScale).roundToInt().coerceAtLeast(128)
+                val largest = maxOf(bmp.width, bmp.height)
+                if (largest > maxEdge) {
+                    val s = maxEdge.toFloat() / largest.toFloat()
+                    Bitmap.createScaledBitmap(
+                        bmp,
+                        (bmp.width * s).roundToInt().coerceAtLeast(1),
+                        (bmp.height * s).roundToInt().coerceAtLeast(1),
+                        true
+                    )
+                } else bmp
+            } else bmp
+            GlUtils.uploadBitmapToTexture(albumTextureId, uploadBmp)
+            albumTexWidth = uploadBmp.width.coerceAtLeast(1)
+            albumTexHeight = uploadBmp.height.coerceAtLeast(1)
+            if (uploadBmp !== bmp) {
+                uploadBmp.recycle()
+            }
             hasAlbumTexture = true
         } else {
             albumTexWidth = 1
@@ -786,6 +820,7 @@ private class UnifiedGlRenderThread(
             hasAlbumTexture = false
         }
         uploadedAlbumVersion = ver
+        lastUploadedAlbumScale = texScale
     }
 
     private fun uploadAudioFrameToTexture(audioFrame: AudioAnalysisFrame, peaks: FloatArray) {
@@ -812,10 +847,12 @@ private class UnifiedGlRenderThread(
         snap: UnifiedGlRenderSnapshot,
         audioFrame: AudioAnalysisFrame,
         peaks: FloatArray,
-        dtSec: Float
+        dtSec: Float,
+        renderW: Int = surfaceWidth.coerceAtLeast(16),
+        renderH: Int = surfaceHeight.coerceAtLeast(16)
     ) {
-        val w = surfaceWidth.coerceAtLeast(16)
-        val h = surfaceHeight.coerceAtLeast(16)
+        val w = renderW.coerceAtLeast(16)
+        val h = renderH.coerceAtLeast(16)
         val style = snap.config.activeStyle
         if (lastBallisticsStyle != style) {
             glStereoBallistics.reset()
@@ -830,7 +867,8 @@ private class UnifiedGlRenderThread(
             peaks[i] = if (v >= peaks[i]) v else (peaks[i] - 0.012f).coerceAtLeast(v)
         }
 
-        val calGrav = gravityProvider()
+        val tiltAllowed = !snap.isTvHost || snap.tvProfile.tiltEnabled
+        val calGrav = if (tiltAllowed) gravityProvider() else CalibratedGravity()
         val tiltMovementAmount = when {
             style == VisualizerStyle.CLASSIC_BARS || style == VisualizerStyle.MIRROR_SPECTRUM -> 0.62f
             style.isStereoMeter && snap.config.stereo3dDepthEnabled -> 0.42f
@@ -995,10 +1033,11 @@ private class UnifiedGlRenderThread(
             }
         }
 
-        val bloomStrength = if (style.supportsGlowBlur) {
+        val bloomStrength = if (style.supportsGlowBlur && (!snap.isTvHost || snap.tvProfile.bloomPasses > 0)) {
             (snap.config.glowBlur * 0.85f).coerceIn(0f, 1f)
         } else 0f
         val bloomPasses = when {
+            snap.isTvHost -> snap.tvProfile.bloomPasses
             style.isStereoMeter && bloomStrength <= 0.35f -> 1
             adaptiveQuality.activeSmokeLayers <= 3 -> 1
             else -> 2
@@ -1008,7 +1047,9 @@ private class UnifiedGlRenderThread(
             glowStrength = bloomStrength,
             brightness = snap.config.brightness.coerceIn(0.2f, 1.0f),
             passes = bloomPasses,
-            quadVaoId = quadVaoId
+            quadVaoId = quadVaoId,
+            screenWidth = surfaceWidth.coerceAtLeast(16),
+            screenHeight = surfaceHeight.coerceAtLeast(16)
         )
     }
 

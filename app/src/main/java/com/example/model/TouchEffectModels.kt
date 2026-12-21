@@ -3,7 +3,8 @@ package com.example.model
 import androidx.compose.runtime.Immutable
 
 /**
- * User-selectable visual feedback effect spawned at the exact finger touch location.
+ * Touch feedback effect spawned at the exact finger touch location.
+ * Electric Spark is the sole active visual effect; holding grows it smoothly up to 3x size.
  */
 enum class TouchEffectType(
     val label: String,
@@ -13,27 +14,9 @@ enum class TouchEffectType(
 ) {
     ELECTRIC_SPARK(
         label = "Electric Spark",
-        description = "Subtle icy-blue micro discharge with branching filaments",
+        description = "Icy-blue micro discharge with branching filaments that grows up to 3x while held",
         baseRadiusDp = 22f,
         durationMs = 340L
-    ),
-    FIRE(
-        label = "Fire",
-        description = "Compact flame tongues and glowing rising embers",
-        baseRadiusDp = 24f,
-        durationMs = 420L
-    ),
-    ICE(
-        label = "Ice",
-        description = "Crystalline frost star and twinkling ice shards",
-        baseRadiusDp = 25f,
-        durationMs = 440L
-    ),
-    CRACK(
-        label = "Crack",
-        description = "Razor-thin glass fracture radiating from touch point",
-        baseRadiusDp = 27f,
-        durationMs = 450L
     ),
     NONE(
         label = "None",
@@ -41,10 +24,21 @@ enum class TouchEffectType(
         baseRadiusDp = 0f,
         durationMs = 0L
     );
+
+    companion object {
+        /**
+         * Parses persisted preference names safely, mapping removed legacy types
+         * (FIRE, ICE, CRACK) to [ELECTRIC_SPARK].
+         */
+        fun fromStoredName(name: String?): TouchEffectType = when (name?.uppercase()) {
+            "NONE" -> NONE
+            else -> ELECTRIC_SPARK
+        }
+    }
 }
 
 /**
- * Visual intensity preset controlling opacity, detail density, and energy of touch effects.
+ * Visual intensity preset controlling opacity, detail density, and energy of touch sparks.
  */
 enum class TouchEffectIntensity(
     val label: String,
@@ -76,12 +70,14 @@ data class TouchEffectConfig(
     companion object {
         const val MIN_TOUCH_EFFECT_SIZE = 0.65f
         const val MAX_TOUCH_EFFECT_SIZE = 1.50f
+        const val MAX_HOLD_SCALE = 3.0f
+        const val HOLD_GROW_DURATION_MS = 1_800L
     }
 }
 
 fun VisualizerConfig.toTouchEffectConfig(): TouchEffectConfig = TouchEffectConfig(
     enabled = touchEffectsEnabled,
-    effectType = touchEffectType,
+    effectType = if (touchEffectType == TouchEffectType.NONE) TouchEffectType.NONE else TouchEffectType.ELECTRIC_SPARK,
     intensity = touchEffectIntensity,
     sizeScale = touchEffectSize.coerceIn(
         TouchEffectConfig.MIN_TOUCH_EFFECT_SIZE,

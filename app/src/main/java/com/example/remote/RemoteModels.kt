@@ -27,7 +27,8 @@ object RemoteConstants {
 
 enum class AudioMode(val label: String) {
     TV_PLAYS("TV plays the song"),
-    PHONE_PLAYS("Phone plays, TV shows visuals")
+    PHONE_PLAYS("Phone plays, TV shows visuals"),
+    STREAM_PCM("Stream phone audio to TV (non-DRM)")
 }
 
 enum class ConnectionPhase {
@@ -63,7 +64,9 @@ enum class RemoteCommandAction {
     VOLUME_SET,
     VOLUME_DELTA,
     AUDIO_MODE,
-    PLAY_QUEUE_INDEX;
+    PLAY_QUEUE_INDEX,
+    SET_TV_PROFILE,
+    RUN_DIAGNOSTICS;
 
     companion object {
         fun fromWire(value: String?): RemoteCommandAction? =
@@ -167,7 +170,10 @@ data class RemoteHelloAckPayload(
     val token: String? = null,
     val maxFps: Int = 60,
     val freeStorageMb: Long = 1024L,
-    val cachedMediaHashes: List<String> = emptyList()
+    val cachedMediaHashes: List<String> = emptyList(),
+    val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    val tvDiagnosticsSummary: String = "",
+    val pcmStreamPort: Int = 0
 )
 
 @Immutable
@@ -197,7 +203,12 @@ data class RemoteUiState(
     val lastErrorCode: RemoteErrorCode? = null,
     val openPairingSheet: Boolean = false,
     val openRemoteScreen: Boolean = false,
-    val forceTvMode: Boolean = false
+    val forceTvMode: Boolean = false,
+    val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    val tvDiagnosticsSummary: String = "",
+    val pcmStreamPort: Int = 0,
+    val isPcmStreaming: Boolean = false,
+    val pcmStreamError: String? = null
 )
 
 @Immutable
@@ -223,5 +234,10 @@ data class TvHostUiState(
     val pendingApproval: PendingApprovalRequest? = null,
     val hasActiveRemoteStream: Boolean = false,
     val errorBanner: String? = null,
-    val lyricsStatusNoLyrics: Boolean = false
+    val lyricsStatusNoLyrics: Boolean = false,
+    val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    val tvDiagnosticsSummary: String = "Running hardware check…",
+    val isRunningDiagnostics: Boolean = false,
+    val pcmStreamPort: Int = 0,
+    val isReceivingPcmStream: Boolean = false
 )

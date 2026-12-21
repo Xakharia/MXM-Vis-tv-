@@ -29,6 +29,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableChipColors
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
@@ -363,3 +364,78 @@ fun <T> GlidingPillTabBar(
         }
     }
 }
+
+/**
+ * Compact single-line slider row: `[Label (+ optional trailing icon)]  [===Slider===]  [Value]`.
+ * Keeps the interactive [Slider] at its accessible 48.dp minimum touch target height while
+ * cutting vertical menu height nearly in half compared to stacked label-above-slider layouts.
+ */
+@Composable
+fun CompactSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    sliderModifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    steps: Int = 0,
+    labelWeight: Float = 0.36f,
+    sliderWeight: Float = 0.48f,
+    valueWidth: androidx.compose.ui.unit.Dp = 50.dp,
+    labelColor: Color = Color.Unspecified,
+    valueColor: Color = MaterialTheme.colorScheme.primary,
+    infoAction: (@Composable () -> Unit)? = null,
+    valueTestTag: String? = null
+) {
+    val resolvedLabelColor = if (labelColor == Color.Unspecified) {
+        if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    } else labelColor
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.weight(labelWeight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = resolvedLabelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            infoAction?.invoke()
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            enabled = enabled,
+            modifier = Modifier
+                .weight(sliderWeight)
+                .then(sliderModifier)
+        )
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) valueColor else valueColor.copy(alpha = 0.45f),
+            maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier
+                .width(valueWidth)
+                .then(if (valueTestTag != null) Modifier.testTag(valueTestTag) else Modifier)
+        )
+    }
+}
+

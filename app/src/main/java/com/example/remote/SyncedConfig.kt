@@ -133,12 +133,14 @@ data class SyncedConfig(
     val reactiveColorMode: String = ReactiveVisualizerColorMode.VIDEO_ORIGINAL.name,
     val reactiveManualColorHex: Long = 0xFF38F2FF,
     val lyricSyncOffsetMs: Long = 0L,
-    val remoteLatencyMs: Int = 0
+    val remoteLatencyMs: Int = 0,
+    val tvPerformanceProfile: String = TvPerformanceProfile.NORMAL.name
 )
 
 fun VisualizerConfig.toSyncedConfig(
     lyricSyncOffsetMs: Long = 0L,
-    remoteLatencyMs: Int = 0
+    remoteLatencyMs: Int = 0,
+    tvPerformanceProfile: String = TvPerformanceProfile.NORMAL.name
 ): SyncedConfig = SyncedConfig(
     renderEngineMode = renderEngineMode.name,
     styleIndex = styleIndex,
@@ -240,7 +242,8 @@ fun VisualizerConfig.toSyncedConfig(
     reactiveColorMode = reactiveColorMode.name,
     reactiveManualColorHex = reactiveManualColorHex,
     lyricSyncOffsetMs = lyricSyncOffsetMs,
-    remoteLatencyMs = remoteLatencyMs
+    remoteLatencyMs = remoteLatencyMs,
+    tvPerformanceProfile = tvPerformanceProfile
 )
 
 private inline fun <reified E : Enum<E>> safeEnum(name: String, fallback: E): E =
@@ -460,7 +463,8 @@ object SyncedConfigCodec {
         "reactiveColorMode" to cfg.reactiveColorMode,
         "reactiveManualColorHex" to cfg.reactiveManualColorHex,
         "lyricSyncOffsetMs" to cfg.lyricSyncOffsetMs,
-        "remoteLatencyMs" to cfg.remoteLatencyMs
+        "remoteLatencyMs" to cfg.remoteLatencyMs,
+        "tvPerformanceProfile" to cfg.tvPerformanceProfile
     )
 
     fun diff(old: SyncedConfig, new: SyncedConfig): Map<String, Any?> {
@@ -618,6 +622,7 @@ object SyncedConfigCodec {
                 "reactiveManualColorHex" -> c.copy(reactiveManualColorHex = v.asLong(c.reactiveManualColorHex))
                 "lyricSyncOffsetMs" -> c.copy(lyricSyncOffsetMs = v.asLong(c.lyricSyncOffsetMs).coerceIn(-15_000L, 15_000L))
                 "remoteLatencyMs" -> c.copy(remoteLatencyMs = v.asInt(c.remoteLatencyMs).coerceIn(-500, 500))
+                "tvPerformanceProfile" -> c.copy(tvPerformanceProfile = TvPerformanceProfile.fromStoredName(v.asString(c.tvPerformanceProfile)).name)
                 else -> c
             }
         }

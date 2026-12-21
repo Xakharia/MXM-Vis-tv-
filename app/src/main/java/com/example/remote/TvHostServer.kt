@@ -72,7 +72,10 @@ class TvHostServer(
     private val pairingStore: PairingStore,
     private val mediaCache: RemoteMediaCache,
     private val listener: TvHostServerListener,
-    private val maxFpsProvider: () -> Int = { 60 }
+    private val maxFpsProvider: () -> Int = { 60 },
+    private val tvProfileProvider: () -> TvPerformanceProfile = { TvPerformanceProfile.NORMAL },
+    private val tvDiagnosticsProvider: () -> String = { "" },
+    private val pcmStreamPortProvider: () -> Int = { 0 }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var server: EmbeddedServer<*, *>? = null
@@ -337,7 +340,10 @@ class TvHostServer(
                                         token = issuedToken,
                                         maxFps = maxFpsProvider(),
                                         freeStorageMb = mediaCache.freeStorageMb(),
-                                        cachedMediaHashes = mediaCache.listReadyHashes()
+                                        cachedMediaHashes = mediaCache.listReadyHashes(),
+                                        tvProfile = tvProfileProvider().name,
+                                        tvDiagnosticsSummary = tvDiagnosticsProvider(),
+                                        pcmStreamPort = pcmStreamPortProvider()
                                     )
                                     session.send(Frame.Text(RemoteProtocol.encode(ack)))
                                     listener.onPhoneConnected(phoneName, phoneId)

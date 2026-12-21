@@ -155,33 +155,45 @@ object SpectrumStreamCodec {
  * idle state after [RemoteConstants.REMOTE_IDLE_TIMEOUT_MS] without frames.
  */
 class RemoteSpectrumBuffer {
-    private val queue = ArrayDeque<AudioAnalysisFrame>()
+    private data class QueuedFrame(
+        val frame: AudioAnalysisFrame,
+        val receivedLocalMs: Long
+    )
+
+    private val queue = ArrayDeque<QueuedFrame>()
     private var lastReceivedLocalMs: Long = 0L
 
     @Synchronized
     fun push(frame: AudioAnalysisFrame, receivedLocalMs: Long) {
         lastReceivedLocalMs = receivedLocalMs
-        queue.addLast(frame)
-        while (queue.size > 120) {
+        queue.addLast(QueuedFrame(frame, receivedLocalMs))
+        while (queue.size > 90) {
             queue.removeFirst()
         }
     }
 
     @Synchronized
     fun pollDue(nowLocalMs: Long, clockOffsetMs: Long, latencyMs: Int): AudioAnalysisFrame? {
+        // Use TV receipt time when no explicit clockOffsetMs is supplied so phone/TV uptime
+        // differences can never stall incoming live spectrum frames.
+        val positiveDelayMs = latencyMs.coerceIn(0, 500).toLong()
         var latestDue: AudioAnalysisFrame? = null
         while (queue.isNotEmpty()) {
             val head = queue.peekFirst() ?: break
-            val displayAt = head.timestampMs + clockOffsetMs + latencyMs.toLong()
+            val displayAt = if (clockOffsetMs == 0L) {
+                head.receivedLocalMs + positiveDelayMs
+            } else {
+                head.frame.timestampMs + clockOffsetMs + latencyMs.toLong()
+            }
             if (displayAt <= nowLocalMs) {
-                latestDue = queue.removeFirst()
+                latestDue = queue.removeFirst().frame
             } else {
                 break
             }
         }
         // Fallback if timestamps skew heavily and buffer backs up
-        if (latestDue == null && queue.size > 40) {
-            latestDue = queue.removeFirst()
+        if (latestDue == null && queue.size > 20) {
+            latestDue = queue.removeFirst().frame
         }
         return latestDue
     }

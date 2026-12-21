@@ -27,6 +27,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashSwitch
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -601,46 +602,22 @@ private fun DepthLabeledSlider(
     onShowInfo: ((String, String) -> Unit)? = null,
     onValueChange: (Float) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                Text(label, style = MaterialTheme.typography.bodyMedium)
-                if (infoDescription != null && infoTag != null && onShowInfo != null) {
-                    EngineInfoButton(
-                        title = label,
-                        description = infoDescription,
-                        testTag = infoTag,
-                        onShowInfo = onShowInfo
-                    )
-                }
+    CompactSliderRow(
+        label = label,
+        value = value,
+        valueRange = range,
+        valueText = valueText,
+        onValueChange = onValueChange,
+        sliderModifier = Modifier.testTag(sliderTag),
+        infoAction = if (infoDescription != null && infoTag != null && onShowInfo != null) {
+            {
+                EngineInfoButton(
+                    title = label,
+                    description = infoDescription,
+                    testTag = infoTag,
+                    onShowInfo = onShowInfo
+                )
             }
-            Text(
-                text = valueText,
-                fontFamily = JetBrainsMonoFontFamily,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            Slider(
-                value = value,
-                onValueChange = onValueChange,
-                valueRange = range,
-                modifier = Modifier
-                    .fillMaxWidth(0.62f)
-                    .testTag(sliderTag)
-            )
-        }
-    }
+        } else null
+    )
 }

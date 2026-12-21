@@ -410,7 +410,8 @@ private fun computeArtworkSolverUvRect(
 fun rememberGlobalSmokeController(
     config: VisualizerConfig,
     albumBitmap: Bitmap?,
-    paused: Boolean
+    paused: Boolean,
+    forceDisableSmoke: Boolean = false
 ): GlobalSmokeController {
     val controller = remember { GlobalSmokeController() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -434,8 +435,9 @@ fun rememberGlobalSmokeController(
     }
 
     val isDepthSmokeActive = config.activeStyle.isDepthFamily && config.depthMaterial == DepthMaterial.SMOKE
-    val shouldRun = config.globalSmokeEnabled && !paused && lifecycleResumed
-    controller.enabled = config.globalSmokeEnabled
+    val effectiveSmokeEnabled = config.globalSmokeEnabled && !forceDisableSmoke
+    val shouldRun = effectiveSmokeEnabled && !paused && lifecycleResumed
+    controller.enabled = effectiveSmokeEnabled
     controller.suppressBackLayer = isDepthSmokeActive
     controller.shouldRun = shouldRun
 
