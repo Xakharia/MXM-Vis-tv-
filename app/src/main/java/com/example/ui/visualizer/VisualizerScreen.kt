@@ -82,6 +82,7 @@ import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashFilterChip
 import com.example.ui.components.SquashSwitch
+import com.example.ui.components.unfocusedMenuBlur
 import com.example.ui.touch.TouchImpactHost
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -304,7 +305,15 @@ fun VisualizerScreen(
         else base.filter { it.category == selectedCategory }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .unfocusedMenuBlur(
+                active = showCustomizeSheet,
+                enabled = config.unfocusedMenuBlurEnabled,
+                blurDp = config.unfocusedMenuBlurDp
+            )
+    ) {
         val isLandscape = maxWidth > maxHeight && maxWidth >= 600.dp
 
         if (isLandscape) {

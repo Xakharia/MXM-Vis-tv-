@@ -66,6 +66,8 @@ data class SyncedConfig(
     val gaussianSplatDensity: Float = 1.0f,
     val stereo3dDepthEnabled: Boolean = true,
     val playerMenuGlassEnabled: Boolean = true,
+    val unfocusedMenuBlurEnabled: Boolean = true,
+    val unfocusedMenuBlurDp: Float = 8f,
     val sandAmount: Float = 1.0f,
     val sandWeight: Float = 1.0f,
     val sandThickness: Float = 1.0f,
@@ -175,6 +177,8 @@ fun VisualizerConfig.toSyncedConfig(
     gaussianSplatDensity = gaussianSplatDensity,
     stereo3dDepthEnabled = stereo3dDepthEnabled,
     playerMenuGlassEnabled = playerMenuGlassEnabled,
+    unfocusedMenuBlurEnabled = unfocusedMenuBlurEnabled,
+    unfocusedMenuBlurDp = unfocusedMenuBlurDp,
     sandAmount = sandPhysics.amount,
     sandWeight = sandPhysics.weight,
     sandThickness = sandPhysics.thickness,
@@ -286,6 +290,8 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
         gaussianSplatDensity = synced.gaussianSplatDensity.coerceIn(0.6f, 1.4f),
         stereo3dDepthEnabled = synced.stereo3dDepthEnabled,
         playerMenuGlassEnabled = synced.playerMenuGlassEnabled,
+        unfocusedMenuBlurEnabled = synced.unfocusedMenuBlurEnabled,
+        unfocusedMenuBlurDp = synced.unfocusedMenuBlurDp.coerceIn(0f, 20f),
         sandPhysics = MaterialPhysicsConfig(
             amount = synced.sandAmount.coerceIn(0.1f, 1.5f),
             weight = synced.sandWeight.coerceIn(0.2f, 2.5f),
@@ -396,6 +402,8 @@ object SyncedConfigCodec {
         "gaussianSplatDensity" to cfg.gaussianSplatDensity,
         "stereo3dDepthEnabled" to cfg.stereo3dDepthEnabled,
         "playerMenuGlassEnabled" to cfg.playerMenuGlassEnabled,
+        "unfocusedMenuBlurEnabled" to cfg.unfocusedMenuBlurEnabled,
+        "unfocusedMenuBlurDp" to cfg.unfocusedMenuBlurDp,
         "sandAmount" to cfg.sandAmount,
         "sandWeight" to cfg.sandWeight,
         "sandThickness" to cfg.sandThickness,
@@ -554,6 +562,8 @@ object SyncedConfigCodec {
                 "gaussianSplatDensity" -> c.copy(gaussianSplatDensity = v.asFloat(c.gaussianSplatDensity))
                 "stereo3dDepthEnabled" -> c.copy(stereo3dDepthEnabled = v.asBoolean(c.stereo3dDepthEnabled))
                 "playerMenuGlassEnabled" -> c.copy(playerMenuGlassEnabled = v.asBoolean(c.playerMenuGlassEnabled))
+                "unfocusedMenuBlurEnabled" -> c.copy(unfocusedMenuBlurEnabled = v.asBoolean(c.unfocusedMenuBlurEnabled))
+                "unfocusedMenuBlurDp" -> c.copy(unfocusedMenuBlurDp = v.asFloat(c.unfocusedMenuBlurDp).coerceIn(0f, 20f))
                 "sandAmount" -> c.copy(sandAmount = v.asFloat(c.sandAmount))
                 "sandWeight" -> c.copy(sandWeight = v.asFloat(c.sandWeight))
                 "sandThickness" -> c.copy(sandThickness = v.asFloat(c.sandThickness))

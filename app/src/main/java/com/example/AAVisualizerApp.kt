@@ -199,7 +199,7 @@ class AppContainer(private val context: Context) {
 
     private fun decodeDefaultArtwork(): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_art, bounds)
+        BitmapFactory.decodeResource(context.resources, R.drawable.ic_mxm_logo, bounds)
         var sampleSize = 1
         val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
         while (maxDim / sampleSize > 1024) {
@@ -210,7 +210,7 @@ class AppContainer(private val context: Context) {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_art, opts)
+        BitmapFactory.decodeResource(context.resources, R.drawable.ic_mxm_logo, opts)
     }.getOrNull()
 
     fun activateRole(role: DeviceRole) {

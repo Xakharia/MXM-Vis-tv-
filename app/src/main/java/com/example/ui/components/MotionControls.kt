@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -43,7 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -438,4 +441,69 @@ fun CompactSliderRow(
         )
     }
 }
+
+/**
+ * Smoothly blurs unfocused background menus/screens on Android 12+ (API 31+) using
+ * hardware-accelerated RenderEffect blur. On Android 11 and below (or when [allowHardwareBlur]
+ * is false, e.g. on slow TV hardware profiles), this is a no-op so callers can pair it with
+ * [UnfocusedDimScrim] for a graceful dim fallback without hurting performance.
+ */
+@Composable
+fun Modifier.unfocusedMenuBlur(
+    active: Boolean,
+    enabled: Boolean,
+    blurDp: Float,
+    allowHardwareBlur: Boolean = true
+): Modifier {
+    val targetDp = if (active && enabled && allowHardwareBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        blurDp.coerceIn(0f, 20f).dp
+    } else {
+        0.dp
+    }
+    val animatedRadius by animateDpAsState(
+        targetValue = targetDp,
+        animationSpec = tween(durationMillis = 220),
+        label = "unfocused_menu_blur_radius"
+    )
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animatedRadius > 0.2.dp) {
+        this.blur(radius = animatedRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+    } else {
+        this
+    }
+}
+
+/**
+ * Subtle translucent scrim placed between an unfocused background screen/stage and a focused
+ * modal, panel, or dialog. Provides extra depth alongside [unfocusedMenuBlur] on Android 12+
+ * and acts as the primary focus cue on Android 11 and older or low-end TV profiles.
+ */
+@Composable
+fun UnfocusedDimScrim(
+    active: Boolean,
+    enabled: Boolean,
+    blurDp: Float,
+    modifier: Modifier = Modifier,
+    hardwareBlurActive: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+) {
+    val strength = (blurDp.coerceIn(0f, 20f) / 20f)
+    val maxAlpha = if (hardwareBlurActive) 0.20f else 0.38f
+    val targetAlpha = if (active && enabled && strength > 0.01f) {
+        (0.08f + strength * maxAlpha).coerceIn(0f, 0.45f)
+    } else {
+        0f
+    }
+    val scrimColor by animateColorAsState(
+        targetValue = Color.Black.copy(alpha = targetAlpha),
+        animationSpec = tween(durationMillis = 220),
+        label = "unfocused_dim_scrim"
+    )
+    if (scrimColor.alpha > 0.005f) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(scrimColor)
+        )
+    }
+}
+
 

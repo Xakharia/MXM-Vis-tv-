@@ -78,6 +78,8 @@ class UserPreferencesRepository(private val context: Context) {
         val GAUSSIAN_SPLAT_DENSITY = floatPreferencesKey("gaussian_splat_density")
         val STEREO_3D_DEPTH_ENABLED = booleanPreferencesKey("stereo_3d_depth_enabled")
         val PLAYER_MENU_GLASS_ENABLED = booleanPreferencesKey("player_menu_glass_enabled")
+        val UNFOCUSED_MENU_BLUR_ENABLED = booleanPreferencesKey("unfocused_menu_blur_enabled")
+        val UNFOCUSED_MENU_BLUR_DP = floatPreferencesKey("unfocused_menu_blur_dp")
         val SAND_AMOUNT = floatPreferencesKey("sand_amount")
         val SAND_WEIGHT = floatPreferencesKey("sand_weight")
         val SAND_THICKNESS = floatPreferencesKey("sand_thickness")
@@ -231,6 +233,8 @@ class UserPreferencesRepository(private val context: Context) {
             gaussianSplatDensity = (prefs[Keys.GAUSSIAN_SPLAT_DENSITY] ?: 1.0f).coerceIn(0.60f, 1.40f),
             stereo3dDepthEnabled = prefs[Keys.STEREO_3D_DEPTH_ENABLED] ?: true,
             playerMenuGlassEnabled = prefs[Keys.PLAYER_MENU_GLASS_ENABLED] ?: true,
+            unfocusedMenuBlurEnabled = prefs[Keys.UNFOCUSED_MENU_BLUR_ENABLED] ?: true,
+            unfocusedMenuBlurDp = (prefs[Keys.UNFOCUSED_MENU_BLUR_DP] ?: 8f).coerceIn(0f, 20f),
             sandPhysics = MaterialPhysicsConfig(
                 amount = (prefs[Keys.SAND_AMOUNT] ?: 1.0f).coerceIn(0.1f, 1.5f),
                 weight = (prefs[Keys.SAND_WEIGHT] ?: 1.0f).coerceIn(0.2f, 2.5f),
@@ -395,6 +399,8 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.GAUSSIAN_SPLAT_DENSITY] = updated.gaussianSplatDensity.coerceIn(0.60f, 1.40f)
             prefs[Keys.STEREO_3D_DEPTH_ENABLED] = updated.stereo3dDepthEnabled
             prefs[Keys.PLAYER_MENU_GLASS_ENABLED] = updated.playerMenuGlassEnabled
+            prefs[Keys.UNFOCUSED_MENU_BLUR_ENABLED] = updated.unfocusedMenuBlurEnabled
+            prefs[Keys.UNFOCUSED_MENU_BLUR_DP] = updated.unfocusedMenuBlurDp.coerceIn(0f, 20f)
             prefs[Keys.SAND_AMOUNT] = updated.sandPhysics.amount.coerceIn(0.1f, 1.5f)
             prefs[Keys.SAND_WEIGHT] = updated.sandPhysics.weight.coerceIn(0.2f, 2.5f)
             prefs[Keys.SAND_THICKNESS] = updated.sandPhysics.thickness.coerceIn(0.2f, 2.0f)

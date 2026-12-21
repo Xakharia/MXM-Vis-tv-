@@ -64,6 +64,9 @@ import com.example.model.LyricEngineStyle
 import com.example.model.PlaybackMetadata
 import com.example.model.VisualizerConfig
 import com.example.remote.AudioMode
+import com.example.remote.TvPerformanceProfile
+import com.example.ui.components.UnfocusedDimScrim
+import com.example.ui.components.unfocusedMenuBlur
 import com.example.ui.lyrics.BigVisualizerLyricsOverlay
 import com.example.ui.lyrics.CinemaKineticLyricsOverlay
 import com.example.ui.lyrics.ModernKineticLyricsOverlay
@@ -275,6 +278,12 @@ fun TvHostApp(
         forceDisableSmoke = !tvUi.tvProfile.smokeEnabled
     )
 
+    val anyTvOverlayOpen = settingsOpen ||
+        tvUi.pendingApproval != null ||
+        showForgetDialog ||
+        showClearCacheDialog
+    val allowTvHardwareBlur = tvUi.tvProfile != TvPerformanceProfile.SLOW
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -282,6 +291,16 @@ fun TvHostApp(
             .onPreviewKeyEvent { ev -> handleGlobalKeys(ev.nativeKeyEvent, ev.type) }
             .testTag("tv_host_root")
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .unfocusedMenuBlur(
+                    active = anyTvOverlayOpen,
+                    enabled = config.unfocusedMenuBlurEnabled,
+                    blurDp = config.unfocusedMenuBlurDp,
+                    allowHardwareBlur = allowTvHardwareBlur
+                )
+        ) {
         // 1) Full-bleed visualizer or video stage (center-crop, NO 90° rotation on TV)
         VisualizerStageHost(
             frameProvider = activeFrameProvider,
@@ -435,6 +454,14 @@ fun TvHostApp(
             controller = tvSmokeController,
             layer = GlobalSmokeLayer.FRONT,
             modifier = Modifier.fillMaxSize()
+        )
+        }
+
+        UnfocusedDimScrim(
+            active = anyTvOverlayOpen,
+            enabled = config.unfocusedMenuBlurEnabled,
+            blurDp = config.unfocusedMenuBlurDp,
+            hardwareBlurActive = allowTvHardwareBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
         )
 
         // 3) Waiting & Pairing Overlay (when no phone connected)

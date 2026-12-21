@@ -47,6 +47,7 @@ import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashFilterChip
 import com.example.ui.components.SquashSwitch
+import com.example.ui.components.unfocusedMenuBlur
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -163,6 +164,11 @@ fun SettingsAndToolsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .unfocusedMenuBlur(
+                active = infoDialogContent != null,
+                enabled = config.unfocusedMenuBlurEnabled,
+                blurDp = config.unfocusedMenuBlurDp
+            )
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -604,6 +610,49 @@ fun SettingsAndToolsScreen(
                         modifier = Modifier.testTag("settings_player_glass_switch")
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            "Blur Unfocused Menus",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        EngineInfoButton(
+                            title = "Blur Unfocused Menus",
+                            description = "Adds a subtle blur to background menus and screens whenever a sheet, dialog, or settings panel is open. Uses a soft dim scrim on Android 11 and older and skips blur on the TV Slow profile.",
+                            testTag = "settings_info_unfocused_blur"
+                        ) { t, d -> infoDialogContent = t to d }
+                    }
+                    SquashSwitch(
+                        checked = config.unfocusedMenuBlurEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateConfig { it.copy(unfocusedMenuBlurEnabled = enabled) }
+                        },
+                        modifier = Modifier.testTag("settings_unfocused_blur_switch")
+                    )
+                }
+
+                val blurDp = config.unfocusedMenuBlurDp.coerceIn(0f, 20f)
+                CompactSliderRow(
+                    label = "Blur Strength",
+                    value = blurDp,
+                    valueRange = 0f..20f,
+                    valueText = "${blurDp.toInt()} dp",
+                    enabled = config.unfocusedMenuBlurEnabled,
+                    onValueChange = { v ->
+                        onUpdateConfig { it.copy(unfocusedMenuBlurDp = v.coerceIn(0f, 20f)) }
+                    },
+                    sliderModifier = Modifier.testTag("settings_unfocused_blur_slider")
+                )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(AppThemeStyle.entries) { style ->

@@ -90,6 +90,8 @@ import com.example.ui.lyrics.LyricsScreen
 import com.example.ui.settings.SettingsAndToolsScreen
 import com.example.ui.theme.AAVisualizerTheme
 import com.example.model.toTouchEffectConfig
+import com.example.ui.components.UnfocusedDimScrim
+import com.example.ui.components.unfocusedMenuBlur
 import com.example.ui.touch.TouchImpactHost
 import com.example.ui.visualizer.VisualizerScreen
 import com.example.viewmodel.MainViewModel
@@ -409,8 +411,15 @@ fun AAVisualizerRoot(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
+        val anyRootOverlayOpen = remoteUiState.openPairingSheet ||
+            (firstRunPermissionsPrompted == false && !allPermissionsGranted)
 
         Scaffold(
+            modifier = Modifier.unfocusedMenuBlur(
+                active = anyRootOverlayOpen,
+                enabled = config.unfocusedMenuBlurEnabled,
+                blurDp = config.unfocusedMenuBlurDp
+            ),
             contentWindowInsets = if (hideChrome) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useRail && !hideChrome) {
@@ -633,6 +642,12 @@ fun AAVisualizerRoot(
                 }
             }
         }
+
+        UnfocusedDimScrim(
+            active = anyRootOverlayOpen,
+            enabled = config.unfocusedMenuBlurEnabled,
+            blurDp = config.unfocusedMenuBlurDp
+        )
 
         if (remoteUiState.phase != ConnectionPhase.DISCONNECTED && !hideChrome) {
             Box(

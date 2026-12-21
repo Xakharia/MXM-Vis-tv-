@@ -103,6 +103,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import com.example.ui.components.unfocusedMenuBlur
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -509,6 +510,11 @@ fun LyricsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .unfocusedMenuBlur(
+                active = showSearchDialog || showCustomizeSheet,
+                enabled = config.unfocusedMenuBlurEnabled,
+                blurDp = config.unfocusedMenuBlurDp
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

@@ -406,6 +406,8 @@ data class VisualizerConfig(
     val gaussianSplatDensity: Float = 1.0f,
     val stereo3dDepthEnabled: Boolean = true,
     val playerMenuGlassEnabled: Boolean = true,
+    val unfocusedMenuBlurEnabled: Boolean = true,
+    val unfocusedMenuBlurDp: Float = 8f,
     val sandPhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 1.0f, opacity = 0.78f),
     val firePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.55f, opacity = 0.45f),
     val smokePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.85f, opacity = 0.80f),
