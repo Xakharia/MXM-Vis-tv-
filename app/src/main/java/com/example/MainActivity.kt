@@ -91,6 +91,11 @@ import com.example.ui.settings.SettingsAndToolsScreen
 import com.example.ui.theme.AAVisualizerTheme
 import com.example.model.toTouchEffectConfig
 import com.example.ui.components.UnfocusedDimScrim
+import com.example.ui.components.bouncyPopOnEnter
+import com.example.ui.components.glassContainerColor
+import com.example.ui.components.glassPanel
+import com.example.ui.components.tabFadeEnterTransition
+import com.example.ui.components.tabFadeExitTransition
 import com.example.ui.components.unfocusedMenuBlur
 import com.example.ui.touch.TouchImpactHost
 import com.example.ui.visualizer.VisualizerScreen
@@ -140,7 +145,10 @@ class MainActivity : ComponentActivity() {
                 val config by viewModel.visualizerConfig.collectAsStateWithLifecycle()
                 AAVisualizerTheme(
                     themeStyle = com.example.model.AppThemeStyle.PURE_OLED,
-                    accentHex = config.customAccentHex
+                    accentHex = config.customAccentHex,
+                    glassEnabled = config.glassEffectEnabled,
+                    glassOpacity = config.glassOpacity,
+                    menuAnimationsEnabled = config.menuAnimationsEnabled
                 ) {
                     TouchImpactHost(
                         config = config.toTouchEffectConfig(),
@@ -168,7 +176,10 @@ class MainActivity : ComponentActivity() {
             val config by viewModel.visualizerConfig.collectAsStateWithLifecycle()
             AAVisualizerTheme(
                 themeStyle = config.themeStyle,
-                accentHex = config.customAccentHex
+                accentHex = config.customAccentHex,
+                glassEnabled = config.glassEffectEnabled,
+                glassOpacity = config.glassOpacity,
+                menuAnimationsEnabled = config.menuAnimationsEnabled
             ) {
                 AAVisualizerRoot(
                     viewModel = viewModel,
@@ -423,7 +434,14 @@ fun AAVisualizerRoot(
             contentWindowInsets = if (hideChrome) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useRail && !hideChrome) {
-                    NavigationBar(windowInsets = WindowInsets.navigationBars) {
+                    NavigationBar(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        windowInsets = WindowInsets.navigationBars,
+                        modifier = Modifier.glassPanel(
+                            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                            alphaBoost = 0.06f
+                        )
+                    ) {
                         APP_TABS.forEach { tab ->
                             NavigationBarItem(
                                 selected = currentRoute == tab.route,
@@ -443,7 +461,13 @@ fun AAVisualizerRoot(
                     .padding(innerPadding)
             ) {
                 if (useRail && !hideChrome) {
-                    NavigationRail {
+                    NavigationRail(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        modifier = Modifier.glassPanel(
+                            shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
+                            alphaBoost = 0.06f
+                        )
+                    ) {
                         APP_TABS.forEach { tab ->
                             NavigationRailItem(
                                 selected = currentRoute == tab.route,
@@ -459,6 +483,10 @@ fun AAVisualizerRoot(
                 NavHost(
                     navController = navController,
                     startDestination = startRoute,
+                    enterTransition = { tabFadeEnterTransition(config.menuAnimationsEnabled) },
+                    exitTransition = { tabFadeExitTransition(config.menuAnimationsEnabled) },
+                    popEnterTransition = { tabFadeEnterTransition(config.menuAnimationsEnabled) },
+                    popExitTransition = { tabFadeExitTransition(config.menuAnimationsEnabled) },
                     modifier = Modifier.weight(1f).fillMaxSize()
                 ) {
                     composable(ROUTE_CAR_DASHBOARD) {
@@ -699,7 +727,10 @@ private fun FirstRunPermissionsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("first_run_permissions_dialog"),
+        containerColor = glassContainerColor(alphaBoost = 0.14f),
+        modifier = Modifier
+            .bouncyPopOnEnter(triggerKey = "first_run_permissions")
+            .testTag("first_run_permissions_dialog"),
         icon = {
             Icon(
                 imageVector = Icons.Default.NotificationsActive,

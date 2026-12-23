@@ -68,6 +68,9 @@ data class SyncedConfig(
     val playerMenuGlassEnabled: Boolean = true,
     val unfocusedMenuBlurEnabled: Boolean = true,
     val unfocusedMenuBlurDp: Float = 8f,
+    val glassEffectEnabled: Boolean = true,
+    val glassOpacity: Float = 0.65f,
+    val menuAnimationsEnabled: Boolean = true,
     val sandAmount: Float = 1.0f,
     val sandWeight: Float = 1.0f,
     val sandThickness: Float = 1.0f,
@@ -179,6 +182,9 @@ fun VisualizerConfig.toSyncedConfig(
     playerMenuGlassEnabled = playerMenuGlassEnabled,
     unfocusedMenuBlurEnabled = unfocusedMenuBlurEnabled,
     unfocusedMenuBlurDp = unfocusedMenuBlurDp,
+    glassEffectEnabled = glassEffectEnabled,
+    glassOpacity = glassOpacity,
+    menuAnimationsEnabled = menuAnimationsEnabled,
     sandAmount = sandPhysics.amount,
     sandWeight = sandPhysics.weight,
     sandThickness = sandPhysics.thickness,
@@ -292,6 +298,9 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
         playerMenuGlassEnabled = synced.playerMenuGlassEnabled,
         unfocusedMenuBlurEnabled = synced.unfocusedMenuBlurEnabled,
         unfocusedMenuBlurDp = synced.unfocusedMenuBlurDp.coerceIn(0f, 20f),
+        glassEffectEnabled = synced.glassEffectEnabled,
+        glassOpacity = synced.glassOpacity.coerceIn(0.25f, 0.95f),
+        menuAnimationsEnabled = synced.menuAnimationsEnabled,
         sandPhysics = MaterialPhysicsConfig(
             amount = synced.sandAmount.coerceIn(0.1f, 1.5f),
             weight = synced.sandWeight.coerceIn(0.2f, 2.5f),
@@ -404,6 +413,9 @@ object SyncedConfigCodec {
         "playerMenuGlassEnabled" to cfg.playerMenuGlassEnabled,
         "unfocusedMenuBlurEnabled" to cfg.unfocusedMenuBlurEnabled,
         "unfocusedMenuBlurDp" to cfg.unfocusedMenuBlurDp,
+        "glassEffectEnabled" to cfg.glassEffectEnabled,
+        "glassOpacity" to cfg.glassOpacity,
+        "menuAnimationsEnabled" to cfg.menuAnimationsEnabled,
         "sandAmount" to cfg.sandAmount,
         "sandWeight" to cfg.sandWeight,
         "sandThickness" to cfg.sandThickness,
@@ -564,6 +576,9 @@ object SyncedConfigCodec {
                 "playerMenuGlassEnabled" -> c.copy(playerMenuGlassEnabled = v.asBoolean(c.playerMenuGlassEnabled))
                 "unfocusedMenuBlurEnabled" -> c.copy(unfocusedMenuBlurEnabled = v.asBoolean(c.unfocusedMenuBlurEnabled))
                 "unfocusedMenuBlurDp" -> c.copy(unfocusedMenuBlurDp = v.asFloat(c.unfocusedMenuBlurDp).coerceIn(0f, 20f))
+                "glassEffectEnabled" -> c.copy(glassEffectEnabled = v.asBoolean(c.glassEffectEnabled))
+                "glassOpacity" -> c.copy(glassOpacity = v.asFloat(c.glassOpacity).coerceIn(0.25f, 0.95f))
+                "menuAnimationsEnabled" -> c.copy(menuAnimationsEnabled = v.asBoolean(c.menuAnimationsEnabled))
                 "sandAmount" -> c.copy(sandAmount = v.asFloat(c.sandAmount))
                 "sandWeight" -> c.copy(sandWeight = v.asFloat(c.sandWeight))
                 "sandThickness" -> c.copy(sandThickness = v.asFloat(c.sandThickness))

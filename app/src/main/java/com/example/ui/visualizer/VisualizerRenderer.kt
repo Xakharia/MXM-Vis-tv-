@@ -307,33 +307,16 @@ fun resolveEffectiveVisualizerPalette(
     }
     val base = when (config.reactiveColorMode) {
         ReactiveVisualizerColorMode.VIDEO_ORIGINAL -> {
-            if (config.activeStyle == VisualizerStyle.RADIAL_FUME) {
-                VisualizerPalette(
-                    primary = Color(0xFF5D99AA),
-                    secondary = Color(0xFF2B5463),
-                    tertiary = Color(0xFF8EC8D6),
-                    highlight = Color(0xFFE0F6FA)
-                )
-            } else {
-                VisualizerPalette(
-                    primary = Color(0xFF1E88FF),
-                    secondary = Color(0xFF0B3FA3),
-                    tertiary = Color(0xFF66C8FF),
-                    highlight = Color(0xFFDDF5FF)
-                )
-            }
+            VisualizerPalette(
+                primary = Color(0xFF1E88FF),
+                secondary = Color(0xFF0B3FA3),
+                tertiary = Color(0xFF66C8FF),
+                highlight = Color(0xFFDDF5FF)
+            )
         }
         ReactiveVisualizerColorMode.ALBUM_ART -> {
-            val defaultPrimary = if (config.activeStyle == VisualizerStyle.RADIAL_FUME) {
-                Color(0xFF5D99AA)
-            } else {
-                Color(0xFF1E88FF)
-            }
-            val defaultSecondary = if (config.activeStyle == VisualizerStyle.RADIAL_FUME) {
-                Color(0xFF2B5463)
-            } else {
-                Color(0xFF0B3FA3)
-            }
+            val defaultPrimary = Color(0xFF1E88FF)
+            val defaultSecondary = Color(0xFF0B3FA3)
             val primary = albumPrimary ?: defaultPrimary
             val secondary = albumSecondary ?: lerp(primary, defaultSecondary, 0.55f)
             val tertiary = lerp(primary, secondary, 0.45f)
@@ -649,12 +632,6 @@ internal fun DrawScope.renderVisualizerFrame(
             dtSec = dtSec,
             ballistics = stereoBallistics,
             artVisibility = artVisibility
-        )
-        VisualizerStyle.RADIAL_FUME -> drawRadialFume(
-            stems = computeReactiveStemLevels(frame, config),
-            palette = palette,
-            intensity = intensity,
-            phase = phase
         )
         VisualizerStyle.SAPPHIRE_WISP -> drawSapphireWisp(
             stems = computeReactiveStemLevels(frame, config),
@@ -978,93 +955,6 @@ private fun DrawScope.drawParticleConstellation(
             center = pts[i]
         )
     }
-}
-
-private fun DrawScope.drawRadialFume(
-    stems: ReactiveStemLevels,
-    palette: VisualizerPalette,
-    intensity: Float,
-    phase: Float
-) {
-    val cx = size.width * 0.5f
-    val cy = size.height * 0.5f
-    val maxR = min(size.width, size.height) * 0.44f
-    val center = Offset(cx, cy)
-
-    // Layered concentric turbulent cymatic fume rings
-    val ringCount = 5
-    for (ring in 0 until ringCount) {
-        val norm = ring / (ringCount - 1f)
-        val bassExpand = 1f + stems.bass * (0.14f + norm * 0.22f) * intensity
-        val baseR = maxR * (0.20f + norm * 0.72f) * bassExpand
-        val path = Path()
-        val steps = 72
-        for (i in 0..steps) {
-            val a = (i.toFloat() / steps) * 2f * PI.toFloat()
-            val ridge = sin(a * (9f + ring * 2f) + phase * (0.9f + ring * 0.2f)) * (0.07f + stems.snare * 0.08f) +
-                cos(a * 5f - phase * 0.6f) * (0.05f + stems.bass * 0.06f)
-            val r = baseR * (1f + ridge)
-            val px = cx + cos(a) * r
-            val py = cy + sin(a) * r * 0.88f
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        path.close()
-        val ringColor = when (ring) {
-            0 -> lerp(palette.tertiary, palette.highlight, (0.25f + stems.vocal * 0.55f).coerceIn(0f, 1f))
-            1, 2 -> palette.primary
-            else -> palette.secondary
-        }
-        val strokeW = (maxR * (0.11f - norm * 0.03f)).coerceAtLeast(3f)
-        drawPath(
-            path = path,
-            color = ringColor.copy(alpha = (0.78f - norm * 0.28f + stems.snare * 0.16f).coerceIn(0.18f, 0.95f)),
-            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-    }
-
-    // Radiating cymatic spoke ribs
-    val spokes = 22
-    for (s in 0 until spokes) {
-        val ang = (s.toFloat() / spokes) * 2f * PI.toFloat() + sin(phase * 0.4f + s) * 0.05f
-        val r0 = maxR * 0.12f
-        val r1 = maxR * (0.48f + 0.18f * stems.bass + 0.14f * stems.snare)
-        val p0 = Offset(cx + cos(ang) * r0, cy + sin(ang) * r0 * 0.88f)
-        val p1 = Offset(cx + cos(ang) * r1, cy + sin(ang) * r1 * 0.88f)
-        drawLine(
-            color = palette.tertiary.copy(alpha = (0.35f + stems.vocal * 0.35f).coerceIn(0.15f, 0.85f)),
-            start = p0,
-            end = p1,
-            strokeWidth = (maxR * 0.025f).coerceAtLeast(2f),
-            cap = StrokeCap.Round
-        )
-    }
-
-    // Hi-hat edge mist speckles
-    val sparkAlpha = (0.25f + stems.hiHat * 0.70f).coerceIn(0.1f, 0.95f)
-    for (i in 0 until 24) {
-        val a = (i / 24f) * 2f * PI.toFloat() + phase * 0.35f
-        val rr = maxR * (0.82f + 0.14f * sin(i * 3.1f + phase) + stems.bass * 0.12f)
-        drawCircle(
-            color = palette.highlight.copy(alpha = sparkAlpha * 0.65f),
-            radius = (2.5f + stems.hiHat * 4.5f).coerceAtLeast(2f),
-            center = Offset(cx + cos(a) * rr, cy + sin(a) * rr * 0.88f)
-        )
-    }
-
-    // Central cymatic eye
-    drawCircle(
-        brush = Brush.radialGradient(
-            listOf(
-                palette.highlight.copy(alpha = (0.45f + stems.vocal * 0.48f).coerceIn(0.2f, 0.95f)),
-                palette.primary.copy(alpha = 0.28f),
-                Color.Transparent
-            ),
-            center = center,
-            radius = (maxR * (0.22f + stems.vocal * 0.10f)).coerceAtLeast(8f)
-        ),
-        radius = (maxR * (0.22f + stems.vocal * 0.10f)).coerceAtLeast(8f),
-        center = center
-    )
 }
 
 private fun DrawScope.drawSapphireWisp(

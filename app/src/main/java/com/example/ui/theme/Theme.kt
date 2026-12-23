@@ -23,10 +23,15 @@ private val AppShapes = Shapes(
 fun AAVisualizerTheme(
     themeStyle: AppThemeStyle = AppThemeStyle.DARK_STUDIO,
     accentHex: Long = 0xFF00E5FF,
+    glassEnabled: Boolean = true,
+    glassOpacity: Float = 0.65f,
+    menuAnimationsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val accent = Color(accentHex)
     val secondary = if (accentHex == 0xFF7C4DFF) CyberCyan else ElectricViolet
+    val glassAlpha = (glassOpacity.coerceIn(0.25f, 0.95f) * 0.72f).coerceIn(0.22f, 0.88f)
+    val glassVariantAlpha = (glassAlpha + 0.06f).coerceIn(0.24f, 0.90f)
 
     val colorScheme = when (themeStyle) {
         AppThemeStyle.PURE_OLED -> darkColorScheme(
@@ -37,11 +42,11 @@ fun AAVisualizerTheme(
             tertiary = EmberCoral,
             background = OledBlack,
             onBackground = TextPrimary,
-            surface = OledSurface,
+            surface = if (glassEnabled) OledSurface.copy(alpha = glassAlpha) else OledSurface,
             onSurface = TextPrimary,
-            surfaceVariant = Color(0xFF0F121B),
+            surfaceVariant = if (glassEnabled) Color(0xFF0F121B).copy(alpha = glassVariantAlpha) else Color(0xFF0F121B),
             onSurfaceVariant = TextSecondary,
-            outline = OledOutline
+            outline = if (glassEnabled) Color(0x44FFFFFF) else OledOutline
         )
         AppThemeStyle.GLASS -> darkColorScheme(
             primary = accent,
@@ -51,9 +56,9 @@ fun AAVisualizerTheme(
             tertiary = SignalGreen,
             background = Color(0xFF070A12),
             onBackground = TextPrimary,
-            surface = Color(0xAA131A2C),
+            surface = Color(0xFF131A2C).copy(alpha = glassAlpha.coerceAtMost(0.72f)),
             onSurface = TextPrimary,
-            surfaceVariant = Color(0x881D2742),
+            surfaceVariant = Color(0xFF1D2742).copy(alpha = (glassAlpha * 0.82f).coerceIn(0.20f, 0.62f)),
             onSurfaceVariant = TextSecondary,
             outline = Color(0x55FFFFFF)
         )
@@ -65,11 +70,11 @@ fun AAVisualizerTheme(
             tertiary = SignalGreen,
             background = SkeuoMetal,
             onBackground = TextPrimary,
-            surface = SkeuoPanel,
+            surface = if (glassEnabled) SkeuoPanel.copy(alpha = glassAlpha) else SkeuoPanel,
             onSurface = TextPrimary,
-            surfaceVariant = Color(0xFF28303E),
+            surfaceVariant = if (glassEnabled) Color(0xFF28303E).copy(alpha = glassVariantAlpha) else Color(0xFF28303E),
             onSurfaceVariant = TextSecondary,
-            outline = SkeuoBezel
+            outline = if (glassEnabled) Color(0x48FFFFFF) else SkeuoBezel
         )
         AppThemeStyle.FLAT_MINIMAL -> darkColorScheme(
             primary = accent,
@@ -79,11 +84,11 @@ fun AAVisualizerTheme(
             tertiary = EmberCoral,
             background = FlatBg,
             onBackground = TextPrimary,
-            surface = FlatCard,
+            surface = if (glassEnabled) FlatCard.copy(alpha = glassAlpha) else FlatCard,
             onSurface = TextPrimary,
-            surfaceVariant = Color(0xFF242933),
+            surfaceVariant = if (glassEnabled) Color(0xFF242933).copy(alpha = glassVariantAlpha) else Color(0xFF242933),
             onSurfaceVariant = TextSecondary,
-            outline = Color(0xFF343B48)
+            outline = if (glassEnabled) Color(0x40FFFFFF) else Color(0xFF343B48)
         )
         AppThemeStyle.DARK_STUDIO -> darkColorScheme(
             primary = accent,
@@ -93,15 +98,22 @@ fun AAVisualizerTheme(
             tertiary = SignalGreen,
             background = StudioObsidian,
             onBackground = TextPrimary,
-            surface = StudioSurface,
+            surface = if (glassEnabled) StudioSurface.copy(alpha = glassAlpha) else StudioSurface,
             onSurface = TextPrimary,
-            surfaceVariant = StudioSurfaceElevated,
+            surfaceVariant = if (glassEnabled) StudioSurfaceElevated.copy(alpha = glassVariantAlpha) else StudioSurfaceElevated,
             onSurfaceVariant = TextSecondary,
-            outline = StudioOutline
+            outline = if (glassEnabled) Color(0x45FFFFFF) else StudioOutline
         )
     }
 
-    CompositionLocalProvider(LocalAppThemeStyle provides themeStyle) {
+    CompositionLocalProvider(
+        LocalAppThemeStyle provides themeStyle,
+        com.example.ui.components.LocalGlassStyleConfig provides com.example.ui.components.GlassStyleConfig(
+            enabled = glassEnabled,
+            opacity = glassOpacity.coerceIn(0.25f, 0.95f),
+            animationsEnabled = menuAnimationsEnabled
+        )
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,

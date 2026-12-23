@@ -113,7 +113,7 @@ class RemoteProtocolTest {
             drumSensitivity = 1.75f,
             albumArtVisibility = 0.42f,
             wordZoomLevel = "ZOOM_3X",
-            selectedVideoId = "bundled_radial_fume"
+            selectedVideoId = "bundled_plasma_red"
         )
         val diff = SyncedConfigCodec.diff(base, modified)
         assertEquals(6, diff.size)

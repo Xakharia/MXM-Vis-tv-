@@ -370,12 +370,17 @@ private fun computeArtworkSolverUvRect(
     }
     val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
     val isSplitVu = style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU
-    val isNeonDots = style == VisualizerStyle.STEREO_NEON_DOTS
-    if (isSplitVu || isNeonDots) {
-        val rect = if (isNeonDots) {
-            computeNeonDotsArtRect(stageWidth, stageHeight, artAspect)
-        } else {
-            StereoTiltMath.computeTvCenterAlbumRect(stageWidth, stageHeight, artAspect)
+    val isFramedArtStyle = style == VisualizerStyle.STEREO_NEON_DOTS ||
+        style == VisualizerStyle.STEREO_LED_VERTICAL ||
+        style == VisualizerStyle.STEREO_LED_HORIZONTAL ||
+        style == VisualizerStyle.STEREO_VFD_TAPE
+    if (isSplitVu || isFramedArtStyle) {
+        val rect = when (style) {
+            VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(stageWidth, stageHeight, artAspect)
+            VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(stageWidth, stageHeight, artAspect)
+            VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(stageWidth, stageHeight, artAspect)
+            VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(stageWidth, stageHeight, artAspect)
+            else -> StereoTiltMath.computeTvCenterAlbumRect(stageWidth, stageHeight, artAspect)
         }
         val uMin = (rect.left / stageWidth).coerceIn(0.05f, 0.90f)
         val uMax = (rect.right / stageWidth).coerceIn(uMin + 0.05f, 0.95f)

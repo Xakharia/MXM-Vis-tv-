@@ -565,7 +565,9 @@ fun TvModeARemoteScreen(
                     ) {
                         IconButton(
                             onClick = {
-                                val next = (config.styleIndex - 1 + VisualizerStyle.entries.size) % VisualizerStyle.entries.size
+                                val list = VisualizerStyle.entries
+                                val cur = list.indexOfFirst { it.index == config.styleIndex }.coerceAtLeast(0)
+                                val next = list[(cur - 1 + list.size) % list.size].index
                                 onUpdateConfig { it.copy(styleIndex = next) }
                             },
                             modifier = Modifier.testTag("tv_remote_style_prev_button")
@@ -582,7 +584,9 @@ fun TvModeARemoteScreen(
                         )
                         IconButton(
                             onClick = {
-                                val next = (config.styleIndex + 1) % VisualizerStyle.entries.size
+                                val list = VisualizerStyle.entries
+                                val cur = list.indexOfFirst { it.index == config.styleIndex }.coerceAtLeast(0)
+                                val next = list[(cur + 1) % list.size].index
                                 onUpdateConfig { it.copy(styleIndex = next) }
                             },
                             modifier = Modifier.testTag("tv_remote_style_next_button")

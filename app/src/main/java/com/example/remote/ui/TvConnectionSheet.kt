@@ -119,6 +119,8 @@ fun TvConnectionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f),
         modifier = Modifier.testTag("tv_connection_sheet")
     ) {
         TouchImpactHost(config = touchEffectConfig) {
@@ -440,6 +442,7 @@ fun TvConnectionSheet(
                             label = { Text(stringResource(R.string.tv_pairing_code_label)) },
                             supportingText = { Text(stringResource(R.string.tv_pairing_code_hint)) },
                             singleLine = true,
+                            colors = com.example.ui.components.glassTextFieldColors(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -642,6 +645,7 @@ fun TvConnectionSheet(
                             label = { Text(stringResource(R.string.tv_manual_ip_label)) },
                             singleLine = true,
                             placeholder = { Text("192.168.1.42") },
+                            colors = com.example.ui.components.glassTextFieldColors(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             modifier = Modifier
                                 .weight(0.7f)
@@ -652,6 +656,7 @@ fun TvConnectionSheet(
                             onValueChange = { manualPort = it.filter { ch -> ch.isDigit() }.take(5) },
                             label = { Text(stringResource(R.string.tv_manual_port_label)) },
                             singleLine = true,
+                            colors = com.example.ui.components.glassTextFieldColors(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
                                 .weight(0.3f)

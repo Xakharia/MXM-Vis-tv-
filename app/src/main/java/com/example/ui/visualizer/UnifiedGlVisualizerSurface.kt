@@ -891,8 +891,11 @@ private class UnifiedGlRenderThread(
 
         // Optional album art backdrop inside GL (fit-to-screen, centered, 0%..100%)
         val isSplitVu = style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU
-        val isNeonDots = style == VisualizerStyle.STEREO_NEON_DOTS
-        val isCenteredArtStyle = isSplitVu || isNeonDots
+        val isFramedArtStyle = style == VisualizerStyle.STEREO_NEON_DOTS ||
+            style == VisualizerStyle.STEREO_LED_VERTICAL ||
+            style == VisualizerStyle.STEREO_LED_HORIZONTAL ||
+            style == VisualizerStyle.STEREO_VFD_TAPE
+        val isCenteredArtStyle = isSplitVu || isFramedArtStyle
         val artAlpha = snap.config.effectiveAlbumArtVisibility
         if (!isCenteredArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
             val viewAspect = w.toFloat() / h.toFloat().coerceAtLeast(1f)
@@ -908,9 +911,15 @@ private class UnifiedGlRenderThread(
             GLES20.glUniform2f(blitOffsetLoc, 0f, 0f)
             GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-        } else if (isNeonDots && artAlpha > 0.005f && hasAlbumTexture) {
+        } else if (isFramedArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
             val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
-            val centerRect = computeNeonDotsArtRect(w.toFloat(), h.toFloat(), artAspect)
+            val centerRect = when (style) {
+                VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), artAspect)
+                VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(w.toFloat(), h.toFloat(), artAspect)
+                VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(w.toFloat(), h.toFloat(), artAspect)
+                VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(w.toFloat(), h.toFloat(), artAspect)
+                else -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), artAspect)
+            }
             val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
             val scaleY = (centerRect.height / h.toFloat()).coerceIn(0.05f, 1f)
             val centerUvX = centerRect.center.x / w.toFloat()

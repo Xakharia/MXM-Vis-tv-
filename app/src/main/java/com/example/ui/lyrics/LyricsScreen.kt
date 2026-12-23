@@ -3,6 +3,7 @@ package com.example.ui.lyrics
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import com.example.ui.components.bouncyPopOnEnter
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
@@ -864,7 +865,10 @@ fun LyricsScreen(
                                 )
                                 DropdownMenu(
                                     expanded = showFxMenu,
-                                    onDismissRequest = { showFxMenu = false }
+                                    onDismissRequest = { showFxMenu = false },
+                                    containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
+                                    border = com.example.ui.components.glassBorderStroke(width = 1.dp),
+                                    modifier = Modifier.bouncyPopOnEnter(initialScale = 0.90f, triggerKey = showFxMenu)
                                 ) {
                                     LyricVisualEffect.entries.forEach { fx ->
                                         DropdownMenuItem(
@@ -1028,7 +1032,9 @@ fun LyricsScreen(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showCustomizeSheet = false },
-            sheetState = sheetState
+            sheetState = sheetState,
+            containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
+            scrimColor = Color.Black.copy(alpha = 0.45f)
         ) {
             TouchImpactHost(config = config.toTouchEffectConfig()) {
             LyricsCustomizationSheet(
@@ -1357,31 +1363,10 @@ private fun LyricsListContent(
                                 modifier = Modifier.matchParentSize()
                             )
                         }
-                        AnimatedContent(
+                        com.example.ui.components.FadeBlurAnimatedContent(
                             targetState = shownLine,
-                            contentAlignment = Alignment.Center,
-                            transitionSpec = {
-                                val exitMs = 110
-                                val enterDelay = 115
-                                val enterMs = 180
-                                val fastFadeExit = fadeOut(tween(exitMs, easing = FastOutSlowInEasing))
-                                when (lyricTransitionEffect) {
-                                    LyricTransitionEffect.NORMAL -> EnterTransition.None togetherWith ExitTransition.None
-                                    LyricTransitionEffect.SCROLL_UP -> {
-                                        (slideInVertically(tween(enterMs, delayMillis = enterDelay, easing = FastOutSlowInEasing)) { h -> h / 2 } +
-                                            fadeIn(tween(enterMs, delayMillis = enterDelay))) togetherWith fastFadeExit
-                                    }
-                                    LyricTransitionEffect.SLIDE_RTL -> {
-                                        (slideInHorizontally(tween(enterMs, delayMillis = enterDelay, easing = FastOutSlowInEasing)) { w -> w } +
-                                            fadeIn(tween(enterMs, delayMillis = enterDelay))) togetherWith fastFadeExit
-                                    }
-                                    LyricTransitionEffect.FLOW -> {
-                                        (slideInVertically(tween(enterMs, delayMillis = enterDelay, easing = FastOutSlowInEasing)) { h -> h / 2 } +
-                                            fadeIn(tween(enterMs, delayMillis = enterDelay)) +
-                                            scaleIn(initialScale = 0.94f, animationSpec = tween(enterMs, delayMillis = enterDelay))) togetherWith fastFadeExit
-                                    }
-                                }
-                            },
+                            durationMs = 280,
+                            maxBlurDp = 10f,
                             label = "classicFullscreenLine"
                         ) { currentLine ->
                             val isRtl = remember(currentLine.text) { containsRtlScript(currentLine.text) }
@@ -1743,6 +1728,7 @@ private fun ManualLyricsSearchDialog(
     var artist by remember { mutableStateOf(initialArtist) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
         title = { Text("Search LRCLIB Lyrics") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1750,16 +1736,19 @@ private fun ManualLyricsSearchDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Song title") },
-                    singleLine = true
+                    singleLine = true,
+                    colors = com.example.ui.components.glassTextFieldColors()
                 )
                 OutlinedTextField(
                     value = artist,
                     onValueChange = { artist = it },
                     label = { Text("Artist name") },
-                    singleLine = true
+                    singleLine = true,
+                    colors = com.example.ui.components.glassTextFieldColors()
                 )
             }
         },
+        modifier = Modifier.bouncyPopOnEnter(triggerKey = "manual_lyrics_search"),
         confirmButton = {
             Button(onClick = { if (title.isNotBlank()) onSearch(title, artist) }) { Text("Fetch LRC") }
         },

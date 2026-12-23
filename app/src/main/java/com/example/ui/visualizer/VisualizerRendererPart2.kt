@@ -774,12 +774,13 @@ internal fun DrawScope.drawStereoLedVertical(
     val redLedStart = segCount - 2 // Top 2 LEDs in red (-6 dB .. 0 dB at 3 dB/LED)
 
     val minDim = min(size.width, size.height)
-    val meterHeight = size.height * 0.66f
-    val meterTop = size.height * 0.13f
-    val colWidth = (minDim * 0.14f).coerceIn(24f, size.width * 0.22f)
-    val colGap = (minDim * 0.12f).coerceIn(28f, size.width * 0.18f)
-    val totalWidth = colWidth * 2f + colGap
-    val startX = (size.width - totalWidth) / 2f
+    val layout = computeStereoVertLayout(size.width, size.height)
+    val meterHeight = layout.meterHeight
+    val meterTop = layout.meterTop
+    val colWidth = layout.colWidth
+    val bezelPad = layout.bezelPad
+    val colXs = floatArrayOf(layout.leftX, layout.rightX)
+    val bezelCorner = CornerRadius((bezelPad * 1.4f).coerceIn(6f, 16f))
     val shadowOffset = StereoTiltMath.computeNeedleShadowOffsetPx(
         gravityX = gravityX,
         gravityY = gravityY,
@@ -787,9 +788,9 @@ internal fun DrawScope.drawStereoLedVertical(
         stereo3dEnabled = stereo3dEnabled
     )
 
-    val segGap = (meterHeight * 0.016f).coerceIn(3f, 8f)
+    val segGap = (meterHeight * 0.016f).coerceIn(2f, 8f)
     val segHeight = (meterHeight - segGap * (segCount - 1)) / segCount
-    val corner = CornerRadius(4f, 4f)
+    val corner = CornerRadius(3.5f, 3.5f)
 
     val levels = floatArrayOf(stereo.left, stereo.right)
     val peakVals = floatArrayOf(stereo.leftPeak, stereo.rightPeak)
@@ -809,37 +810,37 @@ internal fun DrawScope.drawStereoLedVertical(
         } else {
             android.graphics.Color.argb(190, 255, 196, 112)
         }
-        modePaint.textSize = (minDim * 0.028f).coerceIn(16f, 24f)
+        modePaint.textSize = (minDim * 0.025f).coerceIn(13f, 22f)
         drawContext.canvas.nativeCanvas.drawText(
             if (stereo.isTrueStereo) "TRUE STEREO L/R • PEAK" else "Stereo • Peak",
             size.width / 2f,
-            meterTop - 22f,
+            (meterTop - bezelPad - 12f).coerceAtLeast(modePaint.textSize + 6f),
             modePaint
         )
     }
 
     for (ch in 0..1) {
-        val x = startX + ch * (colWidth + colGap)
+        val x = colXs[ch]
         if (!isGlowPass) {
             if (stereo3dEnabled) {
                 drawRoundRect(
                     color = Color.Black.copy(alpha = 0.44f),
-                    topLeft = Offset(x - 10f + shadowOffset.x, meterTop - 10f + shadowOffset.y),
-                    size = Size(colWidth + 20f, meterHeight + 20f),
-                    cornerRadius = CornerRadius(16f, 16f)
+                    topLeft = Offset(x - bezelPad + shadowOffset.x, meterTop - bezelPad + shadowOffset.y),
+                    size = Size(colWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
+                    cornerRadius = bezelCorner
                 )
             }
             drawRoundRect(
                 color = Color(0xFF0B0E17).copy(alpha = 0.85f),
-                topLeft = Offset(x - 10f, meterTop - 10f),
-                size = Size(colWidth + 20f, meterHeight + 20f),
-                cornerRadius = CornerRadius(16f, 16f)
+                topLeft = Offset(x - bezelPad, meterTop - bezelPad),
+                size = Size(colWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
+                cornerRadius = bezelCorner
             )
             drawRoundRect(
                 color = Color(0xFF1F2A44),
-                topLeft = Offset(x - 10f, meterTop - 10f),
-                size = Size(colWidth + 20f, meterHeight + 20f),
-                cornerRadius = CornerRadius(16f, 16f),
+                topLeft = Offset(x - bezelPad, meterTop - bezelPad),
+                size = Size(colWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
+                cornerRadius = bezelCorner,
                 style = Stroke(width = 1.5f)
             )
         }
@@ -887,30 +888,19 @@ internal fun DrawScope.drawStereoLedVertical(
 
         if (!isGlowPass) {
             val labelPaint = StereoLedPaints.vertLabelPaint
-            labelPaint.textSize = (minDim * 0.036f).coerceIn(18f, 30f)
-            val labelText = "${labels[ch]}  ${formatDbReadout(dbs[ch])}"
+            labelPaint.textSize = (minDim * 0.030f).coerceIn(13f, 24f)
+            val chTopY = (meterTop - bezelPad - 8f).coerceAtLeast(labelPaint.textSize + 4f)
             drawContext.canvas.nativeCanvas.drawText(
-                labelText,
+                labels[ch],
                 x + colWidth / 2f,
-                meterTop + meterHeight + labelPaint.textSize + 16f,
+                chTopY,
                 labelPaint
             )
-        }
-    }
-
-    if (!isGlowPass) {
-        val tickPaint = StereoLedPaints.tickPaint
-        tickPaint.textSize = (minDim * 0.025f).coerceIn(14f, 22f)
-        val tickDbs = intArrayOf(0, -6, -12, -24, -36, -48)
-        val centerX = size.width / 2f
-        for (tick in tickDbs) {
-            val norm = ((tick + 48f) / 48f).coerceIn(0f, 1f)
-            val tickY = meterTop + meterHeight - norm * meterHeight + tickPaint.textSize * 0.35f
             drawContext.canvas.nativeCanvas.drawText(
-                tick.toString(),
-                centerX,
-                tickY,
-                tickPaint
+                formatDbReadout(dbs[ch]),
+                x + colWidth / 2f,
+                meterTop + meterHeight + bezelPad + labelPaint.textSize + 6f,
+                labelPaint
             )
         }
     }
@@ -933,14 +923,13 @@ internal fun DrawScope.drawStereoLedHorizontal(
     val redLedStart = segCount - 2 // Top (rightmost) 2 LEDs in red
 
     val minDim = min(size.width, size.height)
-    val labelMargin = (minDim * 0.065f).coerceIn(26f, 46f)
-    val dbMargin = (minDim * 0.17f).coerceIn(74f, 120f)
-    val meterWidth = (size.width * 0.86f - labelMargin - dbMargin).coerceAtLeast(110f)
-    val meterLeft = (size.width - meterWidth - dbMargin + labelMargin) / 2f
-    val rowHeight = (minDim * 0.125f).coerceIn(22f, size.height * 0.21f)
-    val rowGap = (minDim * 0.07f).coerceIn(14f, size.height * 0.14f)
-    val totalHeight = rowHeight * 2f + rowGap
-    val startY = (size.height - totalHeight) / 2f + minDim * 0.02f
+    val layout = computeStereoHorizLayout(size.width, size.height)
+    val meterLeft = layout.meterLeft
+    val meterWidth = layout.meterWidth
+    val rowHeight = layout.rowHeight
+    val bezelPad = layout.bezelPad
+    val rowYs = floatArrayOf(layout.topRowY, layout.bottomRowY)
+    val bezelCorner = CornerRadius((bezelPad * 1.4f).coerceIn(6f, 14f))
     val shadowOffset = StereoTiltMath.computeNeedleShadowOffsetPx(
         gravityX = gravityX,
         gravityY = gravityY,
@@ -948,9 +937,9 @@ internal fun DrawScope.drawStereoLedHorizontal(
         stereo3dEnabled = stereo3dEnabled
     )
 
-    val segGap = (meterWidth * 0.012f).coerceIn(3f, 8f)
+    val segGap = (meterWidth * 0.012f).coerceIn(2f, 8f)
     val segWidth = (meterWidth - segGap * (segCount - 1)) / segCount
-    val corner = CornerRadius(4f, 4f)
+    val corner = CornerRadius(3.5f, 3.5f)
 
     val levels = floatArrayOf(stereo.left, stereo.right)
     val peakVals = floatArrayOf(stereo.leftPeak, stereo.rightPeak)
@@ -970,37 +959,37 @@ internal fun DrawScope.drawStereoLedHorizontal(
         } else {
             android.graphics.Color.argb(190, 255, 196, 112)
         }
-        modePaint.textSize = (minDim * 0.028f).coerceIn(16f, 24f)
+        modePaint.textSize = (minDim * 0.024f).coerceIn(12f, 20f)
         drawContext.canvas.nativeCanvas.drawText(
             if (stereo.isTrueStereo) "TRUE STEREO L/R • PEAK" else "Stereo • Peak",
             size.width / 2f,
-            startY - 26f,
+            (layout.topRowY - bezelPad - 10f).coerceAtLeast(modePaint.textSize + 4f),
             modePaint
         )
     }
 
     for (ch in 0..1) {
-        val y = startY + ch * (rowHeight + rowGap)
+        val y = rowYs[ch]
         if (!isGlowPass) {
             if (stereo3dEnabled) {
                 drawRoundRect(
                     color = Color.Black.copy(alpha = 0.44f),
-                    topLeft = Offset(meterLeft - 10f + shadowOffset.x, y - 10f + shadowOffset.y),
-                    size = Size(meterWidth + 20f, rowHeight + 20f),
-                    cornerRadius = CornerRadius(12f, 12f)
+                    topLeft = Offset(meterLeft - bezelPad + shadowOffset.x, y - bezelPad + shadowOffset.y),
+                    size = Size(meterWidth + bezelPad * 2f, rowHeight + bezelPad * 2f),
+                    cornerRadius = bezelCorner
                 )
             }
             drawRoundRect(
                 color = Color(0xFF0B0E17).copy(alpha = 0.85f),
-                topLeft = Offset(meterLeft - 10f, y - 10f),
-                size = Size(meterWidth + 20f, rowHeight + 20f),
-                cornerRadius = CornerRadius(12f, 12f)
+                topLeft = Offset(meterLeft - bezelPad, y - bezelPad),
+                size = Size(meterWidth + bezelPad * 2f, rowHeight + bezelPad * 2f),
+                cornerRadius = bezelCorner
             )
             drawRoundRect(
                 color = Color(0xFF1F2A44),
-                topLeft = Offset(meterLeft - 10f, y - 10f),
-                size = Size(meterWidth + 20f, rowHeight + 20f),
-                cornerRadius = CornerRadius(12f, 12f),
+                topLeft = Offset(meterLeft - bezelPad, y - bezelPad),
+                size = Size(meterWidth + bezelPad * 2f, rowHeight + bezelPad * 2f),
+                cornerRadius = bezelCorner,
                 style = Stroke(width = 1.5f)
             )
         }
@@ -1048,11 +1037,11 @@ internal fun DrawScope.drawStereoLedHorizontal(
 
         if (!isGlowPass) {
             val labelPaint = StereoLedPaints.horizLabelPaint
-            labelPaint.textSize = (minDim * 0.042f).coerceIn(20f, 34f)
+            labelPaint.textSize = (minDim * 0.036f).coerceIn(15f, 28f)
             drawContext.canvas.nativeCanvas.drawText(
                 labels[ch],
-                meterLeft - 20f,
-                y + rowHeight * 0.65f,
+                meterLeft - bezelPad - 10f,
+                y + rowHeight * 0.68f,
                 labelPaint
             )
 
@@ -1062,11 +1051,11 @@ internal fun DrawScope.drawStereoLedHorizontal(
             } else {
                 android.graphics.Color.argb(230, 195, 220, 250)
             }
-            dbPaint.textSize = (minDim * 0.032f).coerceIn(16f, 26f)
+            dbPaint.textSize = (minDim * 0.026f).coerceIn(11f, 22f)
             drawContext.canvas.nativeCanvas.drawText(
                 formatDbReadout(dbs[ch]),
-                meterLeft + meterWidth + 20f,
-                y + rowHeight * 0.64f,
+                meterLeft + meterWidth + bezelPad + 8f,
+                y + rowHeight * 0.66f,
                 dbPaint
             )
         }

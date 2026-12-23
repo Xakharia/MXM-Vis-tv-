@@ -311,7 +311,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Visualizer config & Favorites
     fun selectVisualizerStyle(index: Int) {
         viewModelScope.launch {
-            repo.updateVisualizerConfig { it.copy(styleIndex = index.coerceIn(0, VisualizerStyle.entries.lastIndex)) }
+            val safeIndex = if (VisualizerStyle.entries.any { it.index == index }) {
+                index
+            } else {
+                VisualizerStyle.CLASSIC_BARS.index
+            }
+            repo.updateVisualizerConfig { it.copy(styleIndex = safeIndex) }
         }
     }
 

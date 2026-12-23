@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashSwitch
+import com.example.ui.components.bouncyPopOnEnter
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -96,13 +97,15 @@ internal fun DepthStageSettingsSection(
     localInfo?.let { (title, desc) ->
         AlertDialog(
             onDismissRequest = { localInfo = null },
+            containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
             title = { Text(title) },
             text = { Text(desc) },
             confirmButton = {
                 TextButton(onClick = { localInfo = null }) {
                     Text("OK")
                 }
-            }
+            },
+            modifier = Modifier.bouncyPopOnEnter(triggerKey = title)
         )
     }
 

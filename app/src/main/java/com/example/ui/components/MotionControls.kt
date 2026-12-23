@@ -193,6 +193,18 @@ fun SquashFilterChip(
         )
     }
 
+    val glass = LocalGlassStyleConfig.current
+    val resolvedColors = if (glass.enabled && colors == FilterChipDefaults.filterChipColors()) {
+        val alpha = (glass.opacity.coerceIn(0.25f, 0.95f) * 0.45f).coerceIn(0.16f, 0.50f)
+        FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha),
+            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = (alpha + 0.14f).coerceAtMost(0.45f))
+        )
+    } else colors
+    val resolvedBorder = if (glass.enabled && border == FilterChipDefaults.filterChipBorder(enabled, selected)) {
+        glassBorderStroke(width = 1.dp, accent = if (selected) MaterialTheme.colorScheme.primary else null, selected = selected)
+    } else border
+
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -201,8 +213,8 @@ fun SquashFilterChip(
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         shape = shape,
-        colors = colors,
-        border = border,
+        colors = resolvedColors,
+        border = resolvedBorder,
         interactionSource = resolvedInteraction,
         modifier = modifier.graphicsLayer {
             val s = squash.value
@@ -258,6 +270,17 @@ fun <T> GlidingPillTabBar(
         )
     }
 
+    val glass = LocalGlassStyleConfig.current
+    val effectiveTrackColor = if (glass.enabled) {
+        trackColor.copy(alpha = (glass.opacity.coerceIn(0.25f, 0.95f) * 0.46f).coerceIn(0.16f, 0.52f))
+    } else trackColor
+    val effectiveTrackBorder = if (glass.enabled) {
+        Color.White.copy(alpha = (0.14f + glass.opacity * 0.14f).coerceIn(0.14f, 0.34f))
+    } else trackBorderColor
+    val effectiveIndicatorColor = if (glass.enabled) {
+        indicatorColor.copy(alpha = (indicatorColor.alpha + 0.08f).coerceAtMost(0.42f))
+    } else indicatorColor
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -265,17 +288,21 @@ fun <T> GlidingPillTabBar(
             .height(48.dp)
             .alpha(if (enabled) 1f else 0.5f)
             .clip(outerShape)
-            .background(trackColor, outerShape)
-            .border(1.dp, trackBorderColor, outerShape)
+            .background(effectiveTrackColor, outerShape)
+            .border(1.dp, effectiveTrackBorder, outerShape)
             .padding(trackPadding)
     ) {
         val segmentWidth = maxWidth / items.size
         val indicatorOffset by animateDpAsState(
             targetValue = segmentWidth * selectedIndex,
-            animationSpec = spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMediumLow
-            ),
+            animationSpec = if (glass.animationsEnabled) {
+                spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            } else {
+                tween(durationMillis = 0)
+            },
             label = "pill_glide_offset"
         )
 
@@ -291,7 +318,7 @@ fun <T> GlidingPillTabBar(
                     scaleY = 1f - 0.08f * s
                 }
                 .clip(pillShape)
-                .background(indicatorColor, pillShape)
+                .background(effectiveIndicatorColor, pillShape)
                 .border(1.dp, indicatorBorderColor, pillShape)
         )
 

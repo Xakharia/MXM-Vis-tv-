@@ -42,7 +42,6 @@ enum class VisualizerStyle(
     GAUSSIAN_3D_SPLAT(17, "Gaussian 3D Splat", VisualizerCategory.DEPTH, "OpenGL 3D volumetric Gaussian splatting from album art depth"),
     STEREO_NEON_DOTS(18, "Neon Dots Stereo", VisualizerCategory.RETRO, "Vertical tapered neon dot bars (Cyan Left, Amber Right)"),
     STEREO_VFD_TAPE(19, "Tape Deck VFD", VisualizerCategory.RETRO, "Fluorescent ice-cyan & red -40 to +10 dB twin horizontal peak meter"),
-    RADIAL_FUME(21, "Radial Fume", VisualizerCategory.PSYCHEDELIC, "Radial cymatic fume ripples reacting to bass, snare, hi-hat & vocals"),
     SAPPHIRE_WISP(22, "Sapphire Wisp", VisualizerCategory.RADIAL, "Symmetrical sapphire wisp energy portal reacting to bass, snare, hi-hat & vocals");
 
     val isStereoMeter: Boolean
@@ -66,7 +65,7 @@ enum class VisualizerStyle(
         get() = this == DEPTH_STAGE || this == GAUSSIAN_3D_SPLAT
 
     val isReactiveStemStyle: Boolean
-        get() = this == RADIAL_FUME || this == SAPPHIRE_WISP
+        get() = this == SAPPHIRE_WISP
 
     val supportsGlowBlur: Boolean
         get() = !isVideoBackground && !isDepthStage && !isGaussianSplat
@@ -106,13 +105,6 @@ val BUNDLED_VISUALIZER_VIDEOS: List<VisualizerVideoItem> = listOf(
         isBundled = true,
         rawResName = "video_plasma_red",
         durationMs = 6000L
-    ),
-    VisualizerVideoItem(
-        id = "bundled_radial_fume",
-        title = "Radial Fume",
-        isBundled = true,
-        rawResName = "video_radial_fume",
-        durationMs = 8000L
     ),
     VisualizerVideoItem(
         id = "bundled_sapphire_wisp",
@@ -408,6 +400,9 @@ data class VisualizerConfig(
     val playerMenuGlassEnabled: Boolean = true,
     val unfocusedMenuBlurEnabled: Boolean = true,
     val unfocusedMenuBlurDp: Float = 8f,
+    val glassEffectEnabled: Boolean = true,
+    val glassOpacity: Float = 0.65f,
+    val menuAnimationsEnabled: Boolean = true,
     val sandPhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 1.0f, opacity = 0.78f),
     val firePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.55f, opacity = 0.45f),
     val smokePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.85f, opacity = 0.80f),

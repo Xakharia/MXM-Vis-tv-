@@ -80,6 +80,9 @@ class UserPreferencesRepository(private val context: Context) {
         val PLAYER_MENU_GLASS_ENABLED = booleanPreferencesKey("player_menu_glass_enabled")
         val UNFOCUSED_MENU_BLUR_ENABLED = booleanPreferencesKey("unfocused_menu_blur_enabled")
         val UNFOCUSED_MENU_BLUR_DP = floatPreferencesKey("unfocused_menu_blur_dp")
+        val GLASS_EFFECT_ENABLED = booleanPreferencesKey("glass_effect_enabled")
+        val GLASS_OPACITY = floatPreferencesKey("glass_opacity")
+        val MENU_ANIMATIONS_ENABLED = booleanPreferencesKey("menu_animations_enabled")
         val SAND_AMOUNT = floatPreferencesKey("sand_amount")
         val SAND_WEIGHT = floatPreferencesKey("sand_weight")
         val SAND_THICKNESS = floatPreferencesKey("sand_thickness")
@@ -235,6 +238,9 @@ class UserPreferencesRepository(private val context: Context) {
             playerMenuGlassEnabled = prefs[Keys.PLAYER_MENU_GLASS_ENABLED] ?: true,
             unfocusedMenuBlurEnabled = prefs[Keys.UNFOCUSED_MENU_BLUR_ENABLED] ?: true,
             unfocusedMenuBlurDp = (prefs[Keys.UNFOCUSED_MENU_BLUR_DP] ?: 8f).coerceIn(0f, 20f),
+            glassEffectEnabled = prefs[Keys.GLASS_EFFECT_ENABLED] ?: true,
+            glassOpacity = (prefs[Keys.GLASS_OPACITY] ?: 0.65f).coerceIn(0.25f, 0.95f),
+            menuAnimationsEnabled = prefs[Keys.MENU_ANIMATIONS_ENABLED] ?: true,
             sandPhysics = MaterialPhysicsConfig(
                 amount = (prefs[Keys.SAND_AMOUNT] ?: 1.0f).coerceIn(0.1f, 1.5f),
                 weight = (prefs[Keys.SAND_WEIGHT] ?: 1.0f).coerceIn(0.2f, 2.5f),
@@ -401,6 +407,9 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.PLAYER_MENU_GLASS_ENABLED] = updated.playerMenuGlassEnabled
             prefs[Keys.UNFOCUSED_MENU_BLUR_ENABLED] = updated.unfocusedMenuBlurEnabled
             prefs[Keys.UNFOCUSED_MENU_BLUR_DP] = updated.unfocusedMenuBlurDp.coerceIn(0f, 20f)
+            prefs[Keys.GLASS_EFFECT_ENABLED] = updated.glassEffectEnabled
+            prefs[Keys.GLASS_OPACITY] = updated.glassOpacity.coerceIn(0.25f, 0.95f)
+            prefs[Keys.MENU_ANIMATIONS_ENABLED] = updated.menuAnimationsEnabled
             prefs[Keys.SAND_AMOUNT] = updated.sandPhysics.amount.coerceIn(0.1f, 1.5f)
             prefs[Keys.SAND_WEIGHT] = updated.sandPhysics.weight.coerceIn(0.2f, 2.5f)
             prefs[Keys.SAND_THICKNESS] = updated.sandPhysics.thickness.coerceIn(0.2f, 2.0f)

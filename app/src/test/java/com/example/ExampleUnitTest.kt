@@ -63,6 +63,12 @@ import com.example.model.RenderEngineMode
 import com.example.model.SandBassPulseMode
 import com.example.ui.lyrics.Lyric3dTiltMath
 import com.example.ui.lyrics.containsRtlScript
+import com.example.ui.visualizer.computeStereoHorizArtRect
+import com.example.ui.visualizer.computeStereoHorizLayout
+import com.example.ui.visualizer.computeStereoVertArtRect
+import com.example.ui.visualizer.computeStereoVertLayout
+import com.example.ui.visualizer.computeTapeDeckArtRect
+import com.example.ui.visualizer.computeTapeDeckLayout
 import com.example.ui.lyrics.easeInOutCubic
 import com.example.ui.lyrics.resolveBigLyricColors
 import com.example.ui.lyrics.resolveKineticArtworkNeonColors
@@ -111,10 +117,10 @@ import kotlin.math.sin
 class ExampleUnitTest {
 
     @Test
-    fun visualizerCollectionHas22UniqueStylesAndFavoritesFilteringWorks() {
+    fun visualizerCollectionHas21UniqueStylesAndFavoritesFilteringWorks() {
         val styles = VisualizerStyle.entries
-        assertEquals(22, styles.size)
-        assertEquals(22, styles.map { it.index }.distinct().size)
+        assertEquals(21, styles.size)
+        assertEquals(21, styles.map { it.index }.distinct().size)
         assertEquals(VisualizerStyle.STEREO_LED_VERTICAL, styles[11])
         assertEquals(VisualizerStyle.STEREO_LED_HORIZONTAL, styles[12])
         assertEquals(VisualizerStyle.VFD_STEREO_VU, styles[13])
@@ -124,20 +130,16 @@ class ExampleUnitTest {
         assertEquals(VisualizerStyle.GAUSSIAN_3D_SPLAT, styles[17])
         assertEquals(VisualizerStyle.STEREO_NEON_DOTS, styles[18])
         assertEquals(VisualizerStyle.STEREO_VFD_TAPE, styles[19])
-        assertEquals(VisualizerStyle.RADIAL_FUME, styles[20])
-        assertEquals(VisualizerStyle.SAPPHIRE_WISP, styles[21])
-        assertEquals(21, VisualizerStyle.RADIAL_FUME.index)
+        assertEquals(VisualizerStyle.SAPPHIRE_WISP, styles[20])
         assertEquals(22, VisualizerStyle.SAPPHIRE_WISP.index)
-        assertEquals(VisualizerStyle.RADIAL_FUME, VisualizerConfig(styleIndex = 21).activeStyle)
+        assertEquals(VisualizerStyle.CLASSIC_BARS, VisualizerConfig(styleIndex = 21).activeStyle)
         assertEquals(VisualizerStyle.SAPPHIRE_WISP, VisualizerConfig(styleIndex = 22).activeStyle)
         assertEquals(VisualizerStyle.CLASSIC_BARS, VisualizerConfig(styleIndex = 20).activeStyle)
         assertEquals(VisualizerCategory.VIDEO, VisualizerStyle.VIDEO_BACKGROUND.category)
         assertEquals(VisualizerCategory.DEPTH, VisualizerStyle.DEPTH_STAGE.category)
         assertEquals(VisualizerCategory.RETRO, VisualizerStyle.STEREO_NEON_DOTS.category)
         assertEquals(VisualizerCategory.RETRO, VisualizerStyle.STEREO_VFD_TAPE.category)
-        assertEquals(VisualizerCategory.PSYCHEDELIC, VisualizerStyle.RADIAL_FUME.category)
         assertEquals(VisualizerCategory.RADIAL, VisualizerStyle.SAPPHIRE_WISP.category)
-        assertTrue(VisualizerStyle.RADIAL_FUME.isReactiveStemStyle)
         assertTrue(VisualizerStyle.SAPPHIRE_WISP.isReactiveStemStyle)
         assertTrue(VisualizerStyle.STEREO_NEON_DOTS.isStereoMeter)
         assertTrue(VisualizerStyle.STEREO_VFD_TAPE.isStereoMeter)
@@ -169,13 +171,13 @@ class ExampleUnitTest {
         assertTrue(styles.none { it.name in removedNames })
 
         val cfgAll = VisualizerConfig(favoriteStyleIndices = setOf(2, 5, 14, 16, 20), favoritesOnlyMode = false)
-        assertEquals(22, cfgAll.displayableStyles().size)
+        assertEquals(21, cfgAll.displayableStyles().size)
 
         val cfgFavOnly = cfgAll.copy(favoritesOnlyMode = true)
         assertEquals(listOf(2, 5, 14, 16), cfgFavOnly.displayableStyles().map { it.index })
 
         val cfgEmptyFavFallback = VisualizerConfig(favoriteStyleIndices = emptySet(), favoritesOnlyMode = true)
-        assertEquals(22, cfgEmptyFavFallback.displayableStyles().size)
+        assertEquals(21, cfgEmptyFavFallback.displayableStyles().size)
     }
 
     @Test
@@ -276,8 +278,7 @@ class ExampleUnitTest {
 
     @Test
     fun bundledAndUserVideoItemsSerializeAndResolveProperly() {
-        assertEquals(4, BUNDLED_VISUALIZER_VIDEOS.size)
-        assertTrue(BUNDLED_VISUALIZER_VIDEOS.any { it.id == "bundled_radial_fume" && it.title == "Radial Fume" })
+        assertEquals(3, BUNDLED_VISUALIZER_VIDEOS.size)
         assertTrue(BUNDLED_VISUALIZER_VIDEOS.any { it.id == "bundled_sapphire_wisp" && it.title == "Sapphire Wisp" })
         val userItems = listOf(
             VisualizerVideoItem(
@@ -292,7 +293,7 @@ class ExampleUnitTest {
         assertEquals(userItems, decoded)
 
         val cfg = VisualizerConfig(userVideos = decoded, selectedVideoId = "user_1")
-        assertEquals(5, cfg.allAvailableVideos().size)
+        assertEquals(4, cfg.allAvailableVideos().size)
         assertEquals("My Neon Loop", cfg.activeVideo().title)
 
         val fallbackCfg = cfg.copy(selectedVideoId = "missing_id")
@@ -2022,7 +2023,7 @@ class ExampleUnitTest {
             hat = 0.65f,
             vocal = 0.75f
         )
-        val allOn = computeReactiveStemLevels(fullFrame, VisualizerConfig(styleIndex = VisualizerStyle.RADIAL_FUME.index))
+        val allOn = computeReactiveStemLevels(fullFrame, VisualizerConfig(styleIndex = VisualizerStyle.SAPPHIRE_WISP.index))
         assertTrue(allOn.bass > 0.5f && allOn.snare > 0.5f && allOn.hiHat > 0.5f && allOn.vocal > 0.5f)
 
         val vocalsOnly = computeReactiveStemLevels(
@@ -2042,18 +2043,14 @@ class ExampleUnitTest {
 
         // Color modes: Video Original vs Album Art vs Manual
         assertEquals(ReactiveVisualizerColorMode.VIDEO_ORIGINAL, VisualizerConfig().reactiveColorMode)
-        val fumeOriginal = resolveEffectiveVisualizerPalette(
-            VisualizerConfig(styleIndex = VisualizerStyle.RADIAL_FUME.index, brightness = 1f, transparency = 1f)
-        )
         val wispOriginal = resolveEffectiveVisualizerPalette(
             VisualizerConfig(styleIndex = VisualizerStyle.SAPPHIRE_WISP.index, brightness = 1f, transparency = 1f)
         )
-        assertTrue("Radial Fume original preserves slate-teal hue", fumeOriginal.primary.green > fumeOriginal.primary.red)
         assertTrue("Sapphire Wisp original preserves deep sapphire-blue hue", wispOriginal.primary.blue > wispOriginal.primary.red * 2f)
 
         val albumOverride = resolveEffectiveVisualizerPalette(
             VisualizerConfig(
-                styleIndex = VisualizerStyle.RADIAL_FUME.index,
+                styleIndex = VisualizerStyle.SAPPHIRE_WISP.index,
                 reactiveColorMode = ReactiveVisualizerColorMode.ALBUM_ART,
                 brightness = 1f,
                 transparency = 1f
@@ -2073,6 +2070,30 @@ class ExampleUnitTest {
             )
         )
         assertTrue("Manual mode applies user manual green color", manualOverride.primary.green > 0.85f && manualOverride.primary.red < 0.1f)
+    }
+
+    @Test
+    fun stereoLedAndTapeDeckLayoutsFrameAlbumArtworkWithoutOverlap() {
+        val viewports = listOf(1080f to 2400f, 1920f to 1080f, 1200f to 900f)
+        for ((w, h) in viewports) {
+            val vert = computeStereoVertLayout(w, h)
+            val vertArt = computeStereoVertArtRect(w, h, 1f)
+            assertTrue("Vert L bezel left of art on ${w}x$h", vert.leftX + vert.colWidth + vert.bezelPad < vertArt.left)
+            assertTrue("Vert R bezel right of art on ${w}x$h", vert.rightX - vert.bezelPad > vertArt.right)
+            assertTrue("Vert art positive size on ${w}x$h", vertArt.width > 0f && vertArt.height > 0f)
+
+            val horiz = computeStereoHorizLayout(w, h)
+            val horizArt = computeStereoHorizArtRect(w, h, 1f)
+            assertTrue("Horiz L bezel above art on ${w}x$h", horiz.topRowY + horiz.rowHeight + horiz.bezelPad < horizArt.top)
+            assertTrue("Horiz R bezel below art on ${w}x$h", horiz.bottomRowY - horiz.bezelPad > horizArt.bottom)
+            assertTrue("Horiz art positive size on ${w}x$h", horizArt.width > 0f && horizArt.height > 0f)
+
+            val tape = computeTapeDeckLayout(w, h)
+            val tapeArt = computeTapeDeckArtRect(w, h, 1f)
+            assertTrue("Tape art strictly above scale on ${w}x$h", tapeArt.bottom < tape.scaleBaselineY)
+            assertTrue("Tape meter in bottom half on ${w}x$h", tape.topBarY > h * 0.5f)
+            assertTrue("Tape footer inside viewport on ${w}x$h", tape.footerBaselineY < h)
+        }
     }
 
     @Test
@@ -2562,5 +2583,31 @@ class ExampleUnitTest {
 
         assertTrue("ES3 needle shader supports uDrawMode", com.example.ui.visualizer.UnifiedGlShaders.STEREO_NEEDLE_FRAGMENT_SHADER_ES3.contains("uDrawMode"))
         assertTrue("ES2 needle shader supports uDrawMode", com.example.ui.visualizer.UnifiedGlShaders.STEREO_NEEDLE_FRAGMENT_SHADER_ES2.contains("uDrawMode"))
+    }
+
+    @Test
+    fun glassAndMenuAnimationSettingsSyncAndClampCorrectly() {
+        val base = VisualizerConfig()
+        assertTrue("Glass effect defaults on", base.glassEffectEnabled)
+        assertTrue("Menu animations default on", base.menuAnimationsEnabled)
+        assertEquals(0.65f, base.glassOpacity, 0.001f)
+
+        val custom = base.copy(
+            glassEffectEnabled = false,
+            glassOpacity = 0.42f,
+            menuAnimationsEnabled = false
+        )
+        val synced = custom.toSyncedConfig()
+        val encoded = com.example.remote.SyncedConfigCodec.toMap(synced)
+        val decoded = com.example.remote.SyncedConfigCodec.fromMap(encoded)
+        val applied = base.applySyncedConfig(decoded)
+        assertEquals(false, applied.glassEffectEnabled)
+        assertEquals(0.42f, applied.glassOpacity, 0.001f)
+        assertEquals(false, applied.menuAnimationsEnabled)
+
+        val clampedLow = base.applySyncedConfig(decoded.copy(glassOpacity = 0.01f))
+        assertEquals(0.25f, clampedLow.glassOpacity, 0.001f)
+        val clampedHigh = base.applySyncedConfig(decoded.copy(glassOpacity = 2.0f))
+        assertEquals(0.95f, clampedHigh.glassOpacity, 0.001f)
     }
 }

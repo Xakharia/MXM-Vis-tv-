@@ -105,7 +105,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("play_pause_button").assertDoesNotExist()
         composeRule.onNodeWithTag("visualizer_cast_tv_button").assertDoesNotExist()
-        composeRule.onNodeWithText("Visualizer Styles (22)").assertIsDisplayed()
+        composeRule.onNodeWithText("Visualizer Styles (21)").assertIsDisplayed()
         composeRule.onNodeWithTag("favorites_only_chip")
             .scrollToWithClock(composeRule)
             .assertIsDisplayed()
@@ -116,8 +116,8 @@ class ExampleRobolectricTest {
             .scrollToWithClock(composeRule)
             .assertIsDisplayed()
 
-        // Select Radial Fume (index 21) -> stem trigger & color options appear
-        composeRule.onNodeWithTag("visualizer_style_21")
+        // Select Sapphire Wisp (index 22) -> stem trigger & color options appear
+        composeRule.onNodeWithTag("visualizer_style_22")
             .scrollToWithClock(composeRule)
             .performClick()
         composeRule.waitUntil(timeoutMillis = 5000) {

@@ -295,7 +295,6 @@ object VideoLibraryManager {
     fun resolveRawResId(rawResName: String?): Int? = when (rawResName) {
         "video_storm_blue" -> R.raw.video_storm_blue
         "video_plasma_red" -> R.raw.video_plasma_red
-        "video_radial_fume" -> R.raw.video_radial_fume
         "video_sapphire_wisp" -> R.raw.video_sapphire_wisp
         else -> null
     }

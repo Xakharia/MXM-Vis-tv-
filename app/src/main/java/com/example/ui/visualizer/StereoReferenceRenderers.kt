@@ -127,6 +127,248 @@ internal fun computeNeonDotsArtRect(
     return androidx.compose.ui.geometry.Rect(left, top, left + drawW, top + drawH)
 }
 
+internal fun fitRectCenteredInBox(
+    boxLeft: Float,
+    boxTop: Float,
+    boxRight: Float,
+    boxBottom: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val boxW = (boxRight - boxLeft).coerceAtLeast(1f)
+    val boxH = (boxBottom - boxTop).coerceAtLeast(1f)
+    val safeAspect = artworkAspect.coerceIn(0.4f, 2.5f)
+    val boxAspect = boxW / boxH
+    val drawW: Float
+    val drawH: Float
+    if (safeAspect >= boxAspect) {
+        drawW = boxW
+        drawH = drawW / safeAspect
+    } else {
+        drawH = boxH
+        drawW = drawH * safeAspect
+    }
+    val left = boxLeft + (boxW - drawW) * 0.5f
+    val top = boxTop + (boxH - drawH) * 0.5f
+    return androidx.compose.ui.geometry.Rect(left, top, left + drawW, top + drawH)
+}
+
+internal data class StereoVertLayout(
+    val leftX: Float,
+    val rightX: Float,
+    val colWidth: Float,
+    val meterTop: Float,
+    val meterHeight: Float,
+    val bezelPad: Float,
+    val artLeft: Float,
+    val artTop: Float,
+    val artRight: Float,
+    val artBottom: Float,
+    val isPortrait: Boolean
+)
+
+/**
+ * Shared height-relative layout for Stereo LED Vertical (style 11) so GL, Canvas, centered
+ * artwork, and smoke obstacles match identically with L/R columns flanking the album image.
+ */
+internal fun computeStereoVertLayout(width: Float, height: Float): StereoVertLayout {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val aspect = safeW / safeH
+    val minDimH = min(aspect, 1.0f)
+    val isPortrait = aspect < 1.0f
+
+    val halfH = if (isPortrait) 0.31f else 0.34f
+    val colW = if (isPortrait) aspect * 0.088f else minDimH * 0.085f
+    val bezelPad = colW * 0.20f
+    val innerGap = minDimH * 0.028f
+    val colCenterOffset = if (isPortrait) {
+        val outerMargin = aspect * 0.035f
+        aspect * 0.5f - outerMargin - bezelPad - colW * 0.5f
+    } else {
+        val artSlotHalfW = min(0.34f, aspect * 0.26f)
+        min(
+            artSlotHalfW + innerGap + bezelPad + colW * 0.5f,
+            aspect * 0.5f - bezelPad - 0.008f - colW * 0.5f
+        )
+    }
+    val artHalfW = if (isPortrait) {
+        (colCenterOffset - colW * 0.5f - bezelPad - innerGap).coerceAtLeast(aspect * 0.10f)
+    } else {
+        min(min(0.34f, aspect * 0.26f), (colCenterOffset - colW * 0.5f - bezelPad - innerGap).coerceAtLeast(aspect * 0.10f))
+    }
+
+    val colWidthPx = colW * safeH
+    val bezelPadPx = bezelPad * safeH
+    val meterHeightPx = halfH * 2f * safeH
+    val meterTopPx = (safeH - meterHeightPx) * 0.5f
+    val leftCenterX = safeW * 0.5f - colCenterOffset * safeH
+    val rightCenterX = safeW * 0.5f + colCenterOffset * safeH
+    val artHalfWPx = artHalfW * safeH
+    return StereoVertLayout(
+        leftX = leftCenterX - colWidthPx * 0.5f,
+        rightX = rightCenterX - colWidthPx * 0.5f,
+        colWidth = colWidthPx,
+        meterTop = meterTopPx,
+        meterHeight = meterHeightPx,
+        bezelPad = bezelPadPx,
+        artLeft = safeW * 0.5f - artHalfWPx,
+        artTop = meterTopPx,
+        artRight = safeW * 0.5f + artHalfWPx,
+        artBottom = meterTopPx + meterHeightPx,
+        isPortrait = isPortrait
+    )
+}
+
+internal fun computeStereoVertArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val l = computeStereoVertLayout(width, height)
+    return fitRectCenteredInBox(l.artLeft, l.artTop, l.artRight, l.artBottom, artworkAspect)
+}
+
+internal data class StereoHorizLayout(
+    val meterLeft: Float,
+    val meterWidth: Float,
+    val topRowY: Float,
+    val bottomRowY: Float,
+    val rowHeight: Float,
+    val bezelPad: Float,
+    val artLeft: Float,
+    val artTop: Float,
+    val artRight: Float,
+    val artBottom: Float,
+    val isPortrait: Boolean
+)
+
+/**
+ * Shared height-relative layout for Stereo LED Horizontal (style 12) placing the L bar above
+ * and the R bar below the centered album artwork.
+ */
+internal fun computeStereoHorizLayout(width: Float, height: Float): StereoHorizLayout {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val aspect = safeW / safeH
+    val isPortrait = aspect < 1.0f
+
+    val meterW = if (isPortrait) aspect * 0.68f else min(aspect * 0.62f, 1.05f)
+    val rowH = if (isPortrait) aspect * 0.105f else 0.074f
+    val bezelPad = rowH * 0.22f
+    val innerGap = if (isPortrait) aspect * 0.048f else 0.038f
+    val artSlotHalfH = if (isPortrait) min(0.24f, aspect * 0.48f) else 0.285f
+    val rowCenterOffset = min(
+        artSlotHalfH + innerGap + bezelPad + rowH * 0.5f,
+        0.5f - bezelPad - 0.045f - rowH * 0.5f
+    )
+    val artHalfH = (rowCenterOffset - rowH * 0.5f - bezelPad - innerGap).coerceAtLeast(0.08f)
+    val artHalfW = min(aspect * 0.42f, meterW * 0.5f + 0.04f)
+
+    val meterWidthPx = meterW * safeH
+    val rowHeightPx = rowH * safeH
+    val bezelPadPx = bezelPad * safeH
+    val topCenterY = safeH * (0.5f - rowCenterOffset)
+    val bottomCenterY = safeH * (0.5f + rowCenterOffset)
+    val artHalfWPx = artHalfW * safeH
+    val artHalfHPx = artHalfH * safeH
+    return StereoHorizLayout(
+        meterLeft = (safeW - meterWidthPx) * 0.5f,
+        meterWidth = meterWidthPx,
+        topRowY = topCenterY - rowHeightPx * 0.5f,
+        bottomRowY = bottomCenterY - rowHeightPx * 0.5f,
+        rowHeight = rowHeightPx,
+        bezelPad = bezelPadPx,
+        artLeft = safeW * 0.5f - artHalfWPx,
+        artTop = safeH * 0.5f - artHalfHPx,
+        artRight = safeW * 0.5f + artHalfWPx,
+        artBottom = safeH * 0.5f + artHalfHPx,
+        isPortrait = isPortrait
+    )
+}
+
+internal fun computeStereoHorizArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val l = computeStereoHorizLayout(width, height)
+    return fitRectCenteredInBox(l.artLeft, l.artTop, l.artRight, l.artBottom, artworkAspect)
+}
+
+internal data class TapeDeckLayout(
+    val meterLeft: Float,
+    val meterWidth: Float,
+    val topBarY: Float,
+    val bottomBarY: Float,
+    val cellHeight: Float,
+    val rowGap: Float,
+    val scaleBaselineY: Float,
+    val footerBaselineY: Float,
+    val artLeft: Float,
+    val artTop: Float,
+    val artRight: Float,
+    val artBottom: Float,
+    val isPortrait: Boolean
+)
+
+/**
+ * Shared height-relative layout for Tape Deck VFD (style 19) positioning the twin fluorescent
+ * rows, -40..+10 dB scale, and footer cleanly at the bottom below the centered album artwork.
+ */
+internal fun computeTapeDeckLayout(width: Float, height: Float): TapeDeckLayout {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val aspect = safeW / safeH
+    val isPortrait = aspect < 1.0f
+
+    val meterW = min(aspect * 0.86f, 2.5f).coerceAtLeast(0.28f)
+    val cellH = if (isPortrait) aspect * 0.068f else 0.048f
+    val rowGap = cellH * 0.68f
+    val scaleBand = cellH * 1.15f
+    val footerBand = cellH * 1.40f
+    val bottomMargin = if (isPortrait) 0.055f else 0.045f
+
+    val bottomBarBottom = 1.0f - bottomMargin - footerBand
+    val bottomBarTop = bottomBarBottom - cellH
+    val topBarBottom = bottomBarTop - rowGap
+    val topBarTop = topBarBottom - cellH
+    val clusterTop = topBarTop - scaleBand
+
+    val topMargin = if (isPortrait) 0.065f else 0.050f
+    val artGap = if (isPortrait) 0.025f else 0.028f
+    val artBottomFrac = (clusterTop - artGap).coerceAtLeast(topMargin + 0.16f)
+
+    val meterWidthPx = meterW * safeH
+    val cellHPx = cellH * safeH
+    val rowGapPx = rowGap * safeH
+    val topBarYPx = topBarTop * safeH
+    val bottomBarYPx = bottomBarTop * safeH
+    return TapeDeckLayout(
+        meterLeft = (safeW - meterWidthPx) * 0.5f,
+        meterWidth = meterWidthPx,
+        topBarY = topBarYPx,
+        bottomBarY = bottomBarYPx,
+        cellHeight = cellHPx,
+        rowGap = rowGapPx,
+        scaleBaselineY = topBarYPx - cellHPx * 0.36f,
+        footerBaselineY = bottomBarYPx + cellHPx + cellHPx * 1.15f,
+        artLeft = safeW * 0.08f,
+        artTop = topMargin * safeH,
+        artRight = safeW * 0.92f,
+        artBottom = artBottomFrac * safeH,
+        isPortrait = isPortrait
+    )
+}
+
+internal fun computeTapeDeckArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val l = computeTapeDeckLayout(width, height)
+    return fitRectCenteredInBox(l.artLeft, l.artTop, l.artRight, l.artBottom, artworkAspect)
+}
+
 /**
  * Style 18: Twin vertical tapered Neon Dotted Bars (Teal/Cyan L, Amber/Gold R)
  * matching reference image 1 on pure black background.
@@ -350,18 +592,17 @@ internal fun DrawScope.drawStereoVfdTapeDeck(
         }
     }
 
-    val minDim = min(size.width, size.height)
+    val layout = computeTapeDeckLayout(size.width, size.height)
     val segCount = 24
     val redStartIdx = 19 // Cells 19..23 correspond to 0, +1, +3, +5, +10 dB
 
-    val meterW = (size.width * 0.86f).coerceIn(140f, size.height * 2.5f)
-    val meterLeft = (size.width - meterW) * 0.5f
-    val cellGap = (meterW * 0.0085f).coerceIn(2f, 6f)
+    val meterW = layout.meterWidth
+    val meterLeft = layout.meterLeft
+    val cellGap = (meterW * 0.0085f).coerceIn(1.5f, 6f)
     val cellW = (meterW - cellGap * (segCount - 1)) / segCount
-    val cellH = (minDim * 0.068f).coerceIn(10f, 34f)
-    val rowGap = (cellH * 0.92f).coerceIn(8f, 30f)
-    val topBarY = size.height * 0.5f - rowGap * 0.5f - cellH
-    val bottomBarY = size.height * 0.5f + rowGap * 0.5f
+    val cellH = layout.cellHeight
+    val topBarY = layout.topBarY
+    val bottomBarY = layout.bottomBarY
 
     // Darker, natural vintage fluorescent VFD palette
     val cyanLit = Color(0xFF2896AA)
@@ -430,20 +671,17 @@ internal fun DrawScope.drawVfdTapeStaticLabels(
     rightDb: Float = -60f,
     drawLiveDb: Boolean = false
 ) {
-    val minDim = min(width, height)
+    val layout = computeTapeDeckLayout(width, height)
     val segCount = 24
-    val meterW = (width * 0.86f).coerceIn(140f, height * 2.5f)
-    val meterLeft = (width - meterW) * 0.5f
-    val cellGap = (meterW * 0.0085f).coerceIn(2f, 6f)
+    val meterW = layout.meterWidth
+    val meterLeft = layout.meterLeft
+    val cellGap = (meterW * 0.0085f).coerceIn(1.5f, 6f)
     val cellW = (meterW - cellGap * (segCount - 1)) / segCount
-    val cellH = (minDim * 0.068f).coerceIn(10f, 34f)
-    val rowGap = (cellH * 0.92f).coerceIn(8f, 30f)
-    val topBarY = height * 0.5f - rowGap * 0.5f - cellH
-    val bottomBarY = height * 0.5f + rowGap * 0.5f
+    val cellH = layout.cellHeight
 
     val scalePaint = StereoRefPaints.vfdScale
-    scalePaint.textSize = (cellH * 0.62f).coerceIn(8f, 20f)
-    val scaleY = topBarY - (cellH * 0.36f).coerceIn(5f, 14f)
+    scalePaint.textSize = (cellH * 0.56f).coerceIn(8f, 20f)
+    val scaleY = layout.scaleBaselineY
 
     val scaleTicks = listOf(
         1 to "-40",
@@ -470,8 +708,8 @@ internal fun DrawScope.drawVfdTapeStaticLabels(
     }
 
     // Footer transport triangle + STEREO PEAK LEVEL
-    val footerY = bottomBarY + cellH + (cellH * 1.45f).coerceIn(14f, 44f)
-    val triR = (cellH * 0.50f).coerceIn(5.5f, 17f)
+    val footerY = layout.footerBaselineY
+    val triR = (cellH * 0.46f).coerceIn(5f, 16f)
     val triLeft = if (drawLiveDb) meterLeft + meterW * 0.04f else meterLeft + meterW * 0.22f
     val triCenterY = footerY - triR * 0.42f
     val triPath = Path().apply {

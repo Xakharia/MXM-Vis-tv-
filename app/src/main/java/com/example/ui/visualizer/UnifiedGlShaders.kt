@@ -725,22 +725,30 @@ internal object UnifiedGlShaders {
                     col = mix(uPrimary, uSecondary, uv.x) * line + uPrimary * orb;
                     alpha = clamp(line + orb, 0.0, 1.0);
                 } else if (uStyleIndex == 11) {
-                    // 11: Stereo LED Vertical (with 3D depth parallax & tilting drop shadows)
+                    // 11: Stereo LED Vertical flanking left & right of centered album artwork
                     vec2 shift = (uv - 0.5) + uStereoTilt * 0.03 * uStereo3d;
                     vec2 p = shift * vec2(aspect, 1.0);
-                    float colW = 0.14 * min(aspect, 1.0);
-                    float colGap = 0.14 * min(aspect, 1.0);
-                    float halfH = 0.34;
+                    float minDimH = min(aspect, 1.0);
+                    bool isPortrait = aspect < 1.0;
+                    float halfH = isPortrait ? 0.31 : 0.34;
+                    float colW = isPortrait ? (aspect * 0.088) : (minDimH * 0.085);
+                    float bezelPad = colW * 0.20;
+                    float innerGap = minDimH * 0.028;
+                    float colCenterOffset = isPortrait
+                        ? (aspect * 0.5 - aspect * 0.035 - bezelPad - colW * 0.5)
+                        : min(min(0.34, aspect * 0.26) + innerGap + bezelPad + colW * 0.5, aspect * 0.5 - bezelPad - 0.008 - colW * 0.5);
+                    float bezelHalfW = colW * 0.5 + bezelPad;
+                    float bezelHalfH = halfH + bezelPad;
                     float segs = 16.0;
                     vec3 blueDeep = vec3(0.05, 0.43, 1.0);
                     vec3 blueBright = vec3(0.16, 0.71, 0.96);
                     vec3 redBright = vec3(1.0, 0.16, 0.29);
 
                     for (int ch = 0; ch < 2; ch++) {
-                        float cx = (ch == 0 ? -0.5 : 0.5) * (colW + colGap);
+                        float cx = (ch == 0 ? -1.0 : 1.0) * colCenterOffset;
                         vec2 bp = p - vec2(cx, 0.0);
-                        float bezel = sdBox(bp, vec2(colW * 0.62, halfH + 0.025), 0.024);
-                        float bezelSh = sdBox(bp - uShadowOffset * 1.4, vec2(colW * 0.62, halfH + 0.025), 0.024);
+                        float bezel = sdBox(bp, vec2(bezelHalfW, bezelHalfH), min(0.02, bezelPad * 1.4));
+                        float bezelSh = sdBox(bp - uShadowOffset * 1.4, vec2(bezelHalfW, bezelHalfH), min(0.02, bezelPad * 1.4));
                         if (uStereo3d > 0.5 && bezelSh < 0.02 && bezel >= 0.0) {
                             alpha = max(alpha, (1.0 - smoothstep(0.0, 0.02, bezelSh)) * 0.52);
                         }
@@ -750,7 +758,7 @@ internal object UnifiedGlShaders {
                             if (bezel > -0.004) {
                                 col = vec3(0.14, 0.22, 0.36);
                             }
-                            if (abs(bp.x) < colW * 0.48 && abs(bp.y) < halfH) {
+                            if (abs(bp.x) < colW * 0.5 && abs(bp.y) < halfH) {
                                 float normY = (bp.y + halfH) / (2.0 * halfH);
                                 float sid = floor(normY * segs);
                                 float ly = abs(fract(normY * segs) - 0.5);
@@ -775,7 +783,7 @@ internal object UnifiedGlShaders {
                                     bool isRed = sid >= 14.0;
                                     vec3 ac = isRed ? redBright : mix(blueDeep, blueBright, sid / 14.0);
                                     vec3 dimCol = (isRed ? vec3(0.28, 0.05, 0.09) : vec3(0.05, 0.14, 0.27)) * 0.55;
-                                    vec2 cellUv = vec2(bp.x / max(0.001, colW * 0.48), (fract(normY * segs) - 0.5) / 0.34);
+                                    vec2 cellUv = vec2(bp.x / max(0.001, colW * 0.5), (fract(normY * segs) - 0.5) / 0.34);
                                     float mesh = 0.85 + 0.15 * cos(cellUv.x * PI * 4.0) * cos(cellUv.y * PI * 2.0);
                                     float lensCore = exp(-dot(cellUv, cellUv) * 1.9);
                                     float rimDark = 1.0 - smoothstep(0.74, 1.0, max(abs(cellUv.x), abs(cellUv.y))) * 0.35;
@@ -790,22 +798,33 @@ internal object UnifiedGlShaders {
                         }
                     }
                 } else if (uStyleIndex == 12) {
-                    // 12: Stereo LED Horizontal (with natural LED lens texture & 3D depth parallax)
+                    // 12: Stereo LED Horizontal placing L bar above and R bar below centered album artwork
                     vec2 shift = (uv - 0.5) + uStereoTilt * 0.03 * uStereo3d;
                     vec2 p = shift * vec2(aspect, 1.0);
-                    float meterHalfW = 0.36 * aspect;
-                    float rowH = 0.13;
-                    float rowGap = 0.09;
+                    bool isPortrait = aspect < 1.0;
+                    float meterW = isPortrait ? (aspect * 0.68) : min(aspect * 0.62, 1.05);
+                    float meterHalfW = meterW * 0.5;
+                    float rowH = isPortrait ? (aspect * 0.105) : 0.074;
+                    float bezelPad = rowH * 0.22;
+                    float innerGap = isPortrait ? (aspect * 0.048) : 0.038;
+                    float artSlotHalfH = isPortrait ? min(0.24, aspect * 0.48) : 0.285;
+                    float rowCenterOffset = min(
+                        artSlotHalfH + innerGap + bezelPad + rowH * 0.5,
+                        0.5 - bezelPad - 0.045 - rowH * 0.5
+                    );
+                    float bezelHalfW = meterHalfW + bezelPad;
+                    float bezelHalfH = rowH * 0.5 + bezelPad;
                     float segs = 18.0;
                     vec3 blueDeep = vec3(0.05, 0.43, 1.0);
                     vec3 blueBright = vec3(0.16, 0.71, 0.96);
                     vec3 redBright = vec3(1.0, 0.16, 0.29);
 
                     for (int ch = 0; ch < 2; ch++) {
-                        float cy = (ch == 0 ? 0.5 : -0.5) * (rowH + rowGap);
+                        // ch 0 = Left (top, +y), ch 1 = Right (bottom, -y)
+                        float cy = (ch == 0 ? 1.0 : -1.0) * rowCenterOffset;
                         vec2 bp = p - vec2(0.0, cy);
-                        float bezel = sdBox(bp, vec2(meterHalfW + 0.025, rowH * 0.54), 0.02);
-                        float bezelSh = sdBox(bp - uShadowOffset * 1.4, vec2(meterHalfW + 0.025, rowH * 0.54), 0.02);
+                        float bezel = sdBox(bp, vec2(bezelHalfW, bezelHalfH), min(0.018, bezelPad * 1.4));
+                        float bezelSh = sdBox(bp - uShadowOffset * 1.4, vec2(bezelHalfW, bezelHalfH), min(0.018, bezelPad * 1.4));
                         if (uStereo3d > 0.5 && bezelSh < 0.02 && bezel >= 0.0) {
                             alpha = max(alpha, (1.0 - smoothstep(0.0, 0.02, bezelSh)) * 0.52);
                         }
@@ -815,8 +834,8 @@ internal object UnifiedGlShaders {
                             if (bezel > -0.004) {
                                 col = vec3(0.14, 0.22, 0.36);
                             }
-                            if (abs(bp.x) < meterHalfW && abs(bp.y) < rowH * 0.42) {
-                                float normX = (bp.x + meterHalfW) / (2.0 * meterHalfW);
+                            if (abs(bp.x) < meterHalfW && abs(bp.y) < rowH * 0.5) {
+                                float normX = (bp.x + meterHalfW) / max(0.001, meterW);
                                 float sid = floor(normX * segs);
                                 float lx = abs(fract(normX * segs) - 0.5);
                                 if (lx < 0.36) {
@@ -840,7 +859,7 @@ internal object UnifiedGlShaders {
                                     bool isRed = sid >= 16.0;
                                     vec3 ac = isRed ? redBright : mix(blueDeep, blueBright, sid / 16.0);
                                     vec3 dimCol = (isRed ? vec3(0.28, 0.05, 0.09) : vec3(0.05, 0.14, 0.27)) * 0.55;
-                                    vec2 cellUv = vec2((fract(normX * segs) - 0.5) / 0.36, bp.y / max(0.001, rowH * 0.42));
+                                    vec2 cellUv = vec2((fract(normX * segs) - 0.5) / 0.36, bp.y / max(0.001, rowH * 0.5));
                                     float mesh = 0.85 + 0.15 * cos(cellUv.x * PI * 2.0) * cos(cellUv.y * PI * 3.0);
                                     float lensCore = exp(-dot(cellUv, cellUv) * 1.9);
                                     float rimDark = 1.0 - smoothstep(0.74, 1.0, max(abs(cellUv.x), abs(cellUv.y))) * 0.35;
@@ -905,14 +924,21 @@ internal object UnifiedGlShaders {
                         }
                     }
                 } else if (uStyleIndex == 19) {
-                    // 19: Vintage Tape Deck Fluorescent VFD Twin Horizontal Bar (darker natural LEDs)
+                    // 19: Vintage Tape Deck Fluorescent VFD Twin Horizontal Bar at bottom below artwork (darker natural LEDs)
                     vec2 shift = (uv - 0.5) + uStereoTilt * 0.025 * uStereo3d;
                     vec2 p = shift * vec2(aspect, 1.0);
-                    float minDim = min(aspect, 1.0);
-                    float meterW = clamp(aspect * 0.86, 0.5, 2.5);
+                    bool isPortrait = aspect < 1.0;
+                    float meterW = max(0.28, min(aspect * 0.86, 2.5));
                     float meterHalfW = meterW * 0.5;
-                    float cellH = clamp(minDim * 0.068, 0.024, 0.085);
-                    float rowGap = cellH * 0.92;
+                    float cellH = isPortrait ? (aspect * 0.068) : 0.048;
+                    float rowGap = cellH * 0.68;
+                    float footerBand = cellH * 1.40;
+                    float bottomMargin = isPortrait ? 0.055 : 0.045;
+                    float bottomBarBottom = 1.0 - bottomMargin - footerBand;
+                    float bottomBarTop = bottomBarBottom - cellH;
+                    float topBarTop = bottomBarTop - rowGap - cellH;
+                    float cyTop = 0.5 - (topBarTop + cellH * 0.5);
+                    float cyBot = 0.5 - (bottomBarTop + cellH * 0.5);
                     float segs = 24.0;
                     vec3 cyanLit = vec3(0.16, 0.59, 0.67);
                     vec3 cyanOff = vec3(0.012, 0.047, 0.063);
@@ -920,8 +946,8 @@ internal object UnifiedGlShaders {
                     vec3 redOff = vec3(0.09, 0.012, 0.012);
 
                     for (int ch = 0; ch < 2; ch++) {
-                        // ch 0 = Left (top row, +y), ch 1 = Right (bottom row, -y)
-                        float cy = (ch == 0 ? 0.5 : -0.5) * (cellH + rowGap);
+                        // ch 0 = Left (top row), ch 1 = Right (bottom row)
+                        float cy = (ch == 0) ? cyTop : cyBot;
                         vec2 bp = p - vec2(0.0, cy);
                         if (abs(bp.x) < meterHalfW && abs(bp.y) < cellH * 0.5) {
                             float normX = (bp.x + meterHalfW) / meterW;
@@ -953,54 +979,6 @@ internal object UnifiedGlShaders {
                             }
                         }
                     }
-                } else if (uStyleIndex == 21) {
-                    // 21: Radial Fume (sculpted concentric coral-smoke cymatic ring on pure black)
-                    float sBass = uStemLevels.x;
-                    float sSnare = uStemLevels.y;
-                    float sHat = uStemLevels.z;
-                    float sVocal = uStemLevels.w;
-
-                    vec2 p = centered;
-                    p.y *= 1.12;
-                    float t = uPhase * 0.85;
-                    float rRaw = length(p);
-                    float ang = atan(p.y, p.x);
-
-                    // Radial curl / domain warp driven by bass expansion & snare shockwaves
-                    float bassExpand = 1.0 + sBass * 0.16 * uIntensity;
-                    float r = rRaw / bassExpand;
-                    vec2 warp = vec2(
-                        fbm3(p * 6.5 + vec2(t * 0.35, -t * 0.22)),
-                        fbm3(p * 6.5 + vec2(-t * 0.28, t * 0.31) + 5.3)
-                    ) - 0.5;
-                    float flowR = r + (warp.x * 0.095 + warp.y * 0.045) * (1.0 + sBass * 0.45);
-
-                    // Heightfield: concentric cymatic circles + radiating ridges + billowing outer corona
-                    float rings = sin(flowR * 36.0 - t * 2.2 - sBass * 3.0) * 0.5 + 0.5;
-                    float spokes = pow(0.5 + 0.5 * cos(ang * 14.0 + warp.x * 5.2 + sin(flowR * 12.0)), 1.6);
-                    float outerCurl = fbm3(vec2(ang * 2.8, flowR * 9.0 - t * 0.65) + warp * 2.4);
-                    float relief = mix(rings, spokes, smoothstep(0.08, 0.28, flowR) * (1.0 - smoothstep(0.28, 0.44, flowR) * 0.55));
-                    relief = relief * 0.62 + outerCurl * 0.58 + sSnare * 0.22 * sin(flowR * 48.0 - t * 5.0);
-
-                    // Emboss directional lighting matching overhead 3D relief in reference video
-                    vec2 lOff = vec2(0.008, 0.012);
-                    float r2 = length((p + lOff) / bassExpand) + (warp.x * 0.085);
-                    float rings2 = sin(r2 * 36.0 - t * 2.2 - sBass * 3.0) * 0.5 + 0.5;
-                    float bevel = clamp((relief - rings2 * 0.62) * 2.4 + 0.45, 0.05, 1.35);
-
-                    // Circular outer smoke boundary & central concentric core cavity
-                    float outerMask = 1.0 - smoothstep(0.32 + sBass * 0.08, 0.48 + sBass * 0.10 + outerCurl * 0.12, r);
-                    float coreRing = exp(-pow((r - (0.08 + sVocal * 0.025)) * 18.0, 2.0)) * (0.55 + sVocal * 0.75);
-                    float ridgeMask = smoothstep(0.32, 0.92, relief) * outerMask;
-
-                    // Hi-hat crisp turquoise mist sparkles around outer billows
-                    float mistGrains = smoothstep(0.76 - sHat * 0.22, 0.95, hash21(floor(uv * 240.0 + t * 8.0)) * outerCurl);
-                    float hatSpark = mistGrains * outerMask * (0.20 + sHat * 1.10);
-
-                    vec3 bodyCol = mix(uSecondary, uPrimary, clamp(relief, 0.0, 1.0)) * bevel;
-                    bodyCol = mix(bodyCol, uTertiary, clamp(bevel * 0.45 + sSnare * 0.25, 0.0, 0.75));
-                    col = bodyCol * ridgeMask + uHighlight * (coreRing * 0.55 + hatSpark * 0.65);
-                    alpha = clamp(max(ridgeMask * 0.96, max(coreRing * 0.7, hatSpark)), 0.0, 1.0);
                 } else if (uStyleIndex == 22) {
                     // 22: Sapphire Wisp (mirrored 4-quadrant glowing fractal portal & bursting lens core)
                     float sBass = uStemLevels.x;

@@ -47,6 +47,9 @@ import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashFilterChip
 import com.example.ui.components.SquashSwitch
+import com.example.ui.components.bouncyPopOnEnter
+import com.example.ui.components.glassBorderStroke
+import com.example.ui.components.glassContainerColor
 import com.example.ui.components.unfocusedMenuBlur
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -120,6 +123,7 @@ fun SettingsAndToolsScreen(
     infoDialogContent?.let { (infoTitle, infoDescription) ->
         AlertDialog(
             onDismissRequest = { infoDialogContent = null },
+            containerColor = glassContainerColor(alphaBoost = 0.14f),
             title = { Text(infoTitle) },
             text = { Text(infoDescription) },
             confirmButton = {
@@ -127,7 +131,9 @@ fun SettingsAndToolsScreen(
                     Text("OK")
                 }
             },
-            modifier = Modifier.testTag("settings_info_dialog")
+            modifier = Modifier
+                .bouncyPopOnEnter(triggerKey = infoTitle)
+                .testTag("settings_info_dialog")
         )
     }
 
@@ -188,14 +194,11 @@ fun SettingsAndToolsScreen(
         // Control a TV (Wi-Fi Host / Remote)
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                1.dp,
-                if (remoteUiState.phase == ConnectionPhase.CONNECTED) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                }
+            color = glassContainerColor(),
+            border = glassBorderStroke(
+                width = 1.dp,
+                accent = if (remoteUiState.phase == ConnectionPhase.CONNECTED) MaterialTheme.colorScheme.primary else null,
+                selected = remoteUiState.phase == ConnectionPhase.CONNECTED
             ),
             modifier = Modifier.testTag("settings_control_tv_card")
         ) {
@@ -641,6 +644,79 @@ fun SettingsAndToolsScreen(
                     )
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            "Glass Effect (Menus, Tabs & Inputs)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        EngineInfoButton(
+                            title = "Glass Effect",
+                            description = "Applies frosted translucent glass with specular highlight borders to all menus, sheets, dialogs, dropdowns, text boxes, and tabs across every theme.",
+                            testTag = "settings_info_global_glass"
+                        ) { t, d -> infoDialogContent = t to d }
+                    }
+                    SquashSwitch(
+                        checked = config.glassEffectEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateConfig { it.copy(glassEffectEnabled = enabled) }
+                        },
+                        modifier = Modifier.testTag("settings_global_glass_switch")
+                    )
+                }
+
+                val glassOpacity = config.glassOpacity.coerceIn(0.25f, 0.95f)
+                CompactSliderRow(
+                    label = "Glass Opacity",
+                    value = glassOpacity,
+                    valueRange = 0.25f..0.95f,
+                    valueText = "${(glassOpacity * 100f).roundToInt()}%",
+                    enabled = config.glassEffectEnabled,
+                    onValueChange = { v ->
+                        onUpdateConfig { it.copy(glassOpacity = v.coerceIn(0.25f, 0.95f)) }
+                    },
+                    sliderModifier = Modifier.testTag("settings_glass_opacity_slider")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            "Menu & Stage Animations",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        EngineInfoButton(
+                            title = "Menu & Stage Animations",
+                            description = "Enables bouncy spring animations for menus and dialogs, smooth fading tab switches, visualizer fade transitions, and fade-and-blur lyric transitions.",
+                            testTag = "settings_info_menu_animations"
+                        ) { t, d -> infoDialogContent = t to d }
+                    }
+                    SquashSwitch(
+                        checked = config.menuAnimationsEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateConfig { it.copy(menuAnimationsEnabled = enabled) }
+                        },
+                        modifier = Modifier.testTag("settings_menu_animations_switch")
+                    )
+                }
+
                 val blurDp = config.unfocusedMenuBlurDp.coerceIn(0f, 20f)
                 CompactSliderRow(
                     label = "Blur Strength",
@@ -690,8 +766,8 @@ fun SettingsAndToolsScreen(
         // Audio Input Source Selection (bottom of Engine page)
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            color = glassContainerColor(),
+            border = glassBorderStroke(width = 1.dp),
             modifier = Modifier.testTag("input_section_card")
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

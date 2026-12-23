@@ -144,15 +144,26 @@ fun TvSettingsPanel(
         }
     }
 
+    val glass = com.example.ui.components.LocalGlassStyleConfig.current
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { it }),
-        exit = slideOutHorizontally(targetOffsetX = { it }),
+        enter = if (glass.animationsEnabled) {
+            slideInHorizontally(
+                animationSpec = com.example.ui.components.bouncyMenuSpring(),
+                initialOffsetX = { it }
+            ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))
+        } else androidx.compose.animation.EnterTransition.None,
+        exit = if (glass.animationsEnabled) {
+            slideOutHorizontally(targetOffsetX = { it }) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
+        } else androidx.compose.animation.ExitTransition.None,
         modifier = modifier
     ) {
         Surface(
-            color = Color(0xE80A0F1A),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            color = com.example.ui.components.glassContainerColor(
+                fallback = Color(0xE80A0F1A),
+                alphaBoost = 0.16f
+            ),
+            border = com.example.ui.components.glassBorderStroke(width = 1.dp),
             shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
             modifier = Modifier
                 .fillMaxWidth(0.42f)
