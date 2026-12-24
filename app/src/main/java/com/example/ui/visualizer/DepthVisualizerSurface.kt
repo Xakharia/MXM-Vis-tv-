@@ -133,9 +133,13 @@ fun DepthVisualizerSurface(
     } else {
         config.depthMaterial
     }
+    val powerParams = com.example.model.LocalPowerSavingRuntime.current
+    val effectiveDepthFps = powerParams.maxFpsOverride?.let { cap ->
+        config.targetFps.coerceIn(15, cap.coerceIn(15, 60))
+    } ?: config.targetFps.coerceIn(30, 90)
     controller.updateState(
         DepthRenderState(
-            targetFps = config.targetFps.coerceIn(30, 90),
+            targetFps = effectiveDepthFps,
             bgRed = bgColor.red,
             bgGreen = bgColor.green,
             bgBlue = bgColor.blue,
@@ -779,7 +783,7 @@ private class DepthGlRenderThread(
                 EGL14.eglSwapBuffers(eglDisplay, eglSurface)
 
                 val postSwapNs = System.nanoTime()
-                val targetFps = state.targetFps.coerceIn(30, 90)
+                val targetFps = state.targetFps.coerceIn(15, 90)
                 if (lastPresentNs > 0L) {
                     val observedMs = (postSwapNs - lastPresentNs) / 1_000_000f
                     adaptiveQuality.recordFrame(observedMs, targetFps)

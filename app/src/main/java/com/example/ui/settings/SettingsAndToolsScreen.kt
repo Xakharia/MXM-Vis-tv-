@@ -82,7 +82,6 @@ import com.example.remote.ConnectionPhase
 import com.example.remote.RemoteUiState
 import com.example.ui.theme.AccentPaletteOptions
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.touch.TouchEffectsSettingsCard
 import com.example.ui.visualizer.DepthStageSettingsSection
 import com.example.ui.visualizer.DrumIndicatorStrip
 import com.example.ui.visualizer.EngineInfoButton
@@ -350,12 +349,6 @@ fun SettingsAndToolsScreen(
                 }
             }
         }
-
-        // Global Touch Impact Effects
-        TouchEffectsSettingsCard(
-            config = config,
-            onUpdateConfig = onUpdateConfig
-        )
 
         // Drum Onset Detection (hidden for video background and Depth/Gaussian non-Sand materials)
         if (!style.isVideoBackground &&

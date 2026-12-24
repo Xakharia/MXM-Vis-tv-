@@ -15,7 +15,11 @@ import com.example.model.AudioInputSource
 import com.example.model.LyricsUiState
 import com.example.model.PlaybackMetadata
 import com.example.model.PlaybackStatus
+import com.example.model.PowerSavingConfig
+import com.example.model.PowerSavingRuntimeState
+import com.example.model.PowerSavingThermalEvaluator
 import com.example.model.VisualizerConfig
+import com.example.power.DeviceThermalMonitor
 import com.example.remote.DeviceRole
 import com.example.remote.RemoteControlCoordinator
 import com.example.service.MediaSessionBridge
@@ -61,6 +65,20 @@ class AppContainer(private val context: Context) {
 
     val visualizerConfig: StateFlow<VisualizerConfig> = repository.visualizerConfig
         .stateIn(scope, SharingStarted.Eagerly, VisualizerConfig())
+
+    val powerSavingConfig: StateFlow<PowerSavingConfig> = prefs.powerSavingConfig
+        .stateIn(scope, SharingStarted.Eagerly, PowerSavingConfig())
+
+    val thermalMonitor = DeviceThermalMonitor(context)
+
+    private val _powerSavingRuntimeState = MutableStateFlow(PowerSavingRuntimeState())
+    val powerSavingRuntimeState: StateFlow<PowerSavingRuntimeState> = _powerSavingRuntimeState.asStateFlow()
+
+    @Volatile
+    private var manualDisableGraceUntilMs: Long = 0L
+
+    @Volatile
+    private var autoTriggerInFlight: Boolean = false
 
     val currentPlayback: StateFlow<PlaybackMetadata> = combine(
         builtinPlayer.playbackState,
@@ -144,11 +162,76 @@ class AppContainer(private val context: Context) {
         // Keep live playback position ticking for external MediaControllers while playing
         scope.launch {
             while (isActive) {
-                delay(250)
+                val psCfg = powerSavingConfig.value
+                val pollMs = if (_activeDeviceRole.value == DeviceRole.PHONE) {
+                    psCfg.effectiveBackgroundPollIntervalMs
+                } else 250L
+                delay(pollMs)
                 if (_activeDeviceRole.value == DeviceRole.PHONE &&
                     MediaSessionBridge.externalPlayback.value?.isPlaying == true
                 ) {
                     MediaSessionBridge.refreshLivePosition()
+                }
+            }
+        }
+
+        // Phone-only thermal & battery monitor -> auto-enable Power Saving Mode + notify on heat,
+        // and prompt user with a popup (never auto-disable) once cooled down.
+        scope.launch {
+            combine(
+                thermalMonitor.snapshot,
+                powerSavingConfig,
+                _activeDeviceRole
+            ) { thermal, psCfg, role ->
+                Triple(thermal, psCfg, role)
+            }.collect { (thermal, psCfg, role) ->
+                _powerSavingRuntimeState.value = _powerSavingRuntimeState.value.copy(thermal = thermal)
+                if (role != DeviceRole.PHONE) return@collect
+
+                val nowMs = System.currentTimeMillis()
+                val runtime = _powerSavingRuntimeState.value
+                val heatReason = PowerSavingThermalEvaluator.heatTriggerReason(psCfg, thermal)
+                val batteryReason = PowerSavingThermalEvaluator.lowBatteryTriggerReason(psCfg, thermal)
+
+                if (!psCfg.enabled) {
+                    if (runtime.autoActivatedByHeat || runtime.coolDownPromptVisible) {
+                        _powerSavingRuntimeState.value = runtime.copy(
+                            autoActivatedByHeat = false,
+                            autoActivatedReason = null,
+                            coolDownPromptVisible = false
+                        )
+                    }
+                    val triggerReason = heatReason ?: batteryReason
+                    if (triggerReason != null && nowMs >= manualDisableGraceUntilMs && !autoTriggerInFlight) {
+                        autoTriggerInFlight = true
+                        val triggeredByHeat = heatReason != null
+                        _powerSavingRuntimeState.value = _powerSavingRuntimeState.value.copy(
+                            autoActivatedByHeat = triggeredByHeat,
+                            autoActivatedReason = triggerReason,
+                            coolDownPromptVisible = false
+                        )
+                        scope.launch {
+                            try {
+                                prefs.updatePowerSavingConfig { it.copy(enabled = true) }
+                                if (psCfg.notifyOnOverheat) {
+                                    val title = if (triggeredByHeat) {
+                                        "Power Saving Enabled (Heat Alert)"
+                                    } else {
+                                        "Power Saving Enabled (Low Battery)"
+                                    }
+                                    val body = "$triggerReason. Power Saving Mode was turned on automatically. Tap to adjust options."
+                                    thermalMonitor.postPowerSavingNotification(title, body)
+                                }
+                            } finally {
+                                autoTriggerInFlight = false
+                            }
+                        }
+                    }
+                } else if (runtime.autoActivatedByHeat &&
+                    !runtime.coolDownPromptVisible &&
+                    PowerSavingThermalEvaluator.isCooledDown(psCfg, thermal)
+                ) {
+                    _powerSavingRuntimeState.value = runtime.copy(coolDownPromptVisible = true)
                 }
             }
         }
@@ -215,7 +298,53 @@ class AppContainer(private val context: Context) {
 
     fun activateRole(role: DeviceRole) {
         _activeDeviceRole.value = role
+        if (role == DeviceRole.PHONE) {
+            thermalMonitor.start()
+        } else {
+            thermalMonitor.stop()
+        }
         remoteCoordinator.resolveAndStartRole(role)
+    }
+
+    fun updatePowerSavingConfig(transform: (PowerSavingConfig) -> PowerSavingConfig) {
+        scope.launch {
+            var before = false
+            var after = false
+            prefs.updatePowerSavingConfig { current ->
+                before = current.enabled
+                val next = transform(current)
+                after = next.enabled
+                next
+            }
+            if (before && !after) {
+                // User manually turned off Power Saving Mode — give 90s grace window if still hot
+                manualDisableGraceUntilMs = System.currentTimeMillis() + 90_000L
+                _powerSavingRuntimeState.value = _powerSavingRuntimeState.value.copy(
+                    autoActivatedByHeat = false,
+                    autoActivatedReason = null,
+                    coolDownPromptVisible = false
+                )
+            }
+        }
+    }
+
+    fun acceptCoolDownTurnOffPowerSaving() {
+        _powerSavingRuntimeState.value = _powerSavingRuntimeState.value.copy(
+            autoActivatedByHeat = false,
+            autoActivatedReason = null,
+            coolDownPromptVisible = false
+        )
+        scope.launch {
+            prefs.updatePowerSavingConfig { it.copy(enabled = false) }
+        }
+    }
+
+    fun keepPowerSavingOnAfterCoolDown() {
+        _powerSavingRuntimeState.value = _powerSavingRuntimeState.value.copy(
+            autoActivatedByHeat = false,
+            autoActivatedReason = null,
+            coolDownPromptVisible = false
+        )
     }
 
     fun onExternalAudioSessionOpened(sessionId: Int, @Suppress("UNUSED_PARAMETER") pkg: String?) {

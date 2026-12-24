@@ -456,11 +456,7 @@ data class VisualizerConfig(
     val reactiveHiHatEnabled: Boolean = true,
     val reactiveVocalsEnabled: Boolean = true,
     val reactiveColorMode: ReactiveVisualizerColorMode = ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
-    val reactiveManualColorHex: Long = 0xFF38F2FF,
-    val touchEffectsEnabled: Boolean = true,
-    val touchEffectType: TouchEffectType = TouchEffectType.ELECTRIC_SPARK,
-    val touchEffectIntensity: TouchEffectIntensity = TouchEffectIntensity.MEDIUM,
-    val touchEffectSize: Float = 1.0f
+    val reactiveManualColorHex: Long = 0xFF38F2FF
 ) {
     val activeStyle: VisualizerStyle
         get() = VisualizerStyle.entries.firstOrNull { it.index == styleIndex } ?: VisualizerStyle.CLASSIC_BARS

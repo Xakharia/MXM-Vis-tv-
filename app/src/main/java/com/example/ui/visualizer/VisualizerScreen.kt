@@ -77,13 +77,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.example.model.toTouchEffectConfig
 import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashFilterChip
 import com.example.ui.components.SquashSwitch
 import com.example.ui.components.unfocusedMenuBlur
-import com.example.ui.touch.TouchImpactHost
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -234,8 +232,11 @@ fun VisualizerScreen(
         }
     }
 
-    LaunchedEffect(config.animationSpeed, config.targetFps, config.styleIndex) {
-        val fps = config.targetFps.coerceIn(30, 90)
+    val powerParams = com.example.model.LocalPowerSavingRuntime.current
+    LaunchedEffect(config.animationSpeed, config.targetFps, config.styleIndex, powerParams.maxFpsOverride) {
+        val fps = powerParams.maxFpsOverride?.let { cap ->
+            config.targetFps.coerceIn(15, cap.coerceIn(15, 60))
+        } ?: config.targetFps.coerceIn(30, 90)
         val intervalNs = (1_000_000_000L / fps).coerceAtLeast(10_000_000L)
         val minIntervalNs = (intervalNs - 2_500_000L).coerceAtLeast(8_000_000L)
         var lastTickNs = 0L
@@ -516,17 +517,15 @@ fun VisualizerScreen(
             containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
             scrimColor = Color.Black.copy(alpha = 0.45f)
         ) {
-            TouchImpactHost(config = config.toTouchEffectConfig()) {
-                VisualizerCustomizationSheet(
-                    config = config,
-                    frame = renderedFrameState.value,
-                    playback = playback,
-                    lyricsState = lyricsState,
-                    albumBitmap = albumBitmap,
-                    albumColors = albumColors,
-                    onUpdateConfig = onUpdateConfig
-                )
-            }
+            VisualizerCustomizationSheet(
+                config = config,
+                frame = renderedFrameState.value,
+                playback = playback,
+                lyricsState = lyricsState,
+                albumBitmap = albumBitmap,
+                albumColors = albumColors,
+                onUpdateConfig = onUpdateConfig
+            )
         }
     }
 }

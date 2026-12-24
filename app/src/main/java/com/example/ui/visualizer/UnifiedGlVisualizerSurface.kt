@@ -68,7 +68,10 @@ internal data class UnifiedGlRenderSnapshot(
     val compactLyrics: Boolean = false,
     val densityScale: Float = 2f,
     val isTvHost: Boolean = false,
-    val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL
+    val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    val phoneResolutionScale: Float = 1.0f,
+    val phoneMaxFpsOverride: Int? = null,
+    val phoneDisableBloom: Boolean = false
 )
 
 /**
@@ -116,6 +119,7 @@ fun UnifiedGlVisualizerSurface(
         config.useOledBlackBg || config.activeStyle.isVideoBackground -> Color.Black
         else -> Color(config.backgroundHex)
     }
+    val powerParams = com.example.model.LocalPowerSavingRuntime.current
     val palette = resolveEffectiveVisualizerPalette(config, albumColors.first, albumColors.second)
 
     controller.updateSnapshot(
@@ -140,7 +144,10 @@ fun UnifiedGlVisualizerSurface(
             compactLyrics = compactLyrics,
             densityScale = densityScale,
             isTvHost = isTvHost,
-            tvProfile = tvProfile
+            tvProfile = tvProfile,
+            phoneResolutionScale = if (isTvHost) 1.0f else powerParams.resolutionScale.coerceIn(0.50f, 1.00f),
+            phoneMaxFpsOverride = if (isTvHost) null else powerParams.maxFpsOverride,
+            phoneDisableBloom = if (isTvHost) false else powerParams.disableBloom
         )
     )
     controller.frameProvider = { currentFrameProvider() }
@@ -600,7 +607,8 @@ private class UnifiedGlRenderThread(
                 val (renderW, renderH) = if (snap.isTvHost) {
                     TvPerformanceProfile.computeScaledDimensions(surfaceWidth, surfaceHeight, snap.tvProfile)
                 } else {
-                    surfaceWidth.coerceAtLeast(16) to surfaceHeight.coerceAtLeast(16)
+                    val scale = snap.phoneResolutionScale.coerceIn(0.50f, 1.00f)
+                    (surfaceWidth * scale).toInt().coerceAtLeast(16) to (surfaceHeight * scale).toInt().coerceAtLeast(16)
                 }
                 if (sizeDirty || renderW != lastRenderW || renderH != lastRenderH) {
                     lastRenderW = renderW
@@ -614,10 +622,10 @@ private class UnifiedGlRenderThread(
                 eglSession.swapBuffers()
 
                 val postSwapNs = System.nanoTime()
-                val targetFps = if (snap.isTvHost) {
-                    snap.config.targetFps.coerceIn(24, snap.tvProfile.maxFps)
-                } else {
-                    snap.config.targetFps.coerceIn(30, 90)
+                val targetFps = when {
+                    snap.isTvHost -> snap.config.targetFps.coerceIn(24, snap.tvProfile.maxFps)
+                    snap.phoneMaxFpsOverride != null -> snap.config.targetFps.coerceIn(15, snap.phoneMaxFpsOverride.coerceIn(15, 60))
+                    else -> snap.config.targetFps.coerceIn(30, 90)
                 }
                 if (lastPresentNs > 0L) {
                     val observedMs = (postSwapNs - lastPresentNs) / 1_000_000f
@@ -1042,10 +1050,11 @@ private class UnifiedGlRenderThread(
             }
         }
 
-        val bloomStrength = if (style.supportsGlowBlur && (!snap.isTvHost || snap.tvProfile.bloomPasses > 0)) {
+        val bloomStrength = if (style.supportsGlowBlur && !snap.phoneDisableBloom && (!snap.isTvHost || snap.tvProfile.bloomPasses > 0)) {
             (snap.config.glowBlur * 0.85f).coerceIn(0f, 1f)
         } else 0f
         val bloomPasses = when {
+            snap.phoneDisableBloom -> 0
             snap.isTvHost -> snap.tvProfile.bloomPasses
             style.isStereoMeter && bloomStrength <= 0.35f -> 1
             adaptiveQuality.activeSmokeLayers <= 3 -> 1

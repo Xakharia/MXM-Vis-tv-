@@ -966,15 +966,21 @@ private fun DrawScope.drawSapphireWisp(
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
     val center = Offset(cx, cy)
-    val scale = min(size.width, size.height) * 0.45f
+    val scale = min(size.width, size.height) * 0.44f
+    val bassD = stems.bass * 0.5f
+    val snareD = stems.snare * 0.5f
+    val hat = stems.hiHat
+    val vocal = stems.vocal
+    val boost = intensity.coerceIn(0.4f, 1.8f)
 
-    // 4-quadrant symmetric glowing wisp tendrils (Bass 50% darker)
-    val outerGlowR = (scale * (0.85f + stems.bass * 0.25f)).coerceAtLeast(16f)
+    // 1. Feathered corner/wing dark-sapphire smoke ribs (4-quadrant mirror symmetry)
+    val outerGlowR = (scale * (1.12f + bassD * 0.24f)).coerceAtLeast(24f)
     drawCircle(
         brush = Brush.radialGradient(
             listOf(
-                palette.primary.copy(alpha = (0.19f + stems.bass * 0.22f).coerceIn(0.08f, 0.45f)),
-                palette.secondary.copy(alpha = 0.11f),
+                Color.Transparent,
+                palette.secondary.copy(alpha = (0.14f + hat * 0.16f).coerceIn(0.08f, 0.34f)),
+                palette.primary.copy(alpha = (0.08f + bassD * 0.10f).coerceIn(0.04f, 0.22f)),
                 Color.Transparent
             ),
             center = center,
@@ -984,68 +990,186 @@ private fun DrawScope.drawSapphireWisp(
         center = center
     )
 
-    // Symmetric horizontal crescent energy arcs driven by Snare + Vocals (Snare 50% darker)
-    val arcSpread = scale * (0.34f + stems.snare * 0.18f * intensity)
-    val arcHeight = scale * (0.38f + stems.vocal * 0.16f)
-    for (side in listOf(-1f, 1f)) {
-        val path = Path().apply {
-            moveTo(cx + side * arcSpread * 0.42f, cy - arcHeight)
-            quadraticTo(
-                cx + side * (arcSpread * (1.18f + stems.snare * 0.24f)),
-                cy,
-                cx + side * arcSpread * 0.42f,
-                cy + arcHeight
-            )
-        }
-        drawPath(
-            path = path,
-            color = palette.primary.copy(alpha = (0.25f + stems.snare * 0.225f).coerceIn(0.12f, 0.50f)),
-            style = Stroke(width = (scale * (0.06f + stems.snare * 0.04f)).coerceAtLeast(3f), cap = StrokeCap.Round)
-        )
-        drawPath(
-            path = path,
-            color = palette.highlight.copy(alpha = (0.225f + stems.snare * 0.25f).coerceIn(0.10f, 0.50f)),
-            style = Stroke(width = (scale * 0.022f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
-        )
-    }
-
-    // Winged corner wisp filaments driven by Hi-Hat + phase
     for (qY in listOf(-1f, 1f)) {
         for (qX in listOf(-1f, 1f)) {
-            for (layer in 0 until 3) {
-                val frac = (layer + 1) / 3f
+            for (layer in 0 until 4) {
+                val frac = (layer + 1) / 4f
+                val wave = sin(phase * 0.85f + layer * 1.15f)
                 val wispPath = Path().apply {
-                    moveTo(cx + qX * scale * 0.15f, cy + qY * scale * (0.28f + frac * 0.16f))
-                    quadraticTo(
-                        cx + qX * scale * (0.55f + frac * 0.22f),
-                        cy + qY * scale * (0.42f + 0.08f * sin(phase + layer)),
-                        cx + qX * scale * (0.85f + stems.hiHat * 0.14f),
-                        cy + qY * scale * (0.64f + frac * 0.18f)
+                    moveTo(cx + qX * scale * (0.20f + frac * 0.14f), cy + qY * scale * (0.22f + frac * 0.10f))
+                    cubicTo(
+                        cx + qX * scale * (0.48f + frac * 0.22f),
+                        cy + qY * scale * (0.18f + frac * 0.14f + 0.06f * wave),
+                        cx + qX * scale * (0.72f + frac * 0.18f),
+                        cy + qY * scale * (0.56f + frac * 0.16f - 0.05f * wave),
+                        cx + qX * scale * (0.98f + hat * 0.14f),
+                        cy + qY * scale * (0.58f + frac * 0.34f)
                     )
                 }
+                val color = if (layer % 2 == 0) palette.secondary else palette.primary
                 drawPath(
                     path = wispPath,
-                    color = palette.tertiary.copy(alpha = (0.24f + stems.hiHat * 0.48f).coerceIn(0.12f, 0.85f)),
-                    style = Stroke(width = (scale * 0.018f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
+                    color = color.copy(alpha = (0.18f + hat * 0.32f + snareD * 0.12f).coerceIn(0.10f, 0.62f)),
+                    style = Stroke(width = (scale * (0.042f - frac * 0.018f)).coerceAtLeast(1.8f), cap = StrokeCap.Round)
                 )
             }
         }
     }
 
-    // Central luminous diamond/lens core bursting on Bass & Vocals (Bass 50% darker)
-    val coreRadius = (scale * (0.20f + stems.bass * 0.24f * intensity + stems.vocal * 0.08f)).coerceAtLeast(10f)
-    drawCircle(
-        brush = Brush.radialGradient(
-            listOf(
-                palette.highlight.copy(alpha = (0.35f + stems.bass * 0.15f).coerceIn(0.20f, 0.50f)),
-                palette.tertiary.copy(alpha = (0.28f + stems.vocal * 0.35f).coerceIn(0.15f, 0.65f)),
-                palette.primary.copy(alpha = 0.10f),
-                Color.Transparent
+    // 2. Calm outer filigree ellipse + horizontal almond/eye portal ring
+    val outerRx = scale * (0.72f + vocal * 0.07f)
+    val outerRy = scale * (0.56f + vocal * 0.06f)
+    drawOval(
+        color = palette.primary.copy(alpha = (0.18f + hat * 0.28f + vocal * 0.16f).coerceIn(0.10f, 0.56f)),
+        topLeft = Offset(cx - outerRx, cy - outerRy),
+        size = Size(outerRx * 2f, outerRy * 2f),
+        style = Stroke(width = (scale * 0.014f).coerceAtLeast(1.2f))
+    )
+
+    val almondW = scale * (0.66f + vocal * 0.09f + snareD * 0.08f)
+    val almondH = scale * (0.38f + vocal * 0.08f)
+    val almondPath = Path().apply {
+        moveTo(cx - almondW, cy)
+        quadraticTo(cx, cy - almondH * 1.45f, cx + almondW, cy)
+        quadraticTo(cx, cy + almondH * 1.45f, cx - almondW, cy)
+        close()
+    }
+    drawPath(
+        path = almondPath,
+        color = palette.primary.copy(alpha = (0.28f + vocal * 0.30f + hat * 0.16f).coerceIn(0.16f, 0.68f)),
+        style = Stroke(width = (scale * 0.018f).coerceAtLeast(1.4f), join = StrokeJoin.Round)
+    )
+
+    // 3. Twin electric )( / S-curl snare arcs with glowing curled tips (Snare 50% darker)
+    val arcSpread = scale * (0.30f + snareD * 0.18f * boost)
+    val arcHeight = scale * (0.54f + vocal * 0.10f + snareD * 0.08f)
+    val arcAlphaScale = 0.5f
+    for (side in listOf(-1f, 1f)) {
+        val topTip = Offset(cx + side * arcSpread * 0.54f, cy - arcHeight * 0.88f)
+        val botTip = Offset(cx + side * arcSpread * 0.54f, cy + arcHeight * 0.88f)
+        val sArc = Path().apply {
+            moveTo(topTip.x - side * scale * 0.05f, topTip.y + scale * 0.04f)
+            cubicTo(
+                cx + side * (arcSpread * (1.28f + snareD * 0.28f)),
+                cy - arcHeight * 0.52f,
+                cx + side * (arcSpread * (1.28f + snareD * 0.28f)),
+                cy + arcHeight * 0.52f,
+                botTip.x - side * scale * 0.05f,
+                botTip.y - scale * 0.04f
+            )
+        }
+        drawPath(
+            path = sArc,
+            color = palette.primary.copy(alpha = ((0.38f + snareD * 0.52f) * arcAlphaScale).coerceIn(0.14f, 0.48f)),
+            style = Stroke(width = (scale * (0.058f + snareD * 0.036f)).coerceAtLeast(3f), cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = sArc,
+            color = palette.highlight.copy(alpha = ((0.34f + snareD * 0.56f) * arcAlphaScale).coerceIn(0.12f, 0.48f)),
+            style = Stroke(width = (scale * 0.018f).coerceAtLeast(1.4f), cap = StrokeCap.Round)
+        )
+        // Bright curled top & bottom spark tips
+        val tipR = (scale * (0.075f + snareD * 0.06f)).coerceAtLeast(4f)
+        for (tip in listOf(topTip, botTip)) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(
+                        palette.highlight.copy(alpha = ((0.55f + snareD * 0.40f) * arcAlphaScale).coerceIn(0.20f, 0.50f)),
+                        palette.tertiary.copy(alpha = ((0.32f + snareD * 0.30f) * arcAlphaScale).coerceIn(0.10f, 0.34f)),
+                        Color.Transparent
+                    ),
+                    center = tip,
+                    radius = tipR
+                ),
+                radius = tipR,
+                center = tip
+            )
+        }
+    }
+
+    // 4. Hollow faceted diamond filigree shells + 4 symmetric axis diamond nodes
+    val innerDiaX = scale * (0.30f + vocal * 0.06f + bassD * 0.10f)
+    val innerDiaY = scale * (0.24f + vocal * 0.05f + bassD * 0.08f)
+    val outerDiaX = scale * (0.50f + vocal * 0.07f + hat * 0.05f)
+    val outerDiaY = scale * (0.38f + vocal * 0.06f + hat * 0.04f)
+    fun diamondPath(rx: Float, ry: Float): Path = Path().apply {
+        moveTo(cx, cy - ry)
+        lineTo(cx + rx, cy)
+        lineTo(cx, cy + ry)
+        lineTo(cx - rx, cy)
+        close()
+    }
+    drawPath(
+        path = diamondPath(outerDiaX, outerDiaY),
+        color = palette.tertiary.copy(alpha = (0.18f + hat * 0.30f + vocal * 0.16f).coerceIn(0.10f, 0.58f)),
+        style = Stroke(width = (scale * 0.012f).coerceAtLeast(1.1f), join = StrokeJoin.Miter)
+    )
+    drawPath(
+        path = diamondPath(innerDiaX, innerDiaY),
+        color = palette.highlight.copy(alpha = (0.24f + vocal * 0.34f + hat * 0.16f).coerceIn(0.12f, 0.68f)),
+        style = Stroke(width = (scale * 0.016f).coerceAtLeast(1.2f), join = StrokeJoin.Miter)
+    )
+    // Axis filaments & 4 shimmering diamond-point nodes
+    drawLine(
+        color = palette.tertiary.copy(alpha = (0.14f + hat * 0.24f).coerceIn(0.08f, 0.42f)),
+        start = Offset(cx - outerDiaX, cy),
+        end = Offset(cx + outerDiaX, cy),
+        strokeWidth = (scale * 0.01f).coerceAtLeast(1f)
+    )
+    drawLine(
+        color = palette.tertiary.copy(alpha = (0.14f + hat * 0.24f).coerceIn(0.08f, 0.42f)),
+        start = Offset(cx, cy - outerDiaY),
+        end = Offset(cx, cy + outerDiaY),
+        strokeWidth = (scale * 0.01f).coerceAtLeast(1f)
+    )
+    val nodeR = (scale * (0.055f + hat * 0.045f)).coerceAtLeast(3.5f)
+    val axisNodes = listOf(
+        Offset(cx - outerDiaX, cy),
+        Offset(cx + outerDiaX, cy),
+        Offset(cx, cy - outerDiaY),
+        Offset(cx, cy + outerDiaY)
+    )
+    for (node in axisNodes) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(
+                    palette.highlight.copy(alpha = (0.45f + hat * 0.40f).coerceIn(0.22f, 0.85f)),
+                    palette.tertiary.copy(alpha = (0.22f + vocal * 0.25f).coerceIn(0.10f, 0.48f)),
+                    Color.Transparent
+                ),
+                center = node,
+                radius = nodeR
             ),
-            center = center,
-            radius = coreRadius
-        ),
-        radius = coreRadius,
-        center = center
+            radius = nodeR,
+            center = node
+        )
+    }
+
+    // 5. Twin-lobed bass burst core + pointed horizontal lens spark (Bass 50% darker)
+    val lobeOffset = scale * (0.075f + bassD * 0.12f * boost)
+    val lobeRadius = (scale * (0.18f + bassD * 0.26f * boost)).coerceAtLeast(8f)
+    for (side in listOf(-1f, 1f)) {
+        val lobeCenter = Offset(cx + side * lobeOffset, cy)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(
+                    palette.highlight.copy(alpha = (0.24f + bassD * 0.22f).coerceIn(0.12f, 0.46f)),
+                    palette.tertiary.copy(alpha = (0.16f + bassD * 0.18f).coerceIn(0.08f, 0.36f)),
+                    palette.primary.copy(alpha = (0.08f + bassD * 0.10f).coerceIn(0.04f, 0.20f)),
+                    Color.Transparent
+                ),
+                center = lobeCenter,
+                radius = lobeRadius
+            ),
+            radius = lobeRadius,
+            center = lobeCenter
+        )
+    }
+    val sparkW = scale * (0.26f + vocal * 0.16f + bassD * 0.22f)
+    val sparkH = scale * (0.055f + vocal * 0.03f + bassD * 0.04f)
+    val sparkLens = diamondPath(sparkW, sparkH)
+    drawPath(
+        path = sparkLens,
+        color = palette.highlight.copy(alpha = (0.36f + vocal * 0.30f + bassD * 0.16f).coerceIn(0.20f, 0.72f))
     )
 }

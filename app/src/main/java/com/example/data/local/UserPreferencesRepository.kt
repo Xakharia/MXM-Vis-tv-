@@ -29,12 +29,12 @@ import com.example.model.SandBassPulseMode
 import com.example.model.ModernLyricAnimationStyle
 import com.example.model.ModernLyricNeonStyle
 import com.example.model.ModernLyricWordMode
+import com.example.model.POWER_SAVING_FPS_OPTIONS
+import com.example.model.PowerSavingConfig
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RefillAudioDriver
 import com.example.model.RenderEngineMode
-import com.example.model.TouchEffectConfig
-import com.example.model.TouchEffectIntensity
-import com.example.model.TouchEffectType
+import com.example.model.ThermalTriggerLevel
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
@@ -159,10 +159,29 @@ class UserPreferencesRepository(private val context: Context) {
         val REACTIVE_VOCALS_ENABLED = booleanPreferencesKey("reactive_vocals_enabled")
         val REACTIVE_COLOR_MODE = stringPreferencesKey("reactive_color_mode")
         val REACTIVE_MANUAL_COLOR_HEX = longPreferencesKey("reactive_manual_color_hex")
-        val TOUCH_EFFECTS_ENABLED = booleanPreferencesKey("touch_effects_enabled")
-        val TOUCH_EFFECT_TYPE = stringPreferencesKey("touch_effect_type")
-        val TOUCH_EFFECT_INTENSITY = stringPreferencesKey("touch_effect_intensity")
-        val TOUCH_EFFECT_SIZE = floatPreferencesKey("touch_effect_size")
+        // Phone-only Power Saving Mode preferences (never synced to TV)
+        val PS_ENABLED = booleanPreferencesKey("ps_enabled")
+        val PS_AUTO_THERMAL = booleanPreferencesKey("ps_auto_thermal")
+        val PS_THERMAL_LEVEL = stringPreferencesKey("ps_thermal_level")
+        val PS_TEMP_CUTOFF_ENABLED = booleanPreferencesKey("ps_temp_cutoff_enabled")
+        val PS_TEMP_CUTOFF_C = floatPreferencesKey("ps_temp_cutoff_c")
+        val PS_NOTIFY_HEAT = booleanPreferencesKey("ps_notify_heat")
+        val PS_AUTO_LOW_BATTERY = booleanPreferencesKey("ps_auto_low_battery")
+        val PS_LOW_BATTERY_PCT = intPreferencesKey("ps_low_battery_pct")
+        val PS_CAP_FPS = booleanPreferencesKey("ps_cap_fps")
+        val PS_MAX_FPS = intPreferencesKey("ps_max_fps")
+        val PS_REDUCE_RES = booleanPreferencesKey("ps_reduce_res")
+        val PS_RES_SCALE = floatPreferencesKey("ps_res_scale")
+        val PS_REDUCE_SHADER = booleanPreferencesKey("ps_reduce_shader")
+        val PS_FORCE_CANVAS = booleanPreferencesKey("ps_force_canvas")
+        val PS_DISABLE_LYRIC_MOTION = booleanPreferencesKey("ps_disable_lyric_motion")
+        val PS_REDUCE_BG_POLL = booleanPreferencesKey("ps_reduce_bg_poll")
+        val PS_DIM_BRIGHTNESS = booleanPreferencesKey("ps_dim_brightness")
+        val PS_BRIGHTNESS_PCT = intPreferencesKey("ps_brightness_pct")
+        val PS_DISABLE_BLOOM = booleanPreferencesKey("ps_disable_bloom")
+        val PS_DISABLE_GLASS_BLUR = booleanPreferencesKey("ps_disable_glass_blur")
+        val PS_DISABLE_MENU_ANIM = booleanPreferencesKey("ps_disable_menu_anim")
+        val PS_OLED_BLACK = booleanPreferencesKey("ps_oled_black")
     }
 
     val visualizerConfig: Flow<VisualizerConfig> = context.dataStore.data.map { prefs ->
@@ -357,16 +376,7 @@ class UserPreferencesRepository(private val context: Context) {
             reactiveColorMode = prefs[Keys.REACTIVE_COLOR_MODE]?.let {
                 runCatching { ReactiveVisualizerColorMode.valueOf(it) }.getOrNull()
             } ?: ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
-            reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF,
-            touchEffectsEnabled = prefs[Keys.TOUCH_EFFECTS_ENABLED] ?: true,
-            touchEffectType = TouchEffectType.fromStoredName(prefs[Keys.TOUCH_EFFECT_TYPE]),
-            touchEffectIntensity = prefs[Keys.TOUCH_EFFECT_INTENSITY]?.let {
-                runCatching { TouchEffectIntensity.valueOf(it) }.getOrNull()
-            } ?: TouchEffectIntensity.MEDIUM,
-            touchEffectSize = (prefs[Keys.TOUCH_EFFECT_SIZE] ?: 1.0f).coerceIn(
-                TouchEffectConfig.MIN_TOUCH_EFFECT_SIZE,
-                TouchEffectConfig.MAX_TOUCH_EFFECT_SIZE
-            )
+            reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF
         )
     }
 
@@ -483,13 +493,6 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.REACTIVE_VOCALS_ENABLED] = updated.reactiveVocalsEnabled
             prefs[Keys.REACTIVE_COLOR_MODE] = updated.reactiveColorMode.name
             prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] = updated.reactiveManualColorHex
-            prefs[Keys.TOUCH_EFFECTS_ENABLED] = updated.touchEffectsEnabled
-            prefs[Keys.TOUCH_EFFECT_TYPE] = updated.touchEffectType.name
-            prefs[Keys.TOUCH_EFFECT_INTENSITY] = updated.touchEffectIntensity.name
-            prefs[Keys.TOUCH_EFFECT_SIZE] = updated.touchEffectSize.coerceIn(
-                TouchEffectConfig.MIN_TOUCH_EFFECT_SIZE,
-                TouchEffectConfig.MAX_TOUCH_EFFECT_SIZE
-            )
         }
     }
 
@@ -503,5 +506,86 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun markFirstRunPermissionsPrompted() {
         context.dataStore.edit { it[Keys.FIRST_RUN_PERMISSIONS_PROMPTED] = true }
+    }
+
+    val powerSavingConfig: Flow<PowerSavingConfig> = context.dataStore.data.map { prefs ->
+        val rawFps = prefs[Keys.PS_MAX_FPS] ?: 24
+        val validFps = if (rawFps in POWER_SAVING_FPS_OPTIONS) rawFps else rawFps.coerceIn(15, 60)
+        PowerSavingConfig(
+            enabled = prefs[Keys.PS_ENABLED] ?: false,
+            autoThermalEnabled = prefs[Keys.PS_AUTO_THERMAL] ?: true,
+            thermalTriggerLevel = ThermalTriggerLevel.fromStoredName(prefs[Keys.PS_THERMAL_LEVEL]),
+            batteryTempCutoffEnabled = prefs[Keys.PS_TEMP_CUTOFF_ENABLED] ?: true,
+            batteryTempCutoffC = (prefs[Keys.PS_TEMP_CUTOFF_C] ?: 41f).coerceIn(36f, 46f),
+            notifyOnOverheat = prefs[Keys.PS_NOTIFY_HEAT] ?: true,
+            autoLowBatteryEnabled = prefs[Keys.PS_AUTO_LOW_BATTERY] ?: false,
+            lowBatteryThresholdPercent = (prefs[Keys.PS_LOW_BATTERY_PCT] ?: 20).coerceIn(10, 40),
+            capFpsEnabled = prefs[Keys.PS_CAP_FPS] ?: true,
+            maxFps = validFps,
+            reduceResolutionEnabled = prefs[Keys.PS_REDUCE_RES] ?: true,
+            resolutionScale = (prefs[Keys.PS_RES_SCALE] ?: 0.75f).coerceIn(0.50f, 1.00f),
+            reduceShaderQualityEnabled = prefs[Keys.PS_REDUCE_SHADER] ?: true,
+            forceCanvasEngineEnabled = prefs[Keys.PS_FORCE_CANVAS] ?: false,
+            disableLyricMotionEnabled = prefs[Keys.PS_DISABLE_LYRIC_MOTION] ?: true,
+            reduceBackgroundPollingEnabled = prefs[Keys.PS_REDUCE_BG_POLL] ?: false,
+            dimBrightnessEnabled = prefs[Keys.PS_DIM_BRIGHTNESS] ?: false,
+            appBrightnessPercent = (prefs[Keys.PS_BRIGHTNESS_PCT] ?: 35).coerceIn(5, 100),
+            disableBloomEnabled = prefs[Keys.PS_DISABLE_BLOOM] ?: true,
+            disableGlassAndBlurEnabled = prefs[Keys.PS_DISABLE_GLASS_BLUR] ?: true,
+            disableMenuAnimationsEnabled = prefs[Keys.PS_DISABLE_MENU_ANIM] ?: true,
+            oledBlackBgEnabled = prefs[Keys.PS_OLED_BLACK] ?: true
+        )
+    }
+
+    suspend fun updatePowerSavingConfig(transform: (PowerSavingConfig) -> PowerSavingConfig) {
+        context.dataStore.edit { prefs ->
+            val current = PowerSavingConfig(
+                enabled = prefs[Keys.PS_ENABLED] ?: false,
+                autoThermalEnabled = prefs[Keys.PS_AUTO_THERMAL] ?: true,
+                thermalTriggerLevel = ThermalTriggerLevel.fromStoredName(prefs[Keys.PS_THERMAL_LEVEL]),
+                batteryTempCutoffEnabled = prefs[Keys.PS_TEMP_CUTOFF_ENABLED] ?: true,
+                batteryTempCutoffC = (prefs[Keys.PS_TEMP_CUTOFF_C] ?: 41f).coerceIn(36f, 46f),
+                notifyOnOverheat = prefs[Keys.PS_NOTIFY_HEAT] ?: true,
+                autoLowBatteryEnabled = prefs[Keys.PS_AUTO_LOW_BATTERY] ?: false,
+                lowBatteryThresholdPercent = (prefs[Keys.PS_LOW_BATTERY_PCT] ?: 20).coerceIn(10, 40),
+                capFpsEnabled = prefs[Keys.PS_CAP_FPS] ?: true,
+                maxFps = (prefs[Keys.PS_MAX_FPS] ?: 24).coerceIn(15, 60),
+                reduceResolutionEnabled = prefs[Keys.PS_REDUCE_RES] ?: true,
+                resolutionScale = (prefs[Keys.PS_RES_SCALE] ?: 0.75f).coerceIn(0.50f, 1.00f),
+                reduceShaderQualityEnabled = prefs[Keys.PS_REDUCE_SHADER] ?: true,
+                forceCanvasEngineEnabled = prefs[Keys.PS_FORCE_CANVAS] ?: false,
+                disableLyricMotionEnabled = prefs[Keys.PS_DISABLE_LYRIC_MOTION] ?: true,
+                reduceBackgroundPollingEnabled = prefs[Keys.PS_REDUCE_BG_POLL] ?: false,
+                dimBrightnessEnabled = prefs[Keys.PS_DIM_BRIGHTNESS] ?: false,
+                appBrightnessPercent = (prefs[Keys.PS_BRIGHTNESS_PCT] ?: 35).coerceIn(5, 100),
+                disableBloomEnabled = prefs[Keys.PS_DISABLE_BLOOM] ?: true,
+                disableGlassAndBlurEnabled = prefs[Keys.PS_DISABLE_GLASS_BLUR] ?: true,
+                disableMenuAnimationsEnabled = prefs[Keys.PS_DISABLE_MENU_ANIM] ?: true,
+                oledBlackBgEnabled = prefs[Keys.PS_OLED_BLACK] ?: true
+            )
+            val updated = transform(current)
+            prefs[Keys.PS_ENABLED] = updated.enabled
+            prefs[Keys.PS_AUTO_THERMAL] = updated.autoThermalEnabled
+            prefs[Keys.PS_THERMAL_LEVEL] = updated.thermalTriggerLevel.name
+            prefs[Keys.PS_TEMP_CUTOFF_ENABLED] = updated.batteryTempCutoffEnabled
+            prefs[Keys.PS_TEMP_CUTOFF_C] = updated.batteryTempCutoffC.coerceIn(36f, 46f)
+            prefs[Keys.PS_NOTIFY_HEAT] = updated.notifyOnOverheat
+            prefs[Keys.PS_AUTO_LOW_BATTERY] = updated.autoLowBatteryEnabled
+            prefs[Keys.PS_LOW_BATTERY_PCT] = updated.lowBatteryThresholdPercent.coerceIn(10, 40)
+            prefs[Keys.PS_CAP_FPS] = updated.capFpsEnabled
+            prefs[Keys.PS_MAX_FPS] = updated.maxFps.coerceIn(15, 60)
+            prefs[Keys.PS_REDUCE_RES] = updated.reduceResolutionEnabled
+            prefs[Keys.PS_RES_SCALE] = updated.resolutionScale.coerceIn(0.50f, 1.00f)
+            prefs[Keys.PS_REDUCE_SHADER] = updated.reduceShaderQualityEnabled
+            prefs[Keys.PS_FORCE_CANVAS] = updated.forceCanvasEngineEnabled
+            prefs[Keys.PS_DISABLE_LYRIC_MOTION] = updated.disableLyricMotionEnabled
+            prefs[Keys.PS_REDUCE_BG_POLL] = updated.reduceBackgroundPollingEnabled
+            prefs[Keys.PS_DIM_BRIGHTNESS] = updated.dimBrightnessEnabled
+            prefs[Keys.PS_BRIGHTNESS_PCT] = updated.appBrightnessPercent.coerceIn(5, 100)
+            prefs[Keys.PS_DISABLE_BLOOM] = updated.disableBloomEnabled
+            prefs[Keys.PS_DISABLE_GLASS_BLUR] = updated.disableGlassAndBlurEnabled
+            prefs[Keys.PS_DISABLE_MENU_ANIM] = updated.disableMenuAnimationsEnabled
+            prefs[Keys.PS_OLED_BLACK] = updated.oledBlackBgEnabled
+        }
     }
 }

@@ -53,13 +53,6 @@ import com.example.remote.TvPerformanceProfile
 import com.example.ui.lyrics.BigVisualizerLyricsOverlay
 import com.example.ui.lyrics.CinemaKineticLyricsOverlay
 import com.example.ui.lyrics.ModernKineticLyricsOverlay
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import com.example.model.BUNDLED_VISUALIZER_VIDEOS
-import com.example.model.ReactiveVisualizerColorMode
-import kotlin.math.exp
 import com.example.ui.components.FadeBlurAnimatedContent
 import com.example.ui.components.VisualizerFadeTransitionOverlay
 import kotlinx.coroutines.Dispatchers
@@ -152,8 +145,7 @@ fun VisualizerStageHost(
     LaunchedEffect(needsNonDepthGravity, effectiveEngine, paused, config.activeStyle) {
         if (needsNonDepthGravity && (
                 effectiveEngine != RenderEngineMode.OPENGL ||
-                    config.activeStyle.isVideoBackground ||
-                    config.activeStyle == VisualizerStyle.SAPPHIRE_WISP
+                    config.activeStyle.isVideoBackground
                 )
         ) {
             var lastNs = 0L
@@ -201,138 +193,6 @@ fun VisualizerStageHost(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-            }
-
-            config.activeStyle == VisualizerStyle.SAPPHIRE_WISP -> {
-                if (stageFallbackContent != null && !isFullscreenStage) {
-                    stageFallbackContent()
-                } else {
-                    val sapphireVideo = remember {
-                        BUNDLED_VISUALIZER_VIDEOS.firstOrNull { it.id == "bundled_sapphire_wisp" }
-                    } ?: config.activeVideo()
-                    LoopedVideoBackgroundSurface(
-                        video = sapphireVideo,
-                        trackMotion = trackVideoMotion,
-                        brightness = config.brightness.coerceIn(0.20f, 1.00f),
-                        bassBoostEnabled = config.reactiveBassEnabled,
-                        // Keep bass 50% darker than default video boost (0.55f * 0.5f = 0.275f)
-                        bassBoostIntensity = if (config.reactiveBassEnabled) 0.275f else 0f,
-                        fitMode = videoFitMode,
-                        onVideoError = onVideoError,
-                        audioFrameProvider = frameProvider,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    // Optional tint overlay only when the user overrides Video Original color
-                    if (config.reactiveColorMode != ReactiveVisualizerColorMode.VIDEO_ORIGINAL) {
-                        val tintPalette = resolveEffectiveVisualizerPalette(config, albumColors.first, albumColors.second)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(tintPalette.primary.copy(alpha = 0.28f))
-                        )
-                    }
-
-                    // Lightweight stem-reactive accent overlay keeping bass & snare 50% darker
-                    val anyStemEnabled = config.reactiveBassEnabled ||
-                        config.reactiveSnareEnabled ||
-                        config.reactiveHiHatEnabled ||
-                        config.reactiveVocalsEnabled
-                    if (anyStemEnabled) {
-                        var bassEnv by remember { mutableFloatStateOf(0f) }
-                        var snareEnv by remember { mutableFloatStateOf(0f) }
-                        var hatEnv by remember { mutableFloatStateOf(0f) }
-                        var vocalEnv by remember { mutableFloatStateOf(0f) }
-                        LaunchedEffect(paused, config.reactiveBassEnabled, config.reactiveSnareEnabled, config.reactiveHiHatEnabled, config.reactiveVocalsEnabled, config.sensitivity) {
-                            if (paused) return@LaunchedEffect
-                            var lastNs = 0L
-                            while (true) {
-                                withFrameNanos { nowNs ->
-                                    val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
-                                    lastNs = nowNs
-                                    val stems = computeReactiveStemLevels(frameProvider(), config)
-                                    val attack = 1f - exp(-24f * dt)
-                                    val decay = exp(-10f * dt)
-                                    bassEnv = if (stems.bass >= bassEnv) bassEnv + (stems.bass - bassEnv) * attack else bassEnv * decay
-                                    snareEnv = if (stems.snare >= snareEnv) snareEnv + (stems.snare - snareEnv) * attack else snareEnv * decay
-                                    hatEnv = if (stems.hiHat >= hatEnv) hatEnv + (stems.hiHat - hatEnv) * attack else hatEnv * decay
-                                    vocalEnv = if (stems.vocal >= vocalEnv) vocalEnv + (stems.vocal - vocalEnv) * attack else vocalEnv * decay
-                                }
-                            }
-                        }
-                        val accentPalette = resolveEffectiveVisualizerPalette(config, albumColors.first, albumColors.second)
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val w = size.width
-                            val h = size.height
-                            val minDim = minOf(w, h)
-                            val center = Offset(w * 0.5f, h * 0.5f)
-                            // Bass & snare scaled by 0.5f to preserve the 50% darker look
-                            val centerGlowAlpha = ((bassEnv * 0.16f * 0.5f) + (vocalEnv * 0.12f)).coerceIn(0f, 0.24f)
-                            if (centerGlowAlpha > 0.008f) {
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            accentPalette.highlight.copy(alpha = centerGlowAlpha),
-                                            accentPalette.primary.copy(alpha = centerGlowAlpha * 0.45f),
-                                            Color.Transparent
-                                        ),
-                                        center = center,
-                                        radius = minDim * (0.30f + bassEnv * 0.10f)
-                                    ),
-                                    radius = minDim * (0.30f + bassEnv * 0.10f),
-                                    center = center,
-                                    blendMode = BlendMode.Plus
-                                )
-                            }
-                            val snareGlowAlpha = (snareEnv * 0.18f * 0.5f).coerceIn(0f, 0.12f)
-                            if (snareGlowAlpha > 0.008f) {
-                                val rx = w * 0.24f
-                                val r = minDim * 0.28f
-                                for (side in -1..1 step 2) {
-                                    val c = Offset(w * 0.5f + side * rx, h * 0.5f)
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                accentPalette.tertiary.copy(alpha = snareGlowAlpha),
-                                                Color.Transparent
-                                            ),
-                                            center = c,
-                                            radius = r
-                                        ),
-                                        radius = r,
-                                        center = c,
-                                        blendMode = BlendMode.Plus
-                                    )
-                                }
-                            }
-                            val hatGlowAlpha = (hatEnv * 0.14f).coerceIn(0f, 0.16f)
-                            if (hatGlowAlpha > 0.008f) {
-                                drawRect(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            accentPalette.secondary.copy(alpha = hatGlowAlpha)
-                                        ),
-                                        center = center,
-                                        radius = maxOf(w, h) * 0.65f
-                                    ),
-                                    blendMode = BlendMode.Plus
-                                )
-                            }
-                        }
-                    }
-                }
-                val artAlpha = config.effectiveAlbumArtVisibility
-                if (artAlpha > 0.005f && albumBitmap != null) {
-                    Image(
-                        bitmap = albumBitmap.asImageBitmap(),
-                        contentDescription = "Album artwork backdrop",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(artAlpha)
-                    )
-                }
             }
 
             effectiveEngine == RenderEngineMode.OPENGL -> {
@@ -523,8 +383,11 @@ fun StageLivePreviewBox(
     val phaseState = remember { mutableFloatStateOf(0f) }
     val peaks = remember { FloatArray(68) }
 
-    LaunchedEffect(config.animationSpeed, config.targetFps, config.styleIndex) {
-        val fps = config.targetFps.coerceIn(30, 90)
+    val powerParams = com.example.model.LocalPowerSavingRuntime.current
+    LaunchedEffect(config.animationSpeed, config.targetFps, config.styleIndex, powerParams.maxFpsOverride) {
+        val fps = powerParams.maxFpsOverride?.let { cap ->
+            config.targetFps.coerceIn(15, cap.coerceIn(15, 60))
+        } ?: config.targetFps.coerceIn(30, 90)
         val intervalNs = (1_000_000_000L / fps).coerceAtLeast(10_000_000L)
         val minIntervalNs = (intervalNs - 2_500_000L).coerceAtLeast(8_000_000L)
         var lastNs = 0L
@@ -620,11 +483,7 @@ fun StageLivePreviewBox(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (config.activeStyle == VisualizerStyle.SAPPHIRE_WISP) {
-                                "Video • ${VisualizerStyle.SAPPHIRE_WISP.title}"
-                            } else {
-                                "Video • ${config.activeVideo().title}"
-                            },
+                            text = "Video • ${config.activeVideo().title}",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White
                         )

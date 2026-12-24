@@ -32,6 +32,9 @@ import com.example.model.ModernLyricNeonStyle
 import com.example.model.ModernLyricWordMode
 import com.example.model.OutputDeviceType
 import com.example.model.PlaybackMetadata
+import com.example.model.PowerSavingConfig
+import com.example.model.PowerSavingPreset
+import com.example.model.PowerSavingRuntimeState
 import com.example.model.RenderEngineMode
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
@@ -71,6 +74,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val notificationAccessGranted: StateFlow<Boolean> = MediaSessionBridge.notificationAccessGranted
 
     val visualizerConfig: StateFlow<VisualizerConfig> = container.visualizerConfig
+    val powerSavingConfig: StateFlow<PowerSavingConfig> = container.powerSavingConfig
+    val powerSavingRuntimeState: StateFlow<PowerSavingRuntimeState> = container.powerSavingRuntimeState
     val autoLyricsEnabled: StateFlow<Boolean> = repo.autoLyricsEnabled.stateIn(
         viewModelScope, SharingStarted.Eagerly, true
     )
@@ -775,5 +780,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.updateVisualizerConfig { it.copy(videoBassBoostIntensity = clamped) }
         }
+    }
+
+    // Phone-only Power Saving Mode actions
+    fun updatePowerSavingConfig(transform: (PowerSavingConfig) -> PowerSavingConfig) {
+        container.updatePowerSavingConfig(transform)
+    }
+
+    fun applyPowerSavingPreset(preset: PowerSavingPreset) {
+        container.updatePowerSavingConfig { it.withPreset(preset) }
+    }
+
+    fun resetPowerSavingDefaults() {
+        container.updatePowerSavingConfig { current ->
+            PowerSavingConfig(enabled = current.enabled)
+        }
+    }
+
+    fun refreshThermalStatus() {
+        container.thermalMonitor.refreshNow()
+    }
+
+    fun acceptCoolDownTurnOffPowerSaving() {
+        container.acceptCoolDownTurnOffPowerSaving()
+    }
+
+    fun keepPowerSavingOnAfterCoolDown() {
+        container.keepPowerSavingOnAfterCoolDown()
     }
 }

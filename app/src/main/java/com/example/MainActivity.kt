@@ -31,7 +31,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeviceThermostat
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lyrics
@@ -51,6 +53,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,7 +93,6 @@ import com.example.ui.dashboard.CarDashboardScreen
 import com.example.ui.lyrics.LyricsScreen
 import com.example.ui.settings.SettingsAndToolsScreen
 import com.example.ui.theme.AAVisualizerTheme
-import com.example.model.toTouchEffectConfig
 import com.example.ui.components.UnfocusedDimScrim
 import com.example.ui.components.bouncyPopOnEnter
 import com.example.ui.components.glassContainerColor
@@ -97,7 +100,9 @@ import com.example.ui.components.glassPanel
 import com.example.ui.components.tabFadeEnterTransition
 import com.example.ui.components.tabFadeExitTransition
 import com.example.ui.components.unfocusedMenuBlur
-import com.example.ui.touch.TouchImpactHost
+import com.example.model.LocalPowerSavingRuntime
+import com.example.model.PowerSavingRenderParams
+import com.example.ui.power.PowerSavingScreen
 import com.example.ui.visualizer.VisualizerScreen
 import com.example.viewmodel.MainViewModel
 
@@ -105,6 +110,7 @@ const val ROUTE_VISUALIZER = "visualizer"
 const val ROUTE_LYRICS = "lyrics"
 const val ROUTE_CAR_DASHBOARD = "car_dashboard"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_POWER = "power"
 
 private data class NavTab(
     val route: String,
@@ -116,12 +122,14 @@ private val APP_TABS = listOf(
     NavTab(ROUTE_CAR_DASHBOARD, "Viz", Icons.Default.Equalizer),
     NavTab(ROUTE_VISUALIZER, "Styles", Icons.Default.GraphicEq),
     NavTab(ROUTE_LYRICS, "Lyrics", Icons.Default.Lyrics),
-    NavTab(ROUTE_SETTINGS, "Engine", Icons.Default.Tune)
+    NavTab(ROUTE_SETTINGS, "Engine", Icons.Default.Tune),
+    NavTab(ROUTE_POWER, "Power", Icons.Default.BatterySaver)
 )
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private var resumeTick by mutableIntStateOf(0)
+    private var pendingNavigateRoute by mutableStateOf<String?>(null)
     private var resolvedRole: DeviceRole = DeviceRole.PHONE
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,12 +158,7 @@ class MainActivity : ComponentActivity() {
                     glassOpacity = config.glassOpacity,
                     menuAnimationsEnabled = config.menuAnimationsEnabled
                 ) {
-                    TouchImpactHost(
-                        config = config.toTouchEffectConfig(),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        TvHostApp(viewModel = viewModel)
-                    }
+                    TvHostApp(viewModel = viewModel)
                 }
             }
             return
@@ -173,30 +176,61 @@ class MainActivity : ComponentActivity() {
         val initialTab = intent?.getStringExtra(EXTRA_START_TAB) ?: ROUTE_CAR_DASHBOARD
 
         setContent {
-            val config by viewModel.visualizerConfig.collectAsStateWithLifecycle()
-            AAVisualizerTheme(
-                themeStyle = config.themeStyle,
-                accentHex = config.customAccentHex,
-                glassEnabled = config.glassEffectEnabled,
-                glassOpacity = config.glassOpacity,
-                menuAnimationsEnabled = config.menuAnimationsEnabled
-            ) {
-                AAVisualizerRoot(
-                    viewModel = viewModel,
-                    startRoute = initialTab,
-                    resumeTick = resumeTick,
-                    onRecreateForRoleChange = { recreate() }
+            val rawConfig by viewModel.visualizerConfig.collectAsStateWithLifecycle()
+            val powerSavingConfig by viewModel.powerSavingConfig.collectAsStateWithLifecycle()
+            val effectiveConfig = remember(rawConfig, powerSavingConfig) {
+                powerSavingConfig.applyToVisualizerConfig(rawConfig)
+            }
+            val renderParams = remember(powerSavingConfig) {
+                PowerSavingRenderParams(
+                    active = powerSavingConfig.enabled,
+                    resolutionScale = powerSavingConfig.effectiveResolutionScale,
+                    maxFpsOverride = powerSavingConfig.effectiveMaxFps,
+                    disableBloom = powerSavingConfig.effectiveDisableBloom
                 )
+            }
+            // Phone-only window brightness override (restores system default when turned off)
+            val overrideBrightness = powerSavingConfig.effectiveScreenBrightness
+            DisposableEffect(overrideBrightness) {
+                val attrs = window.attributes
+                attrs.screenBrightness = overrideBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = attrs
+                onDispose {
+                    val reset = window.attributes
+                    reset.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = reset
+                }
+            }
+            CompositionLocalProvider(LocalPowerSavingRuntime provides renderParams) {
+                AAVisualizerTheme(
+                    themeStyle = effectiveConfig.themeStyle,
+                    accentHex = effectiveConfig.customAccentHex,
+                    glassEnabled = effectiveConfig.glassEffectEnabled,
+                    glassOpacity = effectiveConfig.glassOpacity,
+                    menuAnimationsEnabled = effectiveConfig.menuAnimationsEnabled
+                ) {
+                    AAVisualizerRoot(
+                        viewModel = viewModel,
+                        startRoute = initialTab,
+                        resumeTick = resumeTick,
+                        pendingNavigateRoute = pendingNavigateRoute,
+                        onPendingNavigateConsumed = { pendingNavigateRoute = null },
+                        onRecreateForRoleChange = { recreate() }
+                    )
+                }
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (resolvedRole == DeviceRole.PHONE &&
-            intent.getBooleanExtra(RemoteForegroundService.EXTRA_OPEN_REMOTE, false)
-        ) {
-            viewModel.setRemoteScreenOpen(true)
+        if (resolvedRole == DeviceRole.PHONE) {
+            if (intent.getBooleanExtra(RemoteForegroundService.EXTRA_OPEN_REMOTE, false)) {
+                viewModel.setRemoteScreenOpen(true)
+            }
+            intent.getStringExtra(EXTRA_START_TAB)?.let { tab ->
+                pendingNavigateRoute = tab
+            }
         }
     }
 
@@ -248,6 +282,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_START_TAB = "start_tab"
+        const val ROUTE_POWER_EXTRA = ROUTE_POWER
     }
 }
 
@@ -256,6 +291,8 @@ fun AAVisualizerRoot(
     viewModel: MainViewModel,
     startRoute: String = ROUTE_CAR_DASHBOARD,
     resumeTick: Int = 0,
+    pendingNavigateRoute: String? = null,
+    onPendingNavigateConsumed: () -> Unit = {},
     onRecreateForRoleChange: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -263,7 +300,12 @@ fun AAVisualizerRoot(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: startRoute
 
-    val config by viewModel.visualizerConfig.collectAsStateWithLifecycle()
+    val rawConfig by viewModel.visualizerConfig.collectAsStateWithLifecycle()
+    val powerSavingConfig by viewModel.powerSavingConfig.collectAsStateWithLifecycle()
+    val powerSavingRuntime by viewModel.powerSavingRuntimeState.collectAsStateWithLifecycle()
+    val config = remember(rawConfig, powerSavingConfig) {
+        powerSavingConfig.applyToVisualizerConfig(rawConfig)
+    }
     val playback by viewModel.currentPlayback.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val albumBitmap by viewModel.albumBitmap.collectAsStateWithLifecycle()
@@ -370,10 +412,60 @@ fun AAVisualizerRoot(
         }
     }
 
-    TouchImpactHost(
-        config = config.toTouchEffectConfig(),
-        modifier = Modifier.fillMaxSize()
-    ) {
+    LaunchedEffect(pendingNavigateRoute) {
+        if (pendingNavigateRoute != null) {
+            navigateTab(pendingNavigateRoute)
+            onPendingNavigateConsumed()
+        }
+    }
+
+    // Small popup dialog asking user whether to turn off Power Saving Mode after phone cools down
+    if (powerSavingRuntime.coolDownPromptVisible) {
+        AlertDialog(
+            onDismissRequest = { viewModel.keepPowerSavingOnAfterCoolDown() },
+            containerColor = glassContainerColor(alphaBoost = 0.16f),
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.DeviceThermostat,
+                    contentDescription = "Phone cooled down",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = "Phone Cooled Down",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Your phone temperature is back to normal. Do you want to turn off Power Saving Mode or keep it on?",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::acceptCoolDownTurnOffPowerSaving,
+                    modifier = Modifier.testTag("power_cooldown_turn_off_button")
+                ) {
+                    Text("Turn Off")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = viewModel::keepPowerSavingOnAfterCoolDown,
+                    modifier = Modifier.testTag("power_cooldown_keep_on_button")
+                ) {
+                    Text("Keep On")
+                }
+            },
+            modifier = Modifier
+                .bouncyPopOnEnter()
+                .testTag("power_cooldown_dialog")
+        )
+    }
+
     // Advanced TV remote screen renders NO visualizer or audio analysis UI on the phone
     if (remoteUiState.openRemoteScreen &&
         remoteUiState.phase == ConnectionPhase.CONNECTED
@@ -400,13 +492,12 @@ fun AAVisualizerRoot(
             onRunDiagnostics = { viewModel.runTvDiagnostics(applyRecommended = true) },
             onSetLatencyMs = viewModel::setPhoneLatencyMs
         )
-        return@TouchImpactHost
+        return
     }
 
     if (remoteUiState.openPairingSheet) {
         TvConnectionSheet(
             state = remoteUiState,
-            touchEffectConfig = config.toTouchEffectConfig(),
             onDismiss = { viewModel.setPairingSheetOpen(false) },
             onRescan = viewModel::startDiscoveryScan,
             onConnectTv = viewModel::connectToTv,
@@ -423,6 +514,7 @@ fun AAVisualizerRoot(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         val anyRootOverlayOpen = remoteUiState.openPairingSheet ||
+            powerSavingRuntime.coolDownPromptVisible ||
             (firstRunPermissionsPrompted == false && !allPermissionsGranted)
 
         Scaffold(
@@ -643,7 +735,7 @@ fun AAVisualizerRoot(
                         SettingsAndToolsScreen(
                             activeSource = activeSource,
                             engineStatus = engineStatus,
-                            config = config,
+                            config = rawConfig,
                             frame = frame,
                             playback = playback,
                             lyricsState = lyricsState,
@@ -665,6 +757,16 @@ fun AAVisualizerRoot(
                             onMediaProjectionResult = viewModel::startPlaybackCaptureWithProjection,
                             onSetTargetFps = viewModel::setTargetFps,
                             onUpdateConfig = viewModel::updateVisualizerConfig
+                        )
+                    }
+                    composable(ROUTE_POWER) {
+                        PowerSavingScreen(
+                            config = powerSavingConfig,
+                            runtimeState = powerSavingRuntime,
+                            onUpdateConfig = viewModel::updatePowerSavingConfig,
+                            onApplyPreset = viewModel::applyPowerSavingPreset,
+                            onResetDefaults = viewModel::resetPowerSavingDefaults,
+                            onRefreshThermal = viewModel::refreshThermalStatus
                         )
                     }
                 }
@@ -711,7 +813,6 @@ fun AAVisualizerRoot(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (hideChrome) 24.dp else 92.dp)
         )
-    }
     }
 }
 

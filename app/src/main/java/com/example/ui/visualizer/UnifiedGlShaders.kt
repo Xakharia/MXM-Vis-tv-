@@ -980,47 +980,144 @@ internal object UnifiedGlShaders {
                         }
                     }
                 } else if (uStyleIndex == 22) {
-                    // 22: Sapphire Wisp (mirrored 4-quadrant glowing fractal portal & bursting lens core)
-                    float sBass = uStemLevels.x;
-                    float sSnare = uStemLevels.y;
-                    float sHat = uStemLevels.z;
-                    float sVocal = uStemLevels.w;
+                    // 22: Sapphire Wisp (procedural recreation inspired by video_sapphire_wisp.mp4)
+                    // 4-quadrant bilateral symmetry, feathered wing wisps, dark oval void,
+                    // almond portal ring, twin S-curl snare arcs (50% darker), hollow diamond
+                    // filigree + 4-point nodes, and twin-lobed bass burst core (50% darker).
+                    float sBass = clamp(uStemLevels.x, 0.0, 1.5);
+                    float sSnare = clamp(uStemLevels.y, 0.0, 1.5);
+                    float sHat = clamp(uStemLevels.z, 0.0, 1.5);
+                    float sVocal = clamp(uStemLevels.w, 0.0, 1.5);
 
-                    // Mirror coordinates into upper-right quadrant just like reference video frames
-                    vec2 q = abs(centered);
-                    float t = uPhase * 0.95;
-                    float dCenter = length(q * vec2(0.88, 1.08));
+                    float bassD = sBass * 0.5;
+                    float snareD = sSnare * 0.5;
+                    float intensityBoost = clamp(uIntensity, 0.35, 1.85);
+                    float glowScale = 0.85 + uGlow * 0.45;
+                    float t = uPhase * 0.72;
 
-                    // Warped wispy plasma lattice
-                    vec2 nUv = q * vec2(4.2, 5.4) + vec2(-t * 0.42, t * 0.24);
-                    float w1 = fbm3(nUv);
-                    float w2 = fbm3(nUv * 1.9 + vec2(w1 * 1.8, -w1 * 1.4));
-                    float filaments = pow(clamp(1.0 - abs(w2 - 0.5) * 3.8, 0.0, 1.0), 1.7);
+                    // Mirror into upper-right quadrant; normalize so portal fits both phone & TV
+                    float normScale = max(0.34, min(aspect * 0.68, 0.58));
+                    vec2 p = abs(centered) / normScale;
+                    vec2 pWide = vec2(p.x * (0.76 + 0.14 / max(0.5, aspect)), p.y);
+                    float r = length(pWide);
+                    float theta = atan(p.y, max(0.0001, p.x));
 
-                    // Concentric portal shell + Snare horizontal crescent energy arcs (50% darker)
-                    float portalEllipse = length(vec2(q.x * 1.15, q.y * 1.45));
-                    float portalShell = exp(-pow((portalEllipse - (0.31 + sSnare * 0.05)) * 12.0, 2.0));
-                    float snareCrescent = exp(-pow((q.x - (0.20 + sSnare * 0.07)) * 15.0, 2.0)) *
-                        exp(-q.y * q.y * (10.5 - sSnare * 3.5)) * (0.42 + sSnare * 1.15) * 0.5;
+                    // Smooth wave-warped wing smoke ribs fanning diagonally into all 4 corners
+                    float swirlAngle = theta + r * (1.25 - 0.18 * sin(t * 0.65)) - t * 0.22;
+                    vec2 ribUv = vec2(r * 3.1 - t * 0.36, swirlAngle * 2.25);
+                    float rw1 = fbm3(ribUv);
+                    float rw2 = fbm3(ribUv * 1.85 + vec2(rw1 * 1.65 - t * 0.14, -rw1 * 1.35 + t * 0.10));
+                    float ribRidge = clamp(1.0 - abs(rw2 - 0.5) * 4.2, 0.0, 1.0);
+                    float silkRibs = ribRidge * ribRidge * (0.65 + 0.35 * rw1);
 
-                    // Winged corner wisp tendrils (Hi-Hat shimmer, snare component 50% darker)
-                    float cornerWing = smoothstep(0.18, 0.62, portalEllipse) * (1.0 - smoothstep(0.62, 0.92, portalEllipse));
-                    float wingWisps = cornerWing * filaments * (0.55 + sHat * 1.15 + sSnare * 0.175);
+                    // Secondary finer feathery wisp strands for delicate icy dust/silk texture
+                    float fineNoise = vnoise2(p * vec2(12.5, 14.0) + vec2(-t * 0.85, t * 0.52 + rw1 * 2.4));
+                    float fineMist = smoothstep(0.34, 0.94, fineNoise);
+                    float diagBias = smoothstep(0.06, 0.88, sin(theta * 2.0)) * 0.65 + 0.35;
 
-                    // Central diamond/lens burst core (Bass 50% darker, Vocals retained)
-                    float lensDist = length(vec2(q.x * (1.15 - sBass * 0.25), q.y * 1.55));
-                    float coreSize = 0.07 + sBass * 0.14 * uIntensity + sVocal * 0.04;
-                    float coreBurst = exp(-lensDist * lensDist / max(0.002, coreSize * coreSize * 1.8)) * ((0.55 + sBass * 0.95) * 0.5 + sVocal * 0.28);
-                    float diamondShell = exp(-pow((q.x + q.y * 1.35 - (0.14 + sBass * 0.08)) * 22.0, 2.0)) * (0.15 + sVocal * 0.45);
+                    // Calm negative-space vertical oval void inside the center (carves filaments cleanly)
+                    float voidOvalDist = length(vec2(p.x * 2.25, p.y * 1.38));
+                    float voidRadius = 0.28 + 0.05 * sin(t * 0.55) + sVocal * 0.04;
+                    float voidCalm = clamp(1.0 - (bassD + snareD) * 0.65, 0.28, 1.0);
+                    float voidCarve = mix(1.0, smoothstep(voidRadius * 0.68, voidRadius * 1.32, voidOvalDist), voidCalm);
 
-                    float baseAura = portalShell * (0.38 + filaments * 0.65 + sVocal * 0.35);
-                    float totalGlow = baseAura + snareCrescent + wingWisps * 0.72 + coreBurst + diamondShell * 0.55;
+                    // Outer feathery wing envelope + deep-black perimeter vignette
+                    float wingMask = smoothstep(0.18, 0.54, r) * (1.0 - smoothstep(0.68, 1.24, r));
+                    float vignette = 1.0 - smoothstep(0.84, 1.36, length(pWide * vec2(0.82, 0.96)));
+                    float wingWisps = wingMask * (silkRibs * 0.92 + rw1 * 0.26 * fineMist) * diagBias *
+                        (0.48 + sHat * 0.95 * intensityBoost + sVocal * 0.22 + snareD * 0.35) * voidCarve;
 
-                    col = uSecondary * (wingWisps * 0.85) +
-                        uPrimary * (baseAura * 1.15 + snareCrescent * 0.95 + diamondShell * 0.75) +
-                        uTertiary * (snareCrescent * 0.55 + coreBurst * 0.70) +
-                        uHighlight * clamp(coreBurst * 0.85 + snareCrescent * 0.42 + diamondShell * 0.35, 0.0, 1.35);
-                    alpha = clamp(totalGlow, 0.0, 1.0);
+                    // Horizontal almond / eye portal ring + crisp concentric filigree halo
+                    float almondBase = p.y * (1.62 + 0.14 * sVocal) + p.x * p.x * 1.48;
+                    float almondR = 0.42 + sVocal * 0.045 + snareD * 0.055;
+                    float almondEdge = abs(almondBase - almondR);
+                    float almondRing = exp(-almondEdge * almondEdge * 360.0) * smoothstep(0.58, 0.18, p.x) *
+                        (0.46 + sVocal * 0.52 + sHat * 0.32);
+
+                    float outerEllipse = length(vec2(p.x * 1.04, p.y * 1.28));
+                    float outerFiligree = exp(-((outerEllipse - (0.48 + sVocal * 0.04)) * 22.0) * ((outerEllipse - (0.48 + sVocal * 0.04)) * 22.0)) *
+                        (0.24 + sHat * 0.58 + silkRibs * 0.28);
+
+                    // Iconic twin electric )( / S-curl snare arcs flanking left & right (Snare 50% darker)
+                    float arcSpanY = 0.36 + sVocal * 0.08 + snareD * 0.06;
+                    float yNorm = clamp(p.y / max(0.18, arcSpanY), 0.0, 1.35);
+                    float arcBaseX = 0.19 + snareD * 0.09 * intensityBoost;
+                    // Curves smoothly outward around equator then hooks inward into curled tips at top/bottom
+                    float arcX = arcBaseX +
+                        0.095 * cos(yNorm * 1.95) -
+                        0.048 * exp(-((yNorm - 0.98) * 5.2) * ((yNorm - 0.98) * 5.2));
+                    float arcDist = abs(p.x - arcX);
+                    float arcWindow = smoothstep(1.22, 0.72, yNorm);
+                    float snareArcCore = exp(-arcDist * arcDist * 980.0) * arcWindow;
+                    float snareArcAura = exp(-arcDist * arcDist * 135.0) * arcWindow * (0.45 + 0.55 * fineMist);
+                    // Bright curled ice-blue tips locked precisely to top & bottom curl points
+                    float tipX = arcBaseX + 0.095 * cos(0.92 * 1.95) - 0.044;
+                    float tipDist = length(vec2(p.x - tipX, p.y - (arcSpanY * 0.92)));
+                    float snareTips = exp(-tipDist * tipDist * 150.0) * (0.35 + snareD * 1.15);
+                    float snareEnergy = (0.36 + snareD * 1.35 * intensityBoost);
+                    // Keep total snare contribution 50% darker
+                    float snareLayer = (snareArcCore * 0.72 + snareArcAura * 0.52 + snareTips * 0.88) * snareEnergy * 0.5;
+
+                    // Hollow faceted diamond filigree shells + 4-point symmetric energy nodes
+                    float diamondMetric = p.x * 1.14 + p.y * 1.42;
+                    float innerDiaR = 0.21 + sVocal * 0.045 + bassD * 0.06;
+                    float outerDiaR = 0.34 + sVocal * 0.06 + sHat * 0.035;
+                    float dInnerDiff = (diamondMetric - innerDiaR) * 26.0;
+                    float dOuterDiff = (diamondMetric - outerDiaR) * 24.0;
+                    float hollowDiamond = exp(-dInnerDiff * dInnerDiff) * (0.42 + sVocal * 0.62 + sHat * 0.28);
+                    float nestedDiamond = exp(-dOuterDiff * dOuterDiff) * (0.20 + sHat * 0.45 + sVocal * 0.30);
+
+                    // 4-point axis filigree diamond nodes (left/right & top/bottom in mirrored quadrant)
+                    float nodeXDist = length(vec2(p.x - (outerDiaR * 0.88), p.y));
+                    float nodeYDist = length(vec2(p.x, p.y - (outerDiaR * 0.70)));
+                    float axisNodes = (exp(-nodeXDist * nodeXDist * 320.0) + exp(-nodeYDist * nodeYDist * 320.0)) *
+                        (0.26 + sHat * 0.68 + sVocal * 0.40);
+                    float axisFilament = (exp(-p.y * p.y * 780.0) * smoothstep(outerDiaR * 1.05, 0.06, p.x) +
+                        exp(-p.x * p.x * 780.0) * smoothstep(outerDiaR * 0.86, 0.06, p.y)) *
+                        (0.16 + sHat * 0.42 + sVocal * 0.22);
+
+                    // Central pointed horizontal lens spark + twin-lobed bass burst (Bass 50% darker)
+                    float lensShape = p.x * 0.72 + p.y * (2.65 - bassD * 0.75);
+                    float lensSpike = exp(-lensShape * lensShape * 240.0) * smoothstep(0.36 + bassD * 0.16, 0.0, p.x);
+                    float twinOffset = 0.048 + bassD * 0.075 * intensityBoost;
+                    float twinLobeDist = length(vec2(p.x - twinOffset, p.y * 1.28));
+                    float twinLobeSize = 0.075 + bassD * 0.135 * intensityBoost;
+                    float twinBurst = exp(-(twinLobeDist * twinLobeDist) / max(0.0025, twinLobeSize * twinLobeSize * 2.1));
+                    float shockDiff = (diamondMetric - (0.28 + bassD * 0.24 * intensityBoost)) * 18.0;
+                    float diamondShock = exp(-shockDiff * shockDiff) * bassD * 0.95;
+
+                    // Keep bass contribution 50% darker while preserving crisp vocal/spark glow
+                    float bassCoreDarkened = (twinBurst * (0.40 + bassD * 1.15) + diamondShock) * 0.5;
+                    float centerSpark = (lensSpike * (0.38 + sVocal * 0.48 + bassD * 0.26) +
+                        exp(-length(p * vec2(1.4, 1.9)) * length(p * vec2(1.4, 1.9)) * 95.0) * (0.28 + sVocal * 0.40));
+
+                    // Layer-accurate sapphire color mapping (respects Video Original / Album Art / Manual)
+                    float coronaGlow = wingWisps * 0.95 + outerFiligree * 0.65 + almondRing * 0.58;
+                    float brightFilaments = hollowDiamond * 0.78 + nestedDiamond * 0.48 + axisNodes * 0.72 +
+                        axisFilament * 0.45 + snareLayer * 0.92 + centerSpark * 0.65;
+                    float icyHighlights = clamp(
+                        centerSpark * 0.72 +
+                        bassCoreDarkened * 0.78 +
+                        snareTips * (0.32 + snareD * 0.42) * 0.5 +
+                        snareArcCore * (0.28 + snareD * 0.45) * 0.5 +
+                        hollowDiamond * (0.24 + sVocal * 0.35) +
+                        axisNodes * (0.32 + sHat * 0.38),
+                        0.0,
+                        1.45
+                    );
+
+                    vec3 wingColor = mix(uSecondary, uPrimary, smoothstep(0.08, 0.75, silkRibs));
+                    vec3 sparkColor = mix(uTertiary, uHighlight, clamp(0.35 + icyHighlights * 0.48, 0.0, 1.0));
+
+                    col = (
+                        wingColor * (wingWisps * 1.05 + outerFiligree * 0.52) +
+                        uPrimary * (almondRing * 0.95 + hollowDiamond * 0.85 + nestedDiamond * 0.55 + snareLayer * 0.95 + bassCoreDarkened * 0.72) +
+                        uTertiary * (axisNodes * 0.68 + axisFilament * 0.45 + snareLayer * 0.62 + bassCoreDarkened * 0.58 + wingWisps * fineMist * 0.28) +
+                        sparkColor * (icyHighlights * 0.82)
+                    ) * glowScale * vignette;
+
+                    float totalAlpha = (coronaGlow + brightFilaments + bassCoreDarkened * 0.95) * vignette * glowScale;
+                    alpha = clamp(totalAlpha, 0.0, 1.0);
                 }
 
                 FRAG_OUT = vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0));

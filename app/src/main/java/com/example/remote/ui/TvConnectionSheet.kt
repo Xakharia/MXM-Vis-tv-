@@ -41,11 +41,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.example.model.TouchEffectConfig
 import com.example.ui.components.CompactSliderRow
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashSwitch
-import com.example.ui.touch.TouchImpactHost
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -82,8 +80,7 @@ fun TvConnectionSheet(
     onSetAudioMode: (AudioMode) -> Unit,
     onSetLatencyMs: (Int) -> Unit,
     onOpenRemote: () -> Unit,
-    onClearError: () -> Unit,
-    touchEffectConfig: TouchEffectConfig = TouchEffectConfig()
+    onClearError: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTv by remember { mutableStateOf<DiscoveredTv?>(null) }
@@ -123,7 +120,6 @@ fun TvConnectionSheet(
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f),
         modifier = Modifier.testTag("tv_connection_sheet")
     ) {
-        TouchImpactHost(config = touchEffectConfig) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -687,7 +683,6 @@ fun TvConnectionSheet(
                 }
             }
             Spacer(Modifier.height(6.dp))
-        }
         }
     }
 }

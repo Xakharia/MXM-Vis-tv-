@@ -84,10 +84,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import com.example.model.toTouchEffectConfig
 import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashSwitch
-import com.example.ui.touch.TouchImpactHost
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -1036,7 +1034,6 @@ fun LyricsScreen(
             containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
             scrimColor = Color.Black.copy(alpha = 0.45f)
         ) {
-            TouchImpactHost(config = config.toTouchEffectConfig()) {
             LyricsCustomizationSheet(
                 lyricFontSize = lyricFontSize,
                 lyricFontFamily = lyricFontFamily,
@@ -1113,7 +1110,6 @@ fun LyricsScreen(
                 albumBitmap = albumBitmap,
                 albumColors = albumColors
             )
-            }
         }
     }
 }
