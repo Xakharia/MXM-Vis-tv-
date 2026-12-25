@@ -47,8 +47,12 @@ internal object GlUtils {
         uniform float uBrightness;
         void main() {
             vec4 scene = texture(uSceneTex, vUv);
-            vec4 bloom = texture(uBloomTex, vUv);
-            vec3 color = (scene.rgb + bloom.rgb * uGlowStrength) * uBrightness;
+            vec3 color = scene.rgb;
+            if (uGlowStrength > 0.001) {
+                vec4 bloom = texture(uBloomTex, vUv);
+                color += bloom.rgb * uGlowStrength;
+            }
+            color *= uBrightness;
             fragColor = vec4(clamp(color, 0.0, 1.0), scene.a);
         }
     """
@@ -113,8 +117,12 @@ internal object GlUtils {
         uniform float uBrightness;
         void main() {
             vec4 scene = texture2D(uSceneTex, vUv);
-            vec4 bloom = texture2D(uBloomTex, vUv);
-            vec3 color = (scene.rgb + bloom.rgb * uGlowStrength) * uBrightness;
+            vec3 color = scene.rgb;
+            if (uGlowStrength > 0.001) {
+                vec4 bloom = texture2D(uBloomTex, vUv);
+                color += bloom.rgb * uGlowStrength;
+            }
+            color *= uBrightness;
             gl_FragColor = vec4(clamp(color, 0.0, 1.0), scene.a);
         }
     """
@@ -267,7 +275,9 @@ internal object GlUtils {
     fun uploadBitmapToTexture(textureId: Int, bitmap: Bitmap) {
         if (textureId == 0 || bitmap.isRecycled) return
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
         GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
@@ -552,7 +562,8 @@ internal class GlBloomPipeline {
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_BLEND)
 
-        if (glowStrength > 0.02f && passes > 0) {
+        val activeGlow = if (glowStrength > 0.02f && passes > 0) glowStrength else 0f
+        if (activeGlow > 0f) {
             GLES20.glUseProgram(blurProgram)
             GLES20.glViewport(0, 0, bloomWidth, bloomHeight)
             val texelX = (1.35f / bloomWidth.toFloat())
@@ -585,11 +596,6 @@ internal class GlBloomPipeline {
                 GLES20.glUniform2f(blurOffsetLoc, 0f, texelY * 1.6f)
                 GlUtils.drawTexturedQuad(quadVboId, blurPosLoc, quadVaoId)
             }
-        } else {
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, pongFbo)
-            GLES20.glViewport(0, 0, bloomWidth, bloomHeight)
-            GLES20.glClearColor(0f, 0f, 0f, 0f)
-            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         }
 
         // Final composite to default screen framebuffer
@@ -599,10 +605,12 @@ internal class GlBloomPipeline {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sceneTex)
         GLES20.glUniform1i(compSceneLoc, 0)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pongTex)
-        GLES20.glUniform1i(compBloomLoc, 1)
-        GLES20.glUniform1f(compGlowLoc, glowStrength)
+        if (activeGlow > 0f) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pongTex)
+            GLES20.glUniform1i(compBloomLoc, 1)
+        }
+        GLES20.glUniform1f(compGlowLoc, activeGlow)
         GLES20.glUniform1f(compBrightLoc, brightness)
         GlUtils.drawTexturedQuad(quadVboId, compPosLoc, quadVaoId)
 

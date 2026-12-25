@@ -1,6 +1,12 @@
 package com.example.remote.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,8 +87,20 @@ fun TvConnectionSheet(
     onSetAudioMode: (AudioMode) -> Unit,
     onSetLatencyMs: (Int) -> Unit,
     onOpenRemote: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    onMediaProjectionResult: (Int, Intent) -> Unit = { _, _ -> },
+    onUseMicFallback: () -> Unit = {},
+    onSetMutePhoneLocal: (Boolean) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val projectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            onMediaProjectionResult(result.resultCode, data)
+        }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTv by remember { mutableStateOf<DiscoveredTv?>(null) }
     var showManual by remember { mutableStateOf(false) }
@@ -265,28 +284,93 @@ fun TvConnectionSheet(
                             text = stringResource(R.string.tv_audio_mode_title),
                             style = MaterialTheme.typography.labelLarge
                         )
-                        val tvPlaysLabel = stringResource(R.string.tv_audio_mode_tv_plays)
                         GlidingPillTabBar(
-                            items = listOf(AudioMode.TV_PLAYS, AudioMode.PHONE_PLAYS),
+                            items = AudioMode.entries,
                             selected = state.audioMode,
                             onSelect = onSetAudioMode,
                             label = { mode ->
-                                if (mode == AudioMode.TV_PLAYS) tvPlaysLabel else "Phone plays"
+                                when (mode) {
+                                    AudioMode.TV_PLAYS -> "TV Plays"
+                                    AudioMode.PHONE_PLAYS -> "Phone Only"
+                                    AudioMode.STREAM_PCM -> "Phone → TV"
+                                }
                             },
                             itemTestTag = { mode ->
-                                if (mode == AudioMode.TV_PLAYS) "tv_audio_mode_tv_plays_chip"
-                                else "tv_audio_mode_phone_plays_chip"
+                                when (mode) {
+                                    AudioMode.TV_PLAYS -> "tv_audio_mode_tv_plays_chip"
+                                    AudioMode.PHONE_PLAYS -> "tv_audio_mode_phone_plays_chip"
+                                    AudioMode.STREAM_PCM -> "tv_audio_mode_stream_pcm_chip"
+                                }
                             }
                         )
                         Text(
                             text = when (state.audioMode) {
-                                AudioMode.TV_PLAYS -> stringResource(R.string.tv_audio_mode_tv_plays_desc)
-                                AudioMode.PHONE_PLAYS -> stringResource(R.string.tv_audio_mode_phone_plays_desc)
-                                AudioMode.STREAM_PCM -> "Streams non-DRM audio to TV speakers & visualizer (DRM apps like Spotify block capture)."
+                                AudioMode.TV_PLAYS -> "1. TV plays uploaded/queued music directly."
+                                AudioMode.PHONE_PLAYS -> "2. Phone plays music; TV displays synced visuals & lyrics."
+                                AudioMode.STREAM_PCM -> if (state.isPcmStreaming) {
+                                    "3. Live audio tunnel active (${state.pcmSourceLabel.ifBlank { "Phone" }} → TV speakers)."
+                                } else {
+                                    "3. Plays phone audio on TV speakers. Android blocks DRM apps (Spotify, Apple Music, Netflix) from direct capture."
+                                }
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (state.audioMode == AudioMode.STREAM_PCM && state.isPcmStreaming) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
+
+                        if (state.audioMode == AudioMode.STREAM_PCM) {
+                            state.pcmStreamError?.let { err ->
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (state.needsPlaybackCaptureConsent || !state.isPcmStreaming) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                            projectionLauncher.launch(mpm.createScreenCaptureIntent())
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("tv_sheet_enable_capture_button")
+                                    ) {
+                                        Text("Enable Capture", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onUseMicFallback,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("tv_sheet_mic_fallback_button")
+                                    ) {
+                                        Text("Mic Fallback", maxLines = 1)
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Mute phone speaker (local files only)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SquashSwitch(
+                                    checked = state.mutePhoneWhenTunnelingLocal,
+                                    onCheckedChange = onSetMutePhoneLocal
+                                )
+                            }
+                        }
 
                         if (state.audioMode == AudioMode.PHONE_PLAYS) {
                             CompactSliderRow(
@@ -308,18 +392,16 @@ fun TvConnectionSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            if (state.audioMode == AudioMode.TV_PLAYS) {
-                                Button(
-                                    onClick = {
-                                        onOpenRemote()
-                                        onDismiss()
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("tv_open_remote_button")
-                                ) {
-                                    Text(stringResource(R.string.tv_button_open_remote))
-                                }
+                            Button(
+                                onClick = {
+                                    onOpenRemote()
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tv_open_remote_button")
+                            ) {
+                                Text(stringResource(R.string.tv_button_open_remote))
                             }
                             OutlinedButton(
                                 onClick = onDisconnect,

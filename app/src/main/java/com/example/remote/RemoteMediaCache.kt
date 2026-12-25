@@ -171,8 +171,14 @@ class RemoteMediaCache(
         if (jpegBytes.isEmpty() || jpegBytes.size > RemoteConstants.MAX_ARTWORK_BYTES) return null
         val safeKey = trackId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64).ifBlank { "art" }
         val file = File(artDir, "$safeKey.jpg")
+        val tmpFile = File(artDir, "$safeKey.jpg.tmp")
         return runCatching {
-            file.writeBytes(jpegBytes)
+            tmpFile.writeBytes(jpegBytes)
+            if (file.exists()) file.delete()
+            if (!tmpFile.renameTo(file)) {
+                tmpFile.copyTo(file, overwrite = true)
+                tmpFile.delete()
+            }
             trackArtworkCache[trackId] = file
             while (trackArtworkCache.size > RemoteConstants.MAX_CACHED_TRACK_META) {
                 val eldest = trackArtworkCache.entries.iterator().next()
@@ -180,6 +186,8 @@ class RemoteMediaCache(
                 trackArtworkCache.remove(eldest.key)
             }
             file
+        }.onFailure {
+            runCatching { tmpFile.delete() }
         }.getOrNull()
     }
 

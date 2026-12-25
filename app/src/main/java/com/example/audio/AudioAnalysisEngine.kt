@@ -55,6 +55,13 @@ class AudioAnalysisEngine(private val context: Context) {
     private var mediaProjection: MediaProjection? = null
 
     @Volatile var onPcmCaptured: ((ShortArray, Int, Int) -> Unit)? = null
+    @Volatile var onPcmCapturedWithFormat: ((ShortArray, Int, Int, Int) -> Unit)? = null
+    @Volatile var activeCaptureSampleRate: Int = 44_100
+        private set
+    @Volatile var activeCaptureChannels: Int = 2
+        private set
+
+    fun hasPlaybackCapturePermission(): Boolean = mediaProjection != null && _hasActiveProjection.value
 
     fun submitInternalPcm(pcm: ShortArray, length: Int, channels: Int = 1) {
         if (_activeSource.value == AudioInputSource.LOCAL_FILE ||
@@ -253,12 +260,15 @@ class AudioAnalysisEngine(private val context: Context) {
                 "Internal Audio Capture (Mono) Active"
             }
 
+            activeCaptureSampleRate = sampleRate
+            activeCaptureChannels = channelCount
             captureJob = scope.launch(Dispatchers.IO) {
                 val buf = ShortArray(1024 * channelCount)
                 while (isActive) {
                     val read = record.read(buf, 0, buf.size)
                     if (read >= 64 * channelCount) {
                         onPcmCaptured?.invoke(buf, read, channelCount)
+                        onPcmCapturedWithFormat?.invoke(buf, read, channelCount, sampleRate)
                         _analysisFrame.value = fftProcessor.processInterleavedPcm16(
                             pcm = buf,
                             length = read,
@@ -329,12 +339,15 @@ class AudioAnalysisEngine(private val context: Context) {
                 "Microphone Mono AudioRecord FFT Active"
             }
 
+            activeCaptureSampleRate = sampleRate
+            activeCaptureChannels = channelCount
             captureJob = scope.launch(Dispatchers.IO) {
                 val buf = ShortArray(1024 * channelCount)
                 while (isActive) {
                     val read = record.read(buf, 0, buf.size)
                     if (read >= 64 * channelCount) {
                         onPcmCaptured?.invoke(buf, read, channelCount)
+                        onPcmCapturedWithFormat?.invoke(buf, read, channelCount, sampleRate)
                         _analysisFrame.value = fftProcessor.processInterleavedPcm16(
                             pcm = buf,
                             length = read,

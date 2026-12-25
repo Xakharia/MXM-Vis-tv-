@@ -112,4 +112,34 @@ class TvPerformanceAndStreamTest {
         assertNotNull(due)
         assertEquals(0.42f, due!!.rms, 0.001f)
     }
+
+    @Test
+    fun lanAudioPcmUtilsNormalizesChannelsCleanly() {
+        val mono = shortArrayOf(100, -200, 300)
+        val (asStereo, stereoCount) = LanAudioPcmUtils.matchChannelCount(mono, mono.size, srcChannels = 1, dstChannels = 2)
+        assertEquals(6, stereoCount)
+        assertEquals(100.toShort(), asStereo[0])
+        assertEquals(100.toShort(), asStereo[1])
+        assertEquals((-200).toShort(), asStereo[2])
+        assertEquals((-200).toShort(), asStereo[3])
+
+        val stereo = shortArrayOf(100, 200, -400, -200)
+        val (asMono, monoCount) = LanAudioPcmUtils.matchChannelCount(stereo, stereo.size, srcChannels = 2, dstChannels = 1)
+        assertEquals(2, monoCount)
+        assertEquals(150.toShort(), asMono[0])
+        assertEquals((-300).toShort(), asMono[1])
+
+        val (same, sameCount) = LanAudioPcmUtils.matchChannelCount(stereo, stereo.size, srcChannels = 2, dstChannels = 2)
+        assertEquals(4, sameCount)
+        assertTrue(same === stereo)
+    }
+
+    @Test
+    fun allThreeAudioModesExistWithExpectedNames() {
+        assertEquals(
+            listOf(AudioMode.TV_PLAYS, AudioMode.PHONE_PLAYS, AudioMode.STREAM_PCM),
+            AudioMode.entries
+        )
+        assertTrue(LanAudioStreamConstants.MIN_TRACK_BUFFER_BYTES >= 16_384)
+    }
 }

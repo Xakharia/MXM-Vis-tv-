@@ -490,7 +490,10 @@ fun AAVisualizerRoot(
             onSetAudioMode = viewModel::setAudioMode,
             onSetTvProfile = viewModel::setTvPerformanceProfile,
             onRunDiagnostics = { viewModel.runTvDiagnostics(applyRecommended = true) },
-            onSetLatencyMs = viewModel::setPhoneLatencyMs
+            onSetLatencyMs = viewModel::setPhoneLatencyMs,
+            onMediaProjectionResult = viewModel::startPlaybackCaptureWithProjection,
+            onUseMicFallback = viewModel::useMicFallbackForTvTunnel,
+            onSetMutePhoneLocal = viewModel::setMutePhoneWhenTunnelingLocal
         )
         return
     }
@@ -507,7 +510,10 @@ fun AAVisualizerRoot(
             onSetAudioMode = viewModel::setAudioMode,
             onSetLatencyMs = viewModel::setPhoneLatencyMs,
             onOpenRemote = { viewModel.setRemoteScreenOpen(true) },
-            onClearError = viewModel::clearPhoneRemoteError
+            onClearError = viewModel::clearPhoneRemoteError,
+            onMediaProjectionResult = viewModel::startPlaybackCaptureWithProjection,
+            onUseMicFallback = viewModel::useMicFallbackForTvTunnel,
+            onSetMutePhoneLocal = viewModel::setMutePhoneWhenTunnelingLocal
         )
     }
 

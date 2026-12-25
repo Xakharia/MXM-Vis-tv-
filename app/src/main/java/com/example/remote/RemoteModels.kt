@@ -26,9 +26,9 @@ object RemoteConstants {
 }
 
 enum class AudioMode(val label: String) {
-    TV_PLAYS("TV plays the song"),
-    PHONE_PLAYS("Phone plays, TV shows visuals"),
-    STREAM_PCM("Stream phone audio to TV (non-DRM)")
+    TV_PLAYS("TV plays music"),
+    PHONE_PLAYS("Phone plays music (TV visuals)"),
+    STREAM_PCM("Phone plays music (heard on TV)")
 }
 
 enum class ConnectionPhase {
@@ -208,7 +208,10 @@ data class RemoteUiState(
     val tvDiagnosticsSummary: String = "",
     val pcmStreamPort: Int = 0,
     val isPcmStreaming: Boolean = false,
-    val pcmStreamError: String? = null
+    val pcmStreamError: String? = null,
+    val needsPlaybackCaptureConsent: Boolean = false,
+    val pcmSourceLabel: String = "",
+    val mutePhoneWhenTunnelingLocal: Boolean = true
 )
 
 @Immutable

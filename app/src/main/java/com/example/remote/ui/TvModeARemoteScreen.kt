@@ -1,9 +1,14 @@
 package com.example.remote.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -107,14 +112,26 @@ fun TvModeARemoteScreen(
     onSetAudioMode: (AudioMode) -> Unit = { if (it == AudioMode.PHONE_PLAYS) onSwitchToPhonePlays() },
     onSetTvProfile: (TvPerformanceProfile) -> Unit = {},
     onRunDiagnostics: () -> Unit = {},
-    onSetLatencyMs: (Int) -> Unit = {}
+    onSetLatencyMs: (Int) -> Unit = {},
+    onMediaProjectionResult: (Int, Intent) -> Unit = { _, _ -> },
+    onUseMicFallback: () -> Unit = {},
+    onSetMutePhoneLocal: (Boolean) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
 
     val songPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri -> uri?.let(onEnqueueLocalSong) }
     )
+    val projectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            onMediaProjectionResult(result.resultCode, data)
+        }
+    }
 
     val tvName = state.connectedTvName ?: "MXM Vis TV"
     val track = state.remoteTrack
@@ -257,34 +274,85 @@ fun TvModeARemoteScreen(
                         label = { mode ->
                             when (mode) {
                                 AudioMode.TV_PLAYS -> "TV Plays"
-                                AudioMode.PHONE_PLAYS -> "Phone Visuals"
-                                AudioMode.STREAM_PCM -> "Stream Audio"
+                                AudioMode.PHONE_PLAYS -> "Phone Only"
+                                AudioMode.STREAM_PCM -> "Phone → TV"
                             }
                         }
                     )
-                    if (state.audioMode == AudioMode.STREAM_PCM) {
-                        Text(
-                            text = if (state.isPcmStreaming) {
-                                "Streaming live non-DRM phone audio to TV speaker & visualizer."
-                            } else {
-                                "Note: Android blocks DRM apps (Spotify, Apple Music, etc.) from direct audio capture. Use Phone Visuals or local files for those."
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (state.isPcmStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        state.pcmStreamError?.let { err ->
+                    when (state.audioMode) {
+                        AudioMode.STREAM_PCM -> {
                             Text(
-                                text = err,
+                                text = if (state.isPcmStreaming) {
+                                    "Streaming live audio (${state.pcmSourceLabel.ifBlank { "Phone" }}) to TV speaker & visualizer."
+                                } else {
+                                    "Note: Android blocks DRM apps (Spotify, Apple Music, Netflix) from direct capture. Use Phone Only, Mic Fallback, or local files."
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
+                                color = if (state.isPcmStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            state.pcmStreamError?.let { err ->
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (state.needsPlaybackCaptureConsent || !state.isPcmStreaming) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                            projectionLauncher.launch(mpm.createScreenCaptureIntent())
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("tv_remote_enable_capture_button")
+                                    ) {
+                                        Text("Enable Capture", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onUseMicFallback,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("tv_remote_mic_fallback_button")
+                                    ) {
+                                        Text("Mic Fallback", maxLines = 1)
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Mute phone speaker (local files only)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SquashSwitch(
+                                    checked = state.mutePhoneWhenTunnelingLocal,
+                                    onCheckedChange = onSetMutePhoneLocal
+                                )
+                            }
+                        }
+                        AudioMode.PHONE_PLAYS -> {
+                            Text(
+                                text = "2. Phone plays music; TV shows synced visuals & lyrics.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    } else if (state.audioMode == AudioMode.TV_PLAYS) {
-                        Text(
-                            text = "Playing music on phone automatically lights up TV visuals when the TV queue is idle.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        AudioMode.TV_PLAYS -> {
+                            Text(
+                                text = "1. TV plays music from queue. Playing on phone also lights up TV visuals when queue is idle.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -708,6 +776,12 @@ fun TvModeARemoteScreen(
                     )
                 }
             }
+
+            // Rich Live-Synced Smoke, Depth/Materials, Audio/Stage, and Style Picker controls
+            TvRemoteAdvancedControls(
+                config = config,
+                onUpdateConfig = onUpdateConfig
+            )
 
             // Live Synced Lyrics Controls
             Surface(

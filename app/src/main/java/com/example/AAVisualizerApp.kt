@@ -102,6 +102,10 @@ class AppContainer(private val context: Context) {
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState
 
     private val _defaultArtwork = MutableStateFlow<Bitmap?>(null)
+    private var cachedArtBytes: ByteArray? = null
+    private var cachedArtHash: Int = 0
+    private var cachedArtSize: Int = -1
+    private var cachedArtBitmap: Bitmap? = null
 
     val albumBitmap: StateFlow<Bitmap?> = combine(
         currentPlayback,
@@ -112,12 +116,40 @@ class AppContainer(private val context: Context) {
         if (role == DeviceRole.TV_HOST && remoteBmp != null) {
             remoteBmp
         } else {
-            val decoded = meta.artworkBytes?.let { bytes ->
-                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            val bytes = meta.artworkBytes
+            val decoded = if (bytes != null && bytes.isNotEmpty()) {
+                val sameRef = cachedArtBytes === bytes
+                val size = bytes.size
+                val sig = if (sameRef) cachedArtHash else computeArtSignature(bytes)
+                if (cachedArtBitmap != null && !cachedArtBitmap!!.isRecycled &&
+                    (sameRef || (size == cachedArtSize && sig == cachedArtHash))
+                ) {
+                    cachedArtBitmap
+                } else {
+                    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()?.also { bmp ->
+                        cachedArtBytes = bytes
+                        cachedArtSize = size
+                        cachedArtHash = sig
+                        cachedArtBitmap = bmp
+                    }
+                }
+            } else {
+                null
             }
             decoded ?: defaultBmp
         }
     }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private fun computeArtSignature(bytes: ByteArray): Int {
+        var h = bytes.size
+        val step = (bytes.size / 64).coerceAtLeast(1)
+        var i = 0
+        while (i < bytes.size) {
+            h = h * 31 + bytes[i]
+            i += step
+        }
+        return h
+    }
 
     val albumAccentColors: StateFlow<Pair<Color?, Color?>> = albumBitmap.map { bmp ->
         extractAlbumArtPalette(bmp)

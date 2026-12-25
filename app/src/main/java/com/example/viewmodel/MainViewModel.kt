@@ -120,6 +120,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun forgetRememberedTv() = container.remoteCoordinator.forgetRememberedTv()
     fun setAutoConnect(enabled: Boolean) = container.remoteCoordinator.setAutoConnect(enabled)
     fun setAudioMode(mode: AudioMode) = container.remoteCoordinator.setAudioMode(mode)
+    fun setMutePhoneWhenTunnelingLocal(mute: Boolean) =
+        container.remoteCoordinator.setMutePhoneWhenTunnelingLocal(mute)
+    fun useMicFallbackForTvTunnel() {
+        switchInputSource(AudioInputSource.MICROPHONE)
+        container.remoteCoordinator.onCaptureSourceActivated()
+    }
     fun setPhoneLatencyMs(ms: Int) = container.remoteCoordinator.setPhoneLatencyMs(ms)
     fun sendRemoteCommand(action: RemoteCommandAction, value: String? = null) =
         container.remoteCoordinator.sendRemoteCommand(action, value)
@@ -272,6 +278,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val extSession = MediaSessionBridge.externalSessionId.value
             container.analysisEngine.switchSource(source, externalSessionId = extSession)
+            if (source == AudioInputSource.MICROPHONE || source == AudioInputSource.LOCAL_FILE || source == AudioInputSource.PLAYBACK_CAPTURE) {
+                container.remoteCoordinator.onCaptureSourceActivated()
+            }
         }
     }
 
@@ -289,6 +298,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 app.startService(intent)
             }
+            // Give the foreground service a moment to attach MediaProjection before resuming PCM tunnel
+            kotlinx.coroutines.delay(450L)
+            container.remoteCoordinator.onCaptureSourceActivated()
         }
     }
 

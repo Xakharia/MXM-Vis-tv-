@@ -30,6 +30,12 @@ class BuiltinAudioPlayer(
     private val onPcmFrame: (ShortArray, Int, Int) -> Unit
 ) {
     @Volatile var onTrackCompleted: (() -> Unit)? = null
+    @Volatile var onPcmCapturedWithFormat: ((ShortArray, Int, Int, Int) -> Unit)? = null
+    @Volatile var muteLocalOutput: Boolean = false
+    @Volatile var currentSampleRate: Int = 44_100
+        private set
+    @Volatile var currentChannels: Int = 2
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var playJob: Job? = null
     private var audioTrack: AudioTrack? = null
@@ -141,6 +147,8 @@ class BuiltinAudioPlayer(
                 val mime = format.getString(MediaFormat.KEY_MIME)!!
                 val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                 val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                currentSampleRate = sampleRate.coerceIn(8_000, 96_000)
+                currentChannels = channels.coerceIn(1, 2)
 
                 val channelMask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
                 val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
@@ -206,8 +214,17 @@ class BuiltinAudioPlayer(
                         val shortCount = info.size / 2
                         val pcm = ShortArray(shortCount)
                         outBuf.asShortBuffer().get(pcm)
-                        onPcmFrame(pcm, shortCount, channels.coerceAtLeast(1))
-                        track.write(pcm, 0, shortCount)
+                        val safeChannels = channels.coerceIn(1, 2)
+                        onPcmFrame(pcm, shortCount, safeChannels)
+                        onPcmCapturedWithFormat?.invoke(pcm, shortCount, safeChannels, currentSampleRate)
+                        if (!muteLocalOutput) {
+                            track.write(pcm, 0, shortCount)
+                        } else {
+                            // Keep playback paced roughly to real time when phone speaker is muted during TV tunneling
+                            val frames = (shortCount / safeChannels).coerceAtLeast(1)
+                            val ms = (frames * 1000L) / currentSampleRate.coerceAtLeast(8_000)
+                            if (ms > 0L) runCatching { Thread.sleep(ms.coerceAtMost(40L)) }
+                        }
                         _playbackState.value = _playbackState.value.copy(
                             positionMs = info.presentationTimeUs / 1000L,
                             updatedAtMs = System.currentTimeMillis()

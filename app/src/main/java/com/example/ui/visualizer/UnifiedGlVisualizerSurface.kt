@@ -798,23 +798,25 @@ private class UnifiedGlRenderThread(
 
     private fun syncAlbumTextureIfNeeded(snap: UnifiedGlRenderSnapshot) {
         val texScale = if (snap.isTvHost) snap.tvProfile.textureScale else 1f
-        val ver = pendingAlbumVersion
+        val (bmp, ver) = pauseLock.withLock { pendingAlbumBitmap to pendingAlbumVersion }
         if (ver == uploadedAlbumVersion && texScale == lastUploadedAlbumScale) return
-        val bmp = pendingAlbumBitmap
         if (bmp != null && !bmp.isRecycled) {
-            val uploadBmp = if (texScale < 0.99f) {
-                val maxEdge = (512f * texScale).roundToInt().coerceAtLeast(128)
-                val largest = maxOf(bmp.width, bmp.height)
-                if (largest > maxEdge) {
-                    val s = maxEdge.toFloat() / largest.toFloat()
-                    Bitmap.createScaledBitmap(
-                        bmp,
-                        (bmp.width * s).roundToInt().coerceAtLeast(1),
-                        (bmp.height * s).roundToInt().coerceAtLeast(1),
-                        true
-                    )
-                } else bmp
-            } else bmp
+            val maxEdge = if (snap.isTvHost) {
+                (1024f * texScale.coerceAtLeast(0.625f)).roundToInt().coerceIn(640, 1024)
+            } else {
+                1024
+            }
+            val largest = maxOf(bmp.width, bmp.height)
+            val uploadBmp = if (largest > maxEdge) {
+                val s = maxEdge.toFloat() / largest.toFloat()
+                val targetW = ((bmp.width * s).roundToInt().coerceAtLeast(2)).let { if (it % 2 == 1) it + 1 else it }
+                val targetH = ((bmp.height * s).roundToInt().coerceAtLeast(2)).let { if (it % 2 == 1) it + 1 else it }
+                Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
+            } else if (bmp.config == Bitmap.Config.HARDWARE) {
+                bmp.copy(Bitmap.Config.ARGB_8888, false) ?: bmp
+            } else {
+                bmp
+            }
             GlUtils.uploadBitmapToTexture(albumTextureId, uploadBmp)
             albumTexWidth = uploadBmp.width.coerceAtLeast(1)
             albumTexHeight = uploadBmp.height.coerceAtLeast(1)

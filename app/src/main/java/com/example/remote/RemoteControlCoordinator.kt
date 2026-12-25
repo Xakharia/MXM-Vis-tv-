@@ -67,14 +67,18 @@ class RemoteControlCoordinator(
     @Volatile private var activeRole: DeviceRole = DeviceRole.PHONE
     private var syncState = LamportSyncState(localOriginId, isLocalPhone = true)
 
+    private data class PcmChunk(
+        val samples: ShortArray,
+        val count: Int,
+        val channels: Int,
+        val sampleRate: Int
+    )
+
     private var tvServer: TvHostServer? = null
     private var tvAudioStreamServer: TvAudioStreamServer? = null
     private var phoneClient: PhoneRemoteClient? = null
     private val phoneAudioStreamSender = PhoneAudioStreamSender()
-    private val pcmOutChannel = Channel<Pair<ShortArray, Int>>(
-        capacity = 8,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    @Volatile private var pcmOutChannel: Channel<PcmChunk>? = null
     private var pcmSendJob: Job? = null
     private val spectrumBuffer = RemoteSpectrumBuffer()
 
@@ -857,7 +861,10 @@ class RemoteControlCoordinator(
                 _tvUi.value = _tvUi.value.copy(lyricsStatusNoLyrics = cachedLyrics == null)
             }
             if (!msg.hasArt) {
-                onRemoteArtworkApplied(null)
+                val cachedArt = mediaCache.getArtworkFile(msg.trackId)
+                if (cachedArt == null && msg.trackId != remotePosTrackId) {
+                    onRemoteArtworkApplied(null)
+                }
             } else {
                 mediaCache.getArtworkFile(msg.trackId)?.let { file ->
                     runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { bmp ->
@@ -1232,7 +1239,11 @@ class RemoteControlCoordinator(
 
     fun setAudioMode(mode: AudioMode) {
         pairingStore.setAudioMode(mode)
-        _phoneUi.value = _phoneUi.value.copy(audioMode = mode, pcmStreamError = null)
+        _phoneUi.value = _phoneUi.value.copy(
+            audioMode = mode,
+            pcmStreamError = null,
+            needsPlaybackCaptureConsent = false
+        )
         phoneClient?.sendMessage(RemoteMessage.Command(RemoteCommandAction.AUDIO_MODE, mode.name))
         when (mode) {
             AudioMode.PHONE_PLAYS -> {
@@ -1255,9 +1266,32 @@ class RemoteControlCoordinator(
         }
     }
 
+    fun setMutePhoneWhenTunnelingLocal(mute: Boolean) {
+        _phoneUi.value = _phoneUi.value.copy(mutePhoneWhenTunnelingLocal = mute)
+        if (_phoneUi.value.audioMode == AudioMode.STREAM_PCM && activeRole == DeviceRole.PHONE) {
+            builtinPlayer.muteLocalOutput = mute
+        }
+    }
+
+    /** Called after the user grants MediaProjection consent or enables Microphone fallback. */
+    fun onCaptureSourceActivated() {
+        if (activeRole == DeviceRole.PHONE &&
+            _phoneUi.value.phase == ConnectionPhase.CONNECTED &&
+            _phoneUi.value.audioMode == AudioMode.STREAM_PCM
+        ) {
+            startPhonePcmStreaming()
+        }
+    }
+
     private fun startPhonePcmStreaming() {
         stopPhonePcmStreaming()
-        val host = _phoneUi.value.connectedHost ?: return
+        val host = _phoneUi.value.connectedHost ?: run {
+            _phoneUi.value = _phoneUi.value.copy(
+                isPcmStreaming = false,
+                pcmStreamError = "Not connected to TV yet."
+            )
+            return
+        }
         val port = _phoneUi.value.pcmStreamPort
         val token = pairingStore.getRememberedTv()?.token
         if (port <= 0 || token.isNullOrBlank()) {
@@ -1267,35 +1301,129 @@ class RemoteControlCoordinator(
             )
             return
         }
+
+        val activeSrc = analysisEngine.activeSource.value
+        val localPlaying = builtinPlayer.playbackState.value.isPlaying || activeSrc == AudioInputSource.LOCAL_FILE
+        val hasCaptureReady = localPlaying ||
+            (activeSrc == AudioInputSource.PLAYBACK_CAPTURE && analysisEngine.hasPlaybackCapturePermission()) ||
+            activeSrc == AudioInputSource.MICROPHONE
+
+        // If user previously granted MediaProjection, switch to PLAYBACK_CAPTURE automatically
+        if (!hasCaptureReady && analysisEngine.hasPlaybackCapturePermission()) {
+            analysisEngine.switchSource(AudioInputSource.PLAYBACK_CAPTURE)
+        }
+
+        val resolvedSrc = analysisEngine.activeSource.value
+        val captureActiveNow = localPlaying ||
+            (resolvedSrc == AudioInputSource.PLAYBACK_CAPTURE && analysisEngine.hasPlaybackCapturePermission()) ||
+            resolvedSrc == AudioInputSource.MICROPHONE
+
+        val sourceLabel = when {
+            localPlaying -> "Built-in Player"
+            resolvedSrc == AudioInputSource.PLAYBACK_CAPTURE && analysisEngine.hasPlaybackCapturePermission() -> "Phone System Audio"
+            resolvedSrc == AudioInputSource.MICROPHONE -> "Microphone Fallback"
+            else -> ""
+        }
+
+        if (!captureActiveNow) {
+            // Still stream live spectrum so TV stays reactive until user grants capture consent
+            startPhoneSpectrumStreaming()
+            _phoneUi.value = _phoneUi.value.copy(
+                isPcmStreaming = false,
+                needsPlaybackCaptureConsent = true,
+                pcmSourceLabel = "",
+                pcmStreamError = "Tap \"Enable Audio Capture\" below to stream non-DRM phone audio to TV, or use Mic Fallback for DRM apps."
+            )
+            return
+        }
+
+        builtinPlayer.muteLocalOutput = localPlaying && _phoneUi.value.mutePhoneWhenTunnelingLocal
+        val initialRate = if (localPlaying) builtinPlayer.currentSampleRate else analysisEngine.activeCaptureSampleRate
+        val initialCh = if (localPlaying) builtinPlayer.currentChannels else analysisEngine.activeCaptureChannels
+        val channel = Channel<PcmChunk>(capacity = 12, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        pcmOutChannel = channel
+
+        _phoneUi.value = _phoneUi.value.copy(
+            needsPlaybackCaptureConsent = false,
+            pcmSourceLabel = sourceLabel,
+            pcmStreamError = null
+        )
+
         pcmSendJob = scope.launch {
-            val ok = phoneAudioStreamSender.connect(host, port, token)
-            if (!ok) {
+            var connected = false
+            var attempt = 0
+            while (isActive && attempt < 3 && !connected) {
+                connected = phoneAudioStreamSender.connect(host, port, token, initialRate, initialCh)
+                if (!connected) {
+                    attempt++
+                    delay(400L * attempt)
+                }
+            }
+            if (!connected) {
+                channel.close()
+                if (pcmOutChannel === channel) pcmOutChannel = null
+                builtinPlayer.muteLocalOutput = false
+                startPhoneSpectrumStreaming()
                 _phoneUi.value = _phoneUi.value.copy(
                     isPcmStreaming = false,
-                    pcmStreamError = "Could not connect direct audio stream to TV."
+                    pcmStreamError = "Could not connect audio tunnel to TV on port $port."
                 )
                 return@launch
             }
+
             _phoneUi.value = _phoneUi.value.copy(isPcmStreaming = true, pcmStreamError = null)
-            analysisEngine.onPcmCaptured = { pcm, count, _ ->
-                if (count > 0 && phoneAudioStreamSender.isConnected) {
+
+            val enqueueChunk: (ShortArray, Int, Int, Int) -> Unit = { pcm, count, ch, rate ->
+                if (count > 0) {
                     val copy = pcm.copyOf(count)
-                    pcmOutChannel.trySend(copy to count)
+                    channel.trySend(PcmChunk(copy, count, ch.coerceIn(1, 2), rate.coerceIn(8_000, 96_000)))
                 }
             }
+            analysisEngine.onPcmCapturedWithFormat = { pcm, count, ch, rate ->
+                if (!builtinPlayer.playbackState.value.isPlaying) {
+                    enqueueChunk(pcm, count, ch, rate)
+                }
+            }
+            builtinPlayer.onPcmCapturedWithFormat = { pcm, count, ch, rate ->
+                enqueueChunk(pcm, count, ch, rate)
+            }
+
             try {
-                for ((samples, count) in pcmOutChannel) {
-                    if (!isActive || !phoneAudioStreamSender.isConnected) break
-                    if (!phoneAudioStreamSender.sendPcm(samples, count)) {
+                for (chunk in channel) {
+                    if (!isActive) break
+                    val needsReconnect = !phoneAudioStreamSender.isConnected ||
+                        phoneAudioStreamSender.connectedSampleRate != chunk.sampleRate ||
+                        phoneAudioStreamSender.connectedChannels != chunk.channels
+                    if (needsReconnect) {
+                        val reconnected = phoneAudioStreamSender.connect(
+                            host = host,
+                            port = port,
+                            token = token,
+                            sampleRate = chunk.sampleRate,
+                            channels = chunk.channels
+                        )
+                        if (!reconnected) {
+                            _phoneUi.value = _phoneUi.value.copy(
+                                isPcmStreaming = false,
+                                pcmStreamError = "Audio tunnel disconnected — tap \"Phone → TV\" to retry."
+                            )
+                            break
+                        }
+                    }
+                    if (!phoneAudioStreamSender.sendPcm(chunk.samples, chunk.count, chunk.channels)) {
                         _phoneUi.value = _phoneUi.value.copy(
                             isPcmStreaming = false,
-                            pcmStreamError = "Direct audio stream disconnected."
+                            pcmStreamError = "Audio tunnel interrupted — tap \"Phone → TV\" to retry."
                         )
                         break
                     }
                 }
             } finally {
-                analysisEngine.onPcmCaptured = null
+                analysisEngine.onPcmCapturedWithFormat = null
+                builtinPlayer.onPcmCapturedWithFormat = null
+                builtinPlayer.muteLocalOutput = false
+                channel.close()
+                if (pcmOutChannel === channel) pcmOutChannel = null
                 phoneAudioStreamSender.disconnect()
                 _phoneUi.value = _phoneUi.value.copy(isPcmStreaming = false)
             }
@@ -1303,12 +1431,21 @@ class RemoteControlCoordinator(
     }
 
     private fun stopPhonePcmStreaming() {
+        analysisEngine.onPcmCapturedWithFormat = null
         analysisEngine.onPcmCaptured = null
+        builtinPlayer.onPcmCapturedWithFormat = null
+        builtinPlayer.muteLocalOutput = false
+        pcmOutChannel?.close()
+        pcmOutChannel = null
         pcmSendJob?.cancel()
         pcmSendJob = null
         phoneAudioStreamSender.disconnect()
-        if (_phoneUi.value.isPcmStreaming) {
-            _phoneUi.value = _phoneUi.value.copy(isPcmStreaming = false)
+        if (_phoneUi.value.isPcmStreaming || _phoneUi.value.needsPlaybackCaptureConsent) {
+            _phoneUi.value = _phoneUi.value.copy(
+                isPcmStreaming = false,
+                needsPlaybackCaptureConsent = false,
+                pcmSourceLabel = ""
+            )
         }
     }
 

@@ -104,7 +104,7 @@ fun TvHostApp(
 
     var settingsOpen by remember { mutableStateOf(false) }
     var bigLyricsForced by remember { mutableStateOf(false) }
-    var barVisible by remember { mutableStateOf(true) }
+    var isIdleFaded by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var volumeHudText by remember { mutableIntStateOf(volumePercent) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
@@ -125,7 +125,9 @@ fun TvHostApp(
     val hasLiveInput = tvUi.hasActiveRemoteStream || tvUi.isReceivingPcmStream || (playback.isPlaying && frame.rms > 0.005f) || frame.rms > 0.015f
     val useIdleSignal = !tvUi.isPhoneConnected || !hasLiveInput
 
-    val idleFrame = remember { AudioAnalysisFrame() }
+    val idleSpectrum = remember { FloatArray(64) }
+    val idleWaveform = remember { FloatArray(128) }
+    var idleFrameSnapshot by remember { mutableStateOf(AudioAnalysisFrame(spectrum = idleSpectrum, waveform = idleWaveform)) }
     LaunchedEffect(config.animationSpeed, config.targetFps, tvUi.tvProfile.maxFps, useIdleSignal) {
         val fps = config.targetFps.coerceIn(24, tvUi.tvProfile.maxFps)
         val minIntervalNs = (1_000_000_000L / fps).coerceAtLeast(8_000_000L)
@@ -138,34 +140,49 @@ fun TvHostApp(
                     phaseState.floatValue += dt * config.animationSpeed
                     if (useIdleSignal) {
                         val p = phaseState.floatValue
+                        var bassSum = 0f
+                        var midSum = 0f
+                        var trebleSum = 0f
                         for (i in 0 until 64) {
-                            idleFrame.spectrum[i] = (0.22f + 0.16f * abs(sin(p * 1.4f + i * 0.22f))).coerceIn(0f, 1f)
+                            val v = (0.22f + 0.16f * abs(sin(p * 1.4f + i * 0.22f))).coerceIn(0f, 1f)
+                            idleSpectrum[i] = v
+                            if (i < 8) bassSum += v
+                            else if (i in 12..31) midSum += v
+                            else if (i in 40..55) trebleSum += v
                         }
                         for (i in 0 until 128) {
-                            idleFrame.waveform[i] = (0.24f * sin(p * 2.4f + i * 0.12f))
+                            idleWaveform[i] = (0.24f * sin(p * 2.4f + i * 0.12f))
                         }
+                        idleFrameSnapshot = AudioAnalysisFrame(
+                            spectrum = idleSpectrum,
+                            waveform = idleWaveform,
+                            bass = bassSum / 8f,
+                            mid = midSum / 20f,
+                            treble = trebleSum / 16f,
+                            rms = 0.25f
+                        )
                     }
                 }
             }
         }
     }
 
-    // Auto-hide compact player bar logic
+    // Idle fade logic: fade TV controls + bottom progress strip to 70% transparent after inactivity
     LaunchedEffect(tvUi.autoHideSeconds, lastKeyInteractMs, settingsOpen) {
         if (tvUi.autoHideSeconds <= 0 || settingsOpen) {
-            barVisible = true
+            isIdleFaded = false
             return@LaunchedEffect
         }
-        barVisible = true
+        isIdleFaded = false
         delay(tvUi.autoHideSeconds * 1000L)
-        barVisible = false
+        isIdleFaded = true
     }
 
-    // Show track title/artist for 4 seconds on track change when bar is hidden
+    // Show track title/artist for 4 seconds on track change when bar is idle-faded
     LaunchedEffect(playback.title, playback.artist) {
         if (playback.title.isNotBlank() && playback.title != "No Track Playing" && playback.title != lastTrackTitle) {
             lastTrackTitle = playback.title
-            if (!barVisible) {
+            if (isIdleFaded) {
                 trackBannerText = if (playback.artist.isNotBlank()) "${playback.title} — ${playback.artist}" else playback.title
                 delay(4_000L)
                 trackBannerText = null
@@ -204,7 +221,7 @@ fun TvHostApp(
 
     fun noteKey() {
         lastKeyInteractMs = SystemClock.elapsedRealtime()
-        if (!barVisible) barVisible = true
+        if (isIdleFaded) isIdleFaded = false
     }
 
     fun handleGlobalKeys(native: KeyEvent, type: KeyEventType): Boolean {
@@ -261,14 +278,11 @@ fun TvHostApp(
     }
 
     val activeFrameProvider: () -> AudioAnalysisFrame = {
-        if (useIdleSignal) {
-            idleFrame.copy(
-                bass = idleFrame.spectrum.take(8).average().toFloat(),
-                mid = idleFrame.spectrum.drop(12).take(20).average().toFloat(),
-                treble = idleFrame.spectrum.drop(40).take(16).average().toFloat(),
-                rms = 0.25f
-            )
-        } else frame
+        if (useIdleSignal) idleFrameSnapshot else frame
+    }
+    val stageConfig = remember(config, tvUi.tvProfile.maxFps) {
+        val maxFps = tvUi.tvProfile.maxFps
+        if (config.targetFps > maxFps) config.copy(targetFps = maxFps) else config
     }
 
     val tvSmokeController = rememberGlobalSmokeController(
@@ -304,7 +318,7 @@ fun TvHostApp(
         // 1) Full-bleed visualizer or video stage (center-crop, NO 90° rotation on TV)
         VisualizerStageHost(
             frameProvider = activeFrameProvider,
-            config = config.copy(targetFps = config.targetFps.coerceAtMost(tvUi.tvProfile.maxFps)),
+            config = stageConfig,
             phaseProvider = { phaseState.floatValue },
             peaks = peaks,
             albumBitmap = albumBitmap,
@@ -484,9 +498,9 @@ fun TvHostApp(
             )
         }
 
-        // 4) Track-change 4-second banner when compact player bar is hidden
+        // 4) Track-change 4-second banner when compact player bar is idle-faded
         AnimatedVisibility(
-            visible = trackBannerText != null && !barVisible,
+            visible = trackBannerText != null && isIdleFaded,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -583,9 +597,10 @@ fun TvHostApp(
             }
         }
 
-        // 8) Compact bottom player bar inside 5% safe area
+        // 8) Compact bottom player bar inside safe area (fades to 70% transparent when idle)
         TvCompactPlayerBar(
-            visible = barVisible && !settingsOpen,
+            visible = !settingsOpen,
+            isIdleFaded = isIdleFaded,
             playback = playback,
             albumBitmap = albumBitmap,
             volumePercent = volumePercent,
@@ -598,13 +613,25 @@ fun TvHostApp(
             onNext = { noteKey(); viewModel.tvNextTrack() },
             onPrevVisualizer = { noteKey(); viewModel.cycleVisualizer(-1) },
             onNextVisualizer = { noteKey(); viewModel.cycleVisualizer(1) },
-            onSeekTo = { noteKey(); viewModel.tvSeekTo(it) },
             onOpenSettings = { noteKey(); settingsOpen = true },
             onReturnToStage = { noteKey(); runCatching { stageFocus.requestFocus() } },
             onAnyKey = ::noteKey,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 48.dp, vertical = 27.dp)
+                .padding(start = 48.dp, end = 48.dp, bottom = 36.dp)
+        )
+
+        // 8b) Very thin bottom music progress bar with breathing position ball & tiny timestamps
+        TvBottomProgressStrip(
+            visible = !settingsOpen,
+            isIdleFaded = isIdleFaded,
+            playback = playback,
+            onSeekTo = { noteKey(); viewModel.tvSeekTo(it) },
+            onTogglePlayPause = { noteKey(); viewModel.tvTogglePlayPause() },
+            onAnyKey = ::noteKey,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 4.dp)
         )
 
         // 9) Slide-in right settings panel (42% width)

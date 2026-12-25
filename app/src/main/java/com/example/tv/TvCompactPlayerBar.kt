@@ -3,10 +3,17 @@ package com.example.tv
 import android.graphics.Bitmap
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,14 +43,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -61,13 +72,16 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import java.util.Locale
 
 /**
- * Compact bottom player bar for Android TV (104 dp high, rounded corners, 65% black scrim).
- * Left-to-right: artwork (64 dp), title & artist (2 lines), prev/play-pause/next,
- * seek bar + elapsed/total, volume indicator, settings button, connection chip + transfer progress.
+ * Compact bottom player bar for Android TV (rounded corners, 65% black scrim).
+ * Left-to-right: artwork, title/artist/style, Settings button (on the left of media controls),
+ * prev/play-pause/next, visualizer prev/next, volume indicator, connection chip + transfer progress.
+ *
+ * Fades out smoothly to 70% transparent (30% opacity) when there is no remote movement.
  */
 @Composable
 fun TvCompactPlayerBar(
     visible: Boolean,
+    isIdleFaded: Boolean,
     playback: PlaybackMetadata,
     albumBitmap: Bitmap?,
     volumePercent: Int,
@@ -80,17 +94,22 @@ fun TvCompactPlayerBar(
     onNext: () -> Unit,
     onPrevVisualizer: () -> Unit,
     onNextVisualizer: () -> Unit,
-    onSeekTo: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onReturnToStage: () -> Unit,
     onAnyKey: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val idleAlpha by animateFloatAsState(
+        targetValue = if (isIdleFaded) 0.30f else 1.0f,
+        animationSpec = tween(durationMillis = if (isIdleFaded) 550 else 180),
+        label = "tv_player_bar_idle_alpha"
+    )
+
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = tween(300)),
-        exit = fadeOut(animationSpec = tween(300)),
-        modifier = modifier
+        enter = fadeIn(animationSpec = tween(260)),
+        exit = fadeOut(animationSpec = tween(260)),
+        modifier = modifier.graphicsLayer { alpha = idleAlpha }
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -98,7 +117,7 @@ fun TvCompactPlayerBar(
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(104.dp)
+                .height(86.dp)
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
                         onAnyKey()
@@ -116,9 +135,9 @@ fun TvCompactPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 52 dp Artwork
                 Box(
@@ -128,7 +147,7 @@ fun TvCompactPlayerBar(
                         .background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (albumBitmap != null) {
+                    if (albumBitmap != null && !albumBitmap.isRecycled) {
                         Image(
                             bitmap = albumBitmap.asImageBitmap(),
                             contentDescription = "Album artwork",
@@ -152,7 +171,7 @@ fun TvCompactPlayerBar(
                     playback.title
                 }
                 Column(
-                    modifier = Modifier.width(148.dp),
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Text(
@@ -177,6 +196,22 @@ fun TvCompactPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                // Settings button placed on the LEFT side of media control buttons
+                TvFocusableSurface(
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(50),
+                    containerColor = Color.White.copy(alpha = 0.10f),
+                    focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .focusRequester(settingsFocusRequester)
+                        .testTag("tv_settings_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+                    }
                 }
 
                 // Prev / Play-Pause / Next track
@@ -270,58 +305,6 @@ fun TvCompactPlayerBar(
                     }
                 }
 
-                // Seekable progress bar + elapsed/total
-                val dur = playback.durationMs.coerceAtLeast(1L)
-                val progress = (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                TvFocusableSurface(
-                    onClick = onTogglePlayPause,
-                    onLeftKey = {
-                        onSeekTo((playback.positionMs - 5_000L).coerceAtLeast(0L))
-                        true
-                    },
-                    onRightKey = {
-                        onSeekTo((playback.positionMs + 5_000L).coerceAtMost(playback.durationMs.coerceAtLeast(0L)))
-                        true
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    containerColor = Color.Transparent,
-                    modifier = Modifier.weight(1f)
-                ) { focused ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            color = if (focused) MaterialTheme.colorScheme.primary else Color.White,
-                            trackColor = Color.White.copy(alpha = 0.22f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = formatTimeMs(playback.positionMs),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 14.sp,
-                                color = Color.White.copy(alpha = 0.78f)
-                            )
-                            Text(
-                                text = formatTimeMs(playback.durationMs),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 14.sp,
-                                color = Color.White.copy(alpha = 0.78f)
-                            )
-                        }
-                    }
-                }
-
                 // Volume indicator
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -336,23 +319,9 @@ fun TvCompactPlayerBar(
                     Text(
                         text = "$volumePercent%",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         color = Color.White
                     )
-                }
-
-                // Settings button
-                TvFocusableSurface(
-                    onClick = onOpenSettings,
-                    shape = RoundedCornerShape(50),
-                    containerColor = Color.White.copy(alpha = 0.08f),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .focusRequester(settingsFocusRequester)
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
-                    }
                 }
 
                 // Connection chip + transfer progress
@@ -382,11 +351,11 @@ fun TvCompactPlayerBar(
                             )
                             Text(
                                 text = chipText,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.width(96.dp)
+                                modifier = Modifier.width(104.dp)
                             )
                         }
                         tvUi.transferProgress?.let { tp ->
@@ -403,6 +372,152 @@ fun TvCompactPlayerBar(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Ultra-thin music progress bar pinned to the very bottom edge of the TV screen:
+ * very small elapsed time on the left, thin progress line with a small breathing dot
+ * indicating playback position, and very small total duration on the right.
+ * Fades smoothly to 70% transparent (30% opacity) when idle.
+ */
+@Composable
+fun TvBottomProgressStrip(
+    visible: Boolean,
+    isIdleFaded: Boolean,
+    playback: PlaybackMetadata,
+    onSeekTo: (Long) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onAnyKey: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val idleAlpha by animateFloatAsState(
+        targetValue = if (isIdleFaded) 0.30f else 1.0f,
+        animationSpec = tween(durationMillis = if (isIdleFaded) 550 else 180),
+        label = "tv_bottom_progress_idle_alpha"
+    )
+    val infiniteTransition = rememberInfiniteTransition(label = "tv_progress_ball_breath")
+    val breath by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "tv_progress_ball_scale"
+    )
+    val accentColor = MaterialTheme.colorScheme.primary
+    val dur = playback.durationMs.coerceAtLeast(1L)
+    val progress = (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(220)),
+        exit = fadeOut(animationSpec = tween(220)),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = idleAlpha }
+            .testTag("tv_bottom_progress_strip")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = formatTimeMs(playback.positionMs),
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 10.sp,
+                color = Color.White.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+
+            TvFocusableSurface(
+                onClick = {
+                    onAnyKey()
+                    onTogglePlayPause()
+                },
+                onLeftKey = {
+                    onAnyKey()
+                    onSeekTo((playback.positionMs - 5_000L).coerceAtLeast(0L))
+                    true
+                },
+                onRightKey = {
+                    onAnyKey()
+                    onSeekTo((playback.positionMs + 5_000L).coerceAtMost(playback.durationMs.coerceAtLeast(0L)))
+                    true
+                },
+                shape = RoundedCornerShape(50),
+                containerColor = Color.Transparent,
+                focusedContainerColor = Color.White.copy(alpha = 0.08f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(20.dp)
+                    .testTag("tv_bottom_seek_bar")
+            ) { focused ->
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .padding(horizontal = 4.dp)
+                ) {
+                    val cy = size.height * 0.5f
+                    val trackH = if (focused) 3.dp.toPx() else 2.dp.toPx()
+                    val radius = trackH * 0.5f
+                    val fillW = size.width * progress
+
+                    // Background track
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = if (focused) 0.34f else 0.22f),
+                        topLeft = Offset(0f, cy - radius),
+                        size = Size(size.width, trackH),
+                        cornerRadius = CornerRadius(radius, radius)
+                    )
+
+                    // Played segment
+                    if (fillW > 0.5f) {
+                        drawRoundRect(
+                            color = accentColor.copy(alpha = if (focused) 1f else 0.9f),
+                            topLeft = Offset(0f, cy - radius),
+                            size = Size(fillW, trackH),
+                            cornerRadius = CornerRadius(radius, radius)
+                        )
+                    }
+
+                    // Small breathing ball showing current playback position
+                    val ballX = fillW.coerceIn(0f, size.width)
+                    val activeBreath = if (playback.isPlaying) breath else 0.25f
+                    val coreR = (if (focused) 3.8.dp.toPx() else 3.0.dp.toPx()) + activeBreath * 1.1.dp.toPx()
+                    val haloR = coreR + (2.5.dp.toPx() + activeBreath * 3.0.dp.toPx())
+
+                    drawCircle(
+                        color = accentColor.copy(alpha = 0.16f + activeBreath * 0.22f),
+                        radius = haloR,
+                        center = Offset(ballX, cy)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.92f),
+                        radius = coreR,
+                        center = Offset(ballX, cy)
+                    )
+                    drawCircle(
+                        color = accentColor.copy(alpha = 0.55f),
+                        radius = coreR * 0.55f,
+                        center = Offset(ballX, cy)
+                    )
+                }
+            }
+
+            Text(
+                text = formatTimeMs(playback.durationMs),
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 10.sp,
+                color = Color.White.copy(alpha = 0.85f),
+                maxLines = 1
+            )
         }
     }
 }
