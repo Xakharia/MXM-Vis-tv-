@@ -12,6 +12,8 @@ import android.media.MediaRecorder
 import android.media.audiofx.Visualizer
 import android.media.projection.MediaProjection
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.model.AudioAnalysisFrame
@@ -53,6 +55,7 @@ class AudioAnalysisEngine(private val context: Context) {
     private var visualizer: Visualizer? = null
     private var audioRecord: AudioRecord? = null
     private var mediaProjection: MediaProjection? = null
+    private var projectionCallback: MediaProjection.Callback? = null
 
     @Volatile var onPcmCaptured: ((ShortArray, Int, Int) -> Unit)? = null
     @Volatile var onPcmCapturedWithFormat: ((ShortArray, Int, Int, Int) -> Unit)? = null
@@ -252,6 +255,21 @@ class AudioAnalysisEngine(private val context: Context) {
                 .setAudioPlaybackCaptureConfig(config)
                 .build()
 
+            if (projectionCallback == null) {
+                val cb = object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        Log.w("AudioAnalysisEngine", "MediaProjection stopped by system")
+                        _hasActiveProjection.value = false
+                        mediaProjection = null
+                        projectionCallback = null
+                        _statusText.value = "Internal Audio Capture stopped by system"
+                        stopExternalCapture()
+                    }
+                }
+                projectionCallback = cb
+                runCatching { projection.registerCallback(cb, Handler(Looper.getMainLooper())) }
+            }
+
             audioRecord = record
             record.startRecording()
             _statusText.value = if (channelCount == 2) {
@@ -264,8 +282,19 @@ class AudioAnalysisEngine(private val context: Context) {
             activeCaptureChannels = channelCount
             captureJob = scope.launch(Dispatchers.IO) {
                 val buf = ShortArray(1024 * channelCount)
+                var consecutiveErrors = 0
                 while (isActive) {
                     val read = record.read(buf, 0, buf.size)
+                    if (read < 0) {
+                        consecutiveErrors++
+                        if (read == AudioRecord.ERROR_DEAD_OBJECT || consecutiveErrors >= 10) {
+                            _statusText.value = "Internal Audio Capture interrupted ($read)"
+                            break
+                        }
+                        delay(20L)
+                        continue
+                    }
+                    consecutiveErrors = 0
                     if (read >= 64 * channelCount) {
                         onPcmCaptured?.invoke(buf, read, channelCount)
                         onPcmCapturedWithFormat?.invoke(buf, read, channelCount, sampleRate)
@@ -278,6 +307,8 @@ class AudioAnalysisEngine(private val context: Context) {
                             drumSensitivity = drumSensitivity,
                             autoSensitivity = autoSensitivityEnabled
                         )
+                    } else if (read == 0) {
+                        delay(8L)
                     }
                 }
             }
@@ -343,8 +374,19 @@ class AudioAnalysisEngine(private val context: Context) {
             activeCaptureChannels = channelCount
             captureJob = scope.launch(Dispatchers.IO) {
                 val buf = ShortArray(1024 * channelCount)
+                var consecutiveErrors = 0
                 while (isActive) {
                     val read = record.read(buf, 0, buf.size)
+                    if (read < 0) {
+                        consecutiveErrors++
+                        if (read == AudioRecord.ERROR_DEAD_OBJECT || consecutiveErrors >= 10) {
+                            _statusText.value = "Microphone capture interrupted ($read)"
+                            break
+                        }
+                        delay(20L)
+                        continue
+                    }
+                    consecutiveErrors = 0
                     if (read >= 64 * channelCount) {
                         onPcmCaptured?.invoke(buf, read, channelCount)
                         onPcmCapturedWithFormat?.invoke(buf, read, channelCount, sampleRate)
@@ -357,6 +399,8 @@ class AudioAnalysisEngine(private val context: Context) {
                             drumSensitivity = drumSensitivity,
                             autoSensitivity = autoSensitivityEnabled
                         )
+                    } else if (read == 0) {
+                        delay(8L)
                     }
                 }
             }
@@ -383,6 +427,10 @@ class AudioAnalysisEngine(private val context: Context) {
 
     fun release() {
         stopExternalCapture()
+        projectionCallback?.let { cb ->
+            runCatching { mediaProjection?.unregisterCallback(cb) }
+        }
+        projectionCallback = null
         runCatching { mediaProjection?.stop() }
         mediaProjection = null
         _hasActiveProjection.value = false

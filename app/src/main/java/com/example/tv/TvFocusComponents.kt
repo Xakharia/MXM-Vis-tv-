@@ -65,15 +65,26 @@ fun TvFocusableSurface(
     content: @Composable (isFocused: Boolean) -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1.0f,
-        animationSpec = spring(stiffness = 500f, dampingRatio = 0.78f),
-        label = "tv_focus_scale"
-    )
-    val bg by animateColorAsState(
-        targetValue = if (focused) focusedContainerColor else containerColor,
-        label = "tv_focus_bg"
-    )
+    val animationsEnabled = com.example.ui.components.LocalGlassStyleConfig.current.animationsEnabled
+    val scale = if (animationsEnabled) {
+        val animatedScale by animateFloatAsState(
+            targetValue = if (focused) 1.05f else 1.0f,
+            animationSpec = spring(stiffness = 500f, dampingRatio = 0.78f),
+            label = "tv_focus_scale"
+        )
+        animatedScale
+    } else {
+        1.0f
+    }
+    val bg = if (animationsEnabled) {
+        val animatedBg by animateColorAsState(
+            targetValue = if (focused) focusedContainerColor else containerColor,
+            label = "tv_focus_bg"
+        )
+        animatedBg
+    } else {
+        if (focused) focusedContainerColor else containerColor
+    }
     val border = if (focused) {
         BorderStroke(borderWidthDp.dp, MaterialTheme.colorScheme.primary)
     } else {

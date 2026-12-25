@@ -878,19 +878,26 @@ private class UnifiedGlRenderThread(
         }
 
         val tiltAllowed = !snap.isTvHost || snap.tvProfile.tiltEnabled
+        val depth3dAllowed = !snap.isTvHost || snap.tvProfile.depth3dEnabled
         val calGrav = if (tiltAllowed) gravityProvider() else CalibratedGravity()
-        val tiltMovementAmount = when {
+        val tiltMovementAmount = if (!tiltAllowed) {
+            0.0f
+        } else when {
             style == VisualizerStyle.CLASSIC_BARS || style == VisualizerStyle.MIRROR_SPECTRUM -> 0.62f
-            style.isStereoMeter && snap.config.stereo3dDepthEnabled -> 0.42f
+            style.isStereoMeter && snap.config.stereo3dDepthEnabled && depth3dAllowed -> 0.42f
             else -> 0.0f
         }
-        val (yawRad, pitchRad) = DepthTiltController.stepFrame(
-            sensorX = calGrav.tiltX,
-            sensorY = calGrav.tiltY,
-            dtSec = dtSec,
-            movementAmount = tiltMovementAmount,
-            movementSpeed = 0.85f
-        )
+        val (yawRad, pitchRad) = if (tiltAllowed) {
+            DepthTiltController.stepFrame(
+                sensorX = calGrav.tiltX,
+                sensorY = calGrav.tiltY,
+                dtSec = dtSec,
+                movementAmount = tiltMovementAmount,
+                movementSpeed = 0.85f
+            )
+        } else {
+            0f to 0f
+        }
 
         bloomPipeline.bindSceneTarget()
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
@@ -947,12 +954,16 @@ private class UnifiedGlRenderThread(
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         }
 
-        val stereo3d = style.isStereoMeter && snap.config.stereo3dDepthEnabled
-        val (shOffX, shOffY) = StereoTiltMath.computeNormalizedShadowOffset(
-            gravityX = calGrav.gx,
-            gravityY = calGrav.gy,
-            stereo3dEnabled = stereo3d
-        )
+        val stereo3d = style.isStereoMeter && snap.config.stereo3dDepthEnabled && tiltAllowed && depth3dAllowed
+        val (shOffX, shOffY) = if (stereo3d) {
+            StereoTiltMath.computeNormalizedShadowOffset(
+                gravityX = calGrav.gx,
+                gravityY = calGrav.gy,
+                stereo3dEnabled = true
+            )
+        } else {
+            0f to 0f
+        }
 
         if (style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU) {
             renderAnalogStereo3d(

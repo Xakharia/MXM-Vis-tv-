@@ -186,6 +186,8 @@ class BuiltinAudioPlayer(
                 }
                 val info = MediaCodec.BufferInfo()
                 var eos = false
+                var mutedNextDeadlineNs = System.nanoTime()
+                var lastPosEmitMs = 0L
                 while (isActive && !eos) {
                     val seekTargetUs = pendingSeekUs
                     if (seekTargetUs != null) {
@@ -193,6 +195,7 @@ class BuiltinAudioPlayer(
                         extractor.seekTo(seekTargetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         codec.flush()
                         eos = false
+                        mutedNextDeadlineNs = System.nanoTime()
                     }
                     val inIdx = codec.dequeueInputBuffer(10_000)
                     if (inIdx >= 0) {
@@ -219,16 +222,32 @@ class BuiltinAudioPlayer(
                         onPcmCapturedWithFormat?.invoke(pcm, shortCount, safeChannels, currentSampleRate)
                         if (!muteLocalOutput) {
                             track.write(pcm, 0, shortCount)
+                            mutedNextDeadlineNs = System.nanoTime()
                         } else {
-                            // Keep playback paced roughly to real time when phone speaker is muted during TV tunneling
+                            // Precise real-time pacing using monotonic clock when phone speaker is muted during TV tunneling
                             val frames = (shortCount / safeChannels).coerceAtLeast(1)
-                            val ms = (frames * 1000L) / currentSampleRate.coerceAtLeast(8_000)
-                            if (ms > 0L) runCatching { Thread.sleep(ms.coerceAtMost(40L)) }
+                            val chunkNs = (frames * 1_000_000_000L) / currentSampleRate.coerceAtLeast(8_000)
+                            val nowNs = System.nanoTime()
+                            if (mutedNextDeadlineNs < nowNs - 120_000_000L) {
+                                mutedNextDeadlineNs = nowNs
+                            }
+                            mutedNextDeadlineNs += chunkNs
+                            val sleepNs = mutedNextDeadlineNs - nowNs
+                            if (sleepNs > 1_000_000L) {
+                                runCatching {
+                                    Thread.sleep(sleepNs / 1_000_000L, (sleepNs % 1_000_000L).toInt())
+                                }
+                            }
                         }
-                        _playbackState.value = _playbackState.value.copy(
-                            positionMs = info.presentationTimeUs / 1000L,
-                            updatedAtMs = System.currentTimeMillis()
-                        )
+                        val posMs = info.presentationTimeUs / 1000L
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastPosEmitMs >= 100L || eos) {
+                            lastPosEmitMs = nowMs
+                            _playbackState.value = _playbackState.value.copy(
+                                positionMs = posMs,
+                                updatedAtMs = nowMs
+                            )
+                        }
                         codec.releaseOutputBuffer(outIdx, false)
                         outIdx = codec.dequeueOutputBuffer(info, 0)
                     }

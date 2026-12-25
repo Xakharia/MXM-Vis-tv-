@@ -142,4 +142,23 @@ class TvPerformanceAndStreamTest {
         )
         assertTrue(LanAudioStreamConstants.MIN_TRACK_BUFFER_BYTES >= 16_384)
     }
+
+    @Test
+    fun spectrumBufferStaysActiveAcrossContinuousStream() {
+        val buffer = RemoteSpectrumBuffer()
+        var t = 1_000L
+        var delivered = 0
+        repeat(300) { idx ->
+            buffer.push(
+                AudioAnalysisFrame(timestampMs = t + 50_000L, rms = 0.3f, bass = (idx % 10) / 10f),
+                receivedLocalMs = t
+            )
+            val due = buffer.pollDue(nowLocalMs = t + 16L, clockOffsetMs = 0L, latencyMs = 0)
+            if (due != null) delivered++
+            assertFalse("Buffer must stay active during continuous stream at t=$t", buffer.isIdle(t + 16L))
+            t += 33L
+        }
+        assertEquals(300, delivered)
+        assertTrue("Buffer must become idle after timeout", buffer.isIdle(t + RemoteConstants.REMOTE_IDLE_TIMEOUT_MS + 100L))
+    }
 }

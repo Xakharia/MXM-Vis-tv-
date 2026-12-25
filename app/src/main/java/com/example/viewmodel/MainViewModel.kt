@@ -158,6 +158,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.remoteCoordinator.setTvPerformanceProfile(profile)
     fun runTvDiagnostics(applyRecommended: Boolean = true) =
         container.remoteCoordinator.runTvDiagnostics(applyRecommended)
+    fun setTvLyricsUserChoice(enabled: Boolean) =
+        container.remoteCoordinator.setTvLyricsUserChoice(enabled)
 
     fun setRenderEngineMode(mode: RenderEngineMode) {
         if (mode == RenderEngineMode.OPENGL) {

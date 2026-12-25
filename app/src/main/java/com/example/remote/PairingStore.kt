@@ -124,6 +124,17 @@ class PairingStore(context: Context) {
         }.apply()
     }
 
+    fun hasUserSetTvLyrics(): Boolean = prefs.getBoolean(KEY_TV_LYRICS_USER_SET, false)
+
+    fun getTvLyricsEnabled(): Boolean = prefs.getBoolean(KEY_TV_LYRICS_ENABLED, false)
+
+    fun setTvLyricsEnabled(enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_TV_LYRICS_USER_SET, true)
+            .putBoolean(KEY_TV_LYRICS_ENABLED, enabled)
+            .apply()
+    }
+
     // ---- Phone Controller state ----
     fun getRememberedTv(): RememberedTv? {
         val token = prefs.getString(KEY_REM_TOKEN, null) ?: return null
@@ -217,5 +228,7 @@ class PairingStore(context: Context) {
         private const val KEY_TV_PROFILE = "tv_performance_profile"
         private const val KEY_TV_DIAG_DONE = "tv_diag_done"
         private const val KEY_TV_DIAG_SUMMARY = "tv_diag_summary"
+        private const val KEY_TV_LYRICS_USER_SET = "tv_lyrics_user_set"
+        private const val KEY_TV_LYRICS_ENABLED = "tv_lyrics_enabled"
     }
 }

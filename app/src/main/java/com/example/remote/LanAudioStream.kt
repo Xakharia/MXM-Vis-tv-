@@ -20,6 +20,7 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Direct LAN PCM audio streaming (16-bit signed little-endian mono or stereo).
@@ -83,6 +84,8 @@ class TvAudioStreamServer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private val activeClientGen = AtomicInteger(0)
+    @Volatile private var activeClientSocket: Socket? = null
     @Volatile private var running = false
     @Volatile var boundPort: Int = 0
         private set
@@ -111,6 +114,9 @@ class TvAudioStreamServer(
     fun stop() {
         running = false
         acceptJob?.cancel()
+        activeClientGen.incrementAndGet()
+        runCatching { activeClientSocket?.close() }
+        activeClientSocket = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         boundPort = 0
@@ -119,6 +125,7 @@ class TvAudioStreamServer(
 
     private fun handleClient(socket: Socket) {
         var track: AudioTrack? = null
+        var myGen = -1
         try {
             socket.soTimeout = LanAudioStreamConstants.HEADER_TIMEOUT_MS
             socket.tcpNoDelay = true
@@ -138,6 +145,14 @@ class TvAudioStreamServer(
             val sampleRate = input.readInt().coerceIn(8_000, 96_000)
             val channels = input.readUnsignedByte().coerceIn(1, 2)
             socket.soTimeout = LanAudioStreamConstants.STREAM_READ_TIMEOUT_MS
+
+            // Claim active client slot and close any superseded socket so AudioTracks don't overlap
+            myGen = activeClientGen.incrementAndGet()
+            val prevSocket = activeClientSocket
+            activeClientSocket = socket
+            if (prevSocket != null && prevSocket !== socket) {
+                runCatching { prevSocket.close() }
+            }
 
             val channelMask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
             val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
@@ -162,12 +177,14 @@ class TvAudioStreamServer(
                 .build()
             track = audioTrack
             audioTrack.play()
-            onActiveChanged(true)
-            Log.i(TAG, "TV PCM stream active: ${sampleRate}Hz, ${channels}ch, buf=${trackBufBytes}B")
+            if (activeClientGen.get() == myGen) {
+                onActiveChanged(true)
+            }
+            Log.i(TAG, "TV PCM stream active: ${sampleRate}Hz, ${channels}ch, buf=${trackBufBytes}B, gen=$myGen")
 
             val rawBuf = ByteArray(8192)
             val shortBuf = ShortArray(rawBuf.size / 2)
-            while (running && !socket.isClosed) {
+            while (running && !socket.isClosed && activeClientGen.get() == myGen) {
                 val frameBytes = input.readInt()
                 if (frameBytes <= 0 || frameBytes > 65_536 || frameBytes % 2 != 0) break
                 val readBuf = if (frameBytes <= rawBuf.size) rawBuf else ByteArray(frameBytes)
@@ -176,12 +193,17 @@ class TvAudioStreamServer(
                 val sampleCount = frameBytes / 2
                 val targetShorts = if (sampleCount <= shortBuf.size) shortBuf else ShortArray(sampleCount)
                 ByteBuffer.wrap(readBuf, 0, frameBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(targetShorts, 0, sampleCount)
-                onPcmReceived(targetShorts, sampleCount, channels)
+                if (activeClientGen.get() == myGen) {
+                    onPcmReceived(targetShorts, sampleCount, channels)
+                }
             }
         } catch (e: Exception) {
             Log.d(TAG, "PCM stream client ended: ${e.message}")
         } finally {
-            onActiveChanged(false)
+            if (myGen > 0 && activeClientGen.get() == myGen) {
+                activeClientSocket = null
+                onActiveChanged(false)
+            }
             runCatching { track?.pause(); track?.flush(); track?.stop(); track?.release() }
             runCatching { socket.close() }
         }

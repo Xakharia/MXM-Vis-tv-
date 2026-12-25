@@ -139,6 +139,8 @@ class PhoneRemoteClient(
 
     fun sendSpectrumFrame(frame: AudioAnalysisFrame, elapsedTimestampMs: Long): Boolean {
         val ws = webSocket ?: return false
+        // Avoid TCP/WebSocket send-queue bloat that causes multi-second visualizer stalls on Wi-Fi
+        if (ws.queueSize() > MAX_SPECTRUM_QUEUE_BYTES) return false
         val encoded = SpectrumStreamCodec.encode(frame, elapsedTimestampMs)
         return ws.send(encoded.toByteString())
     }
@@ -473,5 +475,6 @@ class PhoneRemoteClient(
 
     companion object {
         private const val TAG = "PhoneRemoteClient"
+        private const val MAX_SPECTRUM_QUEUE_BYTES = 16_384L
     }
 }

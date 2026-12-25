@@ -105,8 +105,9 @@ fun VisualizerStageHost(
     )
 
     val tiltAllowed = !isTvHost || tvProfile.tiltEnabled
+    val depth3dAllowed = !isTvHost || tvProfile.depth3dEnabled
     val needsNonDepthGravity = tiltAllowed && !config.activeStyle.isDepthFamily && (
-        (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
+        (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled && depth3dAllowed) ||
             config.activeStyle == VisualizerStyle.CLASSIC_BARS ||
             config.activeStyle == VisualizerStyle.MIRROR_SPECTRUM ||
             config.showLyricsOverlay
@@ -187,6 +188,7 @@ fun VisualizerStageHost(
                     albumBitmap = albumBitmap,
                     albumColors = albumColors,
                     paused = paused,
+                    tiltEnabled = !isTvHost || (tvProfile.tiltEnabled && tvProfile.depth3dEnabled),
                     onGlStartupFailed = { msg ->
                         localGlFailure = true
                         onGlStartupFailed(msg)

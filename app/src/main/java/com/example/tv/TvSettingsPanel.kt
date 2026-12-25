@@ -123,6 +123,8 @@ fun TvSettingsPanel(
     onRequestClearCache: () -> Unit,
     onRequestForgetAll: () -> Unit,
     onExitForceTvMode: () -> Unit,
+    onToggleTvLyrics: (Boolean) -> Unit = {},
+    fastFlatMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var page by remember { mutableStateOf(TvSettingsPage.ROOT) }
@@ -145,25 +147,36 @@ fun TvSettingsPanel(
     }
 
     val glass = com.example.ui.components.LocalGlassStyleConfig.current
+    val useAnimations = glass.animationsEnabled && !fastFlatMode
+    val panelColor = if (fastFlatMode || !glass.enabled) {
+        Color(0xFF0B101B)
+    } else {
+        com.example.ui.components.glassContainerColor(
+            fallback = Color(0xE80A0F1A),
+            alphaBoost = 0.16f
+        )
+    }
+    val panelBorder = if (fastFlatMode || !glass.enabled) {
+        BorderStroke(1.dp, Color(0xFF28344B))
+    } else {
+        com.example.ui.components.glassBorderStroke(width = 1.dp)
+    }
     AnimatedVisibility(
         visible = visible,
-        enter = if (glass.animationsEnabled) {
+        enter = if (useAnimations) {
             slideInHorizontally(
                 animationSpec = com.example.ui.components.bouncyMenuSpring(),
                 initialOffsetX = { it }
             ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180))
         } else androidx.compose.animation.EnterTransition.None,
-        exit = if (glass.animationsEnabled) {
+        exit = if (useAnimations) {
             slideOutHorizontally(targetOffsetX = { it }) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
         } else androidx.compose.animation.ExitTransition.None,
         modifier = modifier
     ) {
         Surface(
-            color = com.example.ui.components.glassContainerColor(
-                fallback = Color(0xE80A0F1A),
-                alphaBoost = 0.16f
-            ),
-            border = com.example.ui.components.glassBorderStroke(width = 1.dp),
+            color = panelColor,
+            border = panelBorder,
             shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
             modifier = Modifier
                 .fillMaxWidth(0.42f)
@@ -660,7 +673,11 @@ fun TvSettingsPanel(
                                 TvToggleRow(
                                     title = "Show Lyrics Overlay",
                                     checked = config.showLyricsOverlay,
-                                    onToggle = { onUpdateConfig { it.copy(showLyricsOverlay = !it.showLyricsOverlay) } },
+                                    onToggle = {
+                                        val next = !config.showLyricsOverlay
+                                        onToggleTvLyrics(next)
+                                        onUpdateConfig { it.copy(showLyricsOverlay = next) }
+                                    },
                                     modifier = Modifier.focusRequester(firstItemFocus)
                                 )
                             }

@@ -107,6 +107,11 @@ class RemoteControlCoordinator(
     @Volatile private var dismissedPromptTvKey: String? = null
     @Volatile private var lastObservedWifiFp: String? = null
     @Volatile private var phoneSessionInitialized: Boolean = false
+    @Volatile private var lastPcmReceivedElapsedMs: Long = 0L
+    private var lastSentPosElapsedMs: Long = 0L
+    private var lastSentPosMs: Long = -1L
+    private var lastSentPosPlaying: Boolean = false
+    private var lastSentPosTrackId: String = ""
 
     private val _phoneUi = MutableStateFlow(
         RemoteUiState(
@@ -199,12 +204,33 @@ class RemoteControlCoordinator(
                         (meta.isPlaying && !_phoneUi.value.remoteIsPlaying)
                     if (shouldForward) {
                         maybeSendPhoneTrackAndArt(meta)
-                        sendPositionToTv(
-                            trackId = currentPhoneTrackId(),
-                            positionMs = meta.positionMs,
-                            isPlaying = meta.isPlaying
-                        )
+                        val trackId = currentPhoneTrackId()
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val jumped = lastSentPosMs < 0L || kotlin.math.abs(meta.positionMs - lastSentPosMs) > 1_500L
+                        val stateChanged = meta.isPlaying != lastSentPosPlaying || trackId != lastSentPosTrackId
+                        if (stateChanged || jumped || nowMs - lastSentPosElapsedMs >= 250L) {
+                            lastSentPosElapsedMs = nowMs
+                            lastSentPosMs = meta.positionMs
+                            lastSentPosPlaying = meta.isPlaying
+                            lastSentPosTrackId = trackId
+                            sendPositionToTv(
+                                trackId = trackId,
+                                positionMs = meta.positionMs,
+                                isPlaying = meta.isPlaying
+                            )
+                        }
                     }
+                }
+            }
+        }
+        scope.launch {
+            analysisEngine.hasActiveProjection.collect { active ->
+                if (active && activeRole == DeviceRole.PHONE &&
+                    _phoneUi.value.phase == ConnectionPhase.CONNECTED &&
+                    _phoneUi.value.audioMode == AudioMode.STREAM_PCM &&
+                    !_phoneUi.value.isPcmStreaming
+                ) {
+                    onCaptureSourceActivated()
                 }
             }
         }
@@ -273,15 +299,41 @@ class RemoteControlCoordinator(
         val port = server.start(RemoteConstants.DEFAULT_PORT)
         tvServer = server
 
+        val tvDefaultLyrics = pairingStore.getTvLyricsEnabled()
+        if (currentConfig.value.showLyricsOverlay != tvDefaultLyrics) {
+            scope.launch {
+                suppressOutgoingPatch = true
+                try {
+                    repository.updateVisualizerConfig { it.copy(showLyricsOverlay = tvDefaultLyrics) }
+                } finally {
+                    suppressOutgoingPatch = false
+                }
+            }
+        }
+
         val audioServer = TvAudioStreamServer(
             isValidToken = { token -> pairingStore.isValidToken(token) },
             onPcmReceived = { pcm, count, channels ->
+                lastPcmReceivedElapsedMs = SystemClock.elapsedRealtime()
+                if (analysisEngine.activeSource.value != AudioInputSource.REMOTE_STREAM) {
+                    analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                }
+                // TV always analyzes received PCM music itself with its own local FFT
                 analysisEngine.submitInternalPcm(pcm, count, channels)
             },
             onActiveChanged = { active ->
+                if (active) {
+                    lastPcmReceivedElapsedMs = SystemClock.elapsedRealtime()
+                    builtinPlayer.pause()
+                    spectrumBuffer.clear()
+                    if (analysisEngine.activeSource.value != AudioInputSource.REMOTE_STREAM) {
+                        analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                    }
+                }
+                val stillRemote = if (active) true else !spectrumBuffer.isIdle(SystemClock.elapsedRealtime())
                 _tvUi.value = _tvUi.value.copy(
                     isReceivingPcmStream = active,
-                    hasActiveRemoteStream = active || _tvUi.value.hasActiveRemoteStream
+                    hasActiveRemoteStream = stillRemote
                 )
             }
         )
@@ -586,25 +638,34 @@ class RemoteControlCoordinator(
         spectrumDrainJob = scope.launch {
             while (isActive) {
                 delay(16L)
-                val shouldDrainSpectrum = _tvUi.value.audioMode == AudioMode.PHONE_PLAYS ||
-                    (_tvUi.value.audioMode == AudioMode.TV_PLAYS &&
-                        !builtinPlayer.playbackState.value.isPlaying &&
-                        !_tvUi.value.isReceivingPcmStream)
+                val now = SystemClock.elapsedRealtime()
+                val pcmActive = _tvUi.value.isReceivingPcmStream ||
+                    (lastPcmReceivedElapsedMs > 0L && now - lastPcmReceivedElapsedMs <= RemoteConstants.REMOTE_IDLE_TIMEOUT_MS)
+                val shouldDrainSpectrum = !pcmActive && (
+                    _tvUi.value.audioMode == AudioMode.PHONE_PLAYS ||
+                        (_tvUi.value.audioMode == AudioMode.TV_PLAYS && !builtinPlayer.playbackState.value.isPlaying)
+                    )
                 if (shouldDrainSpectrum) {
-                    val now = SystemClock.elapsedRealtime()
                     val due = spectrumBuffer.pollDue(
                         nowLocalMs = now,
                         clockOffsetMs = 0L,
                         latencyMs = _tvUi.value.remoteLatencyMs
                     )
                     if (due != null) {
+                        if (analysisEngine.activeSource.value != AudioInputSource.REMOTE_STREAM) {
+                            analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                        }
                         analysisEngine.submitRemoteFrame(due)
                         if (!_tvUi.value.hasActiveRemoteStream) {
                             _tvUi.value = _tvUi.value.copy(hasActiveRemoteStream = true)
                         }
-                    } else if (spectrumBuffer.isIdle(now) && _tvUi.value.hasActiveRemoteStream && !_tvUi.value.isReceivingPcmStream) {
+                    } else if (spectrumBuffer.isIdle(now) && _tvUi.value.hasActiveRemoteStream && !pcmActive) {
                         _tvUi.value = _tvUi.value.copy(hasActiveRemoteStream = false)
                     }
+                } else if (pcmActive && !_tvUi.value.hasActiveRemoteStream) {
+                    _tvUi.value = _tvUi.value.copy(hasActiveRemoteStream = true)
+                } else if (!pcmActive && _tvUi.value.audioMode == AudioMode.STREAM_PCM && _tvUi.value.hasActiveRemoteStream) {
+                    _tvUi.value = _tvUi.value.copy(hasActiveRemoteStream = false)
                 }
             }
         }
@@ -733,9 +794,16 @@ class RemoteControlCoordinator(
             )
             val maxFps = _tvUi.value.tvProfile.maxFps
             val clampedFps = msg.config.targetFps.coerceAtMost(maxFps)
-            val adjusted = if (clampedFps != msg.config.targetFps) {
-                msg.config.copy(targetFps = clampedFps)
-            } else msg.config
+            // Keep lyrics OFF by default on TV until the user explicitly toggles them on TV or remote
+            val resolvedTvLyrics = if (pairingStore.hasUserSetTvLyrics()) {
+                pairingStore.getTvLyricsEnabled()
+            } else {
+                false
+            }
+            val adjusted = msg.config.copy(
+                targetFps = clampedFps,
+                showLyricsOverlay = resolvedTvLyrics
+            )
 
             lastSyncedConfig = adjusted
             _tvUi.value = _tvUi.value.copy(
@@ -754,11 +822,23 @@ class RemoteControlCoordinator(
                     suppressOutgoingPatch = false
                 }
             }
-            if (clampedFps != msg.config.targetFps) {
-                scheduleConfigDiff(adjusted.copy(targetFps = clampedFps))
+            val diffBack = LinkedHashMap<String, Any?>()
+            if (clampedFps != msg.config.targetFps) diffBack["targetFps"] = clampedFps
+            if (resolvedTvLyrics != msg.config.showLyricsOverlay) diffBack["showLyricsOverlay"] = resolvedTvLyrics
+            if (diffBack.isNotEmpty()) {
+                val rev = syncState.nextLocalRev(diffBack.keys)
+                tvServer?.sendMessage(
+                    RemoteMessage.ConfigPatch(
+                        rev = rev,
+                        origin = localOriginId,
+                        fields = diffBack,
+                        originIsPhone = false
+                    )
+                )
             }
             if (msg.audioMode == AudioMode.PHONE_PLAYS || msg.audioMode == AudioMode.STREAM_PCM) {
                 builtinPlayer.pause()
+                if (msg.audioMode == AudioMode.STREAM_PCM) spectrumBuffer.clear()
                 analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
             }
         }
@@ -811,6 +891,9 @@ class RemoteControlCoordinator(
             if (accepted.containsKey("remoteLatencyMs")) {
                 pairingStore.setRemoteLatencyMs(updated.remoteLatencyMs)
                 _tvUi.value = _tvUi.value.copy(remoteLatencyMs = updated.remoteLatencyMs)
+            }
+            if (accepted.containsKey("showLyricsOverlay")) {
+                pairingStore.setTvLyricsEnabled(updated.showLyricsOverlay)
             }
 
             scope.launch {
@@ -975,6 +1058,10 @@ class RemoteControlCoordinator(
         }
 
         override fun onSpectrumFrame(frame: AudioAnalysisFrame) {
+            // In Phone -> TV PCM tunnel mode, TV analyzes the received audio itself rather than trusting phone spectrum
+            if (_tvUi.value.audioMode == AudioMode.STREAM_PCM || _tvUi.value.isReceivingPcmStream) {
+                return
+            }
             spectrumBuffer.push(frame, SystemClock.elapsedRealtime())
         }
 
@@ -1340,7 +1427,7 @@ class RemoteControlCoordinator(
         builtinPlayer.muteLocalOutput = localPlaying && _phoneUi.value.mutePhoneWhenTunnelingLocal
         val initialRate = if (localPlaying) builtinPlayer.currentSampleRate else analysisEngine.activeCaptureSampleRate
         val initialCh = if (localPlaying) builtinPlayer.currentChannels else analysisEngine.activeCaptureChannels
-        val channel = Channel<PcmChunk>(capacity = 12, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        val channel = Channel<PcmChunk>(capacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
         pcmOutChannel = channel
 
         _phoneUi.value = _phoneUi.value.copy(
@@ -1363,7 +1450,6 @@ class RemoteControlCoordinator(
                 channel.close()
                 if (pcmOutChannel === channel) pcmOutChannel = null
                 builtinPlayer.muteLocalOutput = false
-                startPhoneSpectrumStreaming()
                 _phoneUi.value = _phoneUi.value.copy(
                     isPcmStreaming = false,
                     pcmStreamError = "Could not connect audio tunnel to TV on port $port."
@@ -1389,19 +1475,28 @@ class RemoteControlCoordinator(
             }
 
             try {
+                var consecutiveFailures = 0
                 for (chunk in channel) {
                     if (!isActive) break
                     val needsReconnect = !phoneAudioStreamSender.isConnected ||
                         phoneAudioStreamSender.connectedSampleRate != chunk.sampleRate ||
                         phoneAudioStreamSender.connectedChannels != chunk.channels
                     if (needsReconnect) {
-                        val reconnected = phoneAudioStreamSender.connect(
-                            host = host,
-                            port = port,
-                            token = token,
-                            sampleRate = chunk.sampleRate,
-                            channels = chunk.channels
-                        )
+                        var reconnected = false
+                        var retry = 0
+                        while (isActive && retry < 3 && !reconnected) {
+                            reconnected = phoneAudioStreamSender.connect(
+                                host = host,
+                                port = port,
+                                token = token,
+                                sampleRate = chunk.sampleRate,
+                                channels = chunk.channels
+                            )
+                            if (!reconnected) {
+                                retry++
+                                delay(250L * retry)
+                            }
+                        }
                         if (!reconnected) {
                             _phoneUi.value = _phoneUi.value.copy(
                                 isPcmStreaming = false,
@@ -1411,11 +1506,27 @@ class RemoteControlCoordinator(
                         }
                     }
                     if (!phoneAudioStreamSender.sendPcm(chunk.samples, chunk.count, chunk.channels)) {
-                        _phoneUi.value = _phoneUi.value.copy(
-                            isPcmStreaming = false,
-                            pcmStreamError = "Audio tunnel interrupted — tap \"Phone → TV\" to retry."
+                        consecutiveFailures++
+                        if (consecutiveFailures >= 3) {
+                            _phoneUi.value = _phoneUi.value.copy(
+                                isPcmStreaming = false,
+                                pcmStreamError = "Audio tunnel interrupted — tap \"Phone → TV\" to retry."
+                            )
+                            break
+                        }
+                        delay(180L)
+                        val reconnected = phoneAudioStreamSender.connect(
+                            host = host,
+                            port = port,
+                            token = token,
+                            sampleRate = chunk.sampleRate,
+                            channels = chunk.channels
                         )
-                        break
+                        if (reconnected) {
+                            phoneAudioStreamSender.sendPcm(chunk.samples, chunk.count, chunk.channels)
+                        }
+                    } else {
+                        consecutiveFailures = 0
                     }
                 }
             } finally {
@@ -1535,8 +1646,8 @@ class RemoteControlCoordinator(
                         !_phoneUi.value.remoteIsPlaying &&
                         (currentPlayback.value.isPlaying || analysisEngine.analysisFrame.value.rms > 0.015f))
                 if (shouldStream) {
-                    val fps = currentConfig.value.targetFps.coerceIn(15, 120).coerceAtMost(_phoneUi.value.tvMaxFps)
-                    val intervalMs = (1000L / fps).coerceAtLeast(8L)
+                    val fps = currentConfig.value.targetFps.coerceIn(15, 45).coerceAtMost(_phoneUi.value.tvMaxFps)
+                    val intervalMs = (1000L / fps).coerceAtLeast(22L)
                     val frame = analysisEngine.analysisFrame.value
                     val serverTs = SystemClock.elapsedRealtime() + _phoneUi.value.clockOffsetMs
                     phoneClient?.sendSpectrumFrame(frame, serverTs)
@@ -1546,6 +1657,11 @@ class RemoteControlCoordinator(
                 }
             }
         }
+    }
+
+    /** Records an explicit TV-side lyrics visibility choice so future phone snapshots respect it. */
+    fun setTvLyricsUserChoice(enabled: Boolean) {
+        pairingStore.setTvLyricsEnabled(enabled)
     }
 
     private fun maybeSendPhoneTrackAndArt(meta: PlaybackMetadata, forceResend: Boolean = false) {
@@ -1644,8 +1760,18 @@ class RemoteControlCoordinator(
                 lastError = null,
                 lastErrorCode = null
             )
-            // Subsequent HelloAck frames from TV announce updated diagnostics/profile without resetting session state
+            // Subsequent HelloAck frames from TV announce updated diagnostics/profile without wiping state,
+            // but ALWAYS ensure active spectrum/PCM streaming loops are running after any reconnect.
             if (phoneSessionInitialized && ack.token == null) {
+                if (_phoneUi.value.audioMode == AudioMode.STREAM_PCM) {
+                    if (pcmSendJob?.isActive != true) {
+                        phoneClient?.sendMessage(RemoteMessage.Command(RemoteCommandAction.AUDIO_MODE, AudioMode.STREAM_PCM.name))
+                        startPhonePcmStreaming()
+                    }
+                } else if (spectrumStreamJob?.isActive != true) {
+                    phoneClient?.sendMessage(RemoteMessage.Command(RemoteCommandAction.AUDIO_MODE, _phoneUi.value.audioMode.name))
+                    startPhoneSpectrumStreaming()
+                }
                 return
             }
             phoneSessionInitialized = true

@@ -259,7 +259,10 @@ fun TvHostApp(
                 viewModel.cycleColorScheme(); true
             }
             KeyEvent.KEYCODE_PROG_GREEN -> {
-                viewModel.updateVisualizerConfig { it.copy(showLyricsOverlay = !it.showLyricsOverlay) }; true
+                val next = !config.showLyricsOverlay
+                viewModel.setTvLyricsUserChoice(next)
+                viewModel.updateVisualizerConfig { it.copy(showLyricsOverlay = next) }
+                true
             }
             KeyEvent.KEYCODE_PROG_YELLOW -> {
                 viewModel.toggleFavoriteStyle(config.styleIndex); true
@@ -296,8 +299,22 @@ fun TvHostApp(
         tvUi.pendingApproval != null ||
         showForgetDialog ||
         showClearCacheDialog
-    val allowTvHardwareBlur = tvUi.tvProfile != TvPerformanceProfile.SLOW
+    val isSlowTv = tvUi.tvProfile == TvPerformanceProfile.SLOW
+    val allowTvHardwareBlur = !isSlowTv
+    val baseGlass = com.example.ui.components.LocalGlassStyleConfig.current
+    val tvGlassConfig = remember(isSlowTv, baseGlass) {
+        if (isSlowTv) {
+            com.example.ui.components.GlassStyleConfig(
+                enabled = false,
+                opacity = 1.0f,
+                animationsEnabled = false
+            )
+        } else {
+            baseGlass
+        }
+    }
 
+    CompositionLocalProvider(com.example.ui.components.LocalGlassStyleConfig provides tvGlassConfig) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -308,11 +325,17 @@ fun TvHostApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .unfocusedMenuBlur(
-                    active = anyTvOverlayOpen,
-                    enabled = config.unfocusedMenuBlurEnabled,
-                    blurDp = config.unfocusedMenuBlurDp,
-                    allowHardwareBlur = allowTvHardwareBlur
+                .then(
+                    if (isSlowTv) {
+                        Modifier
+                    } else {
+                        Modifier.unfocusedMenuBlur(
+                            active = anyTvOverlayOpen,
+                            enabled = config.unfocusedMenuBlurEnabled,
+                            blurDp = config.unfocusedMenuBlurDp,
+                            allowHardwareBlur = allowTvHardwareBlur
+                        )
+                    }
                 )
         ) {
         // 1) Full-bleed visualizer or video stage (center-crop, NO 90° rotation on TV)
@@ -479,12 +502,14 @@ fun TvHostApp(
         )
         }
 
-        UnfocusedDimScrim(
-            active = anyTvOverlayOpen,
-            enabled = config.unfocusedMenuBlurEnabled,
-            blurDp = config.unfocusedMenuBlurDp,
-            hardwareBlurActive = allowTvHardwareBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-        )
+        if (!isSlowTv) {
+            UnfocusedDimScrim(
+                active = anyTvOverlayOpen,
+                enabled = config.unfocusedMenuBlurEnabled,
+                blurDp = config.unfocusedMenuBlurDp,
+                hardwareBlurActive = allowTvHardwareBlur && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            )
+        }
 
         // 3) Waiting & Pairing Overlay (when no phone connected)
         AnimatedVisibility(
@@ -616,6 +641,7 @@ fun TvHostApp(
             onOpenSettings = { noteKey(); settingsOpen = true },
             onReturnToStage = { noteKey(); runCatching { stageFocus.requestFocus() } },
             onAnyKey = ::noteKey,
+            fastFlatMode = isSlowTv,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 48.dp, end = 48.dp, bottom = 36.dp)
@@ -629,12 +655,13 @@ fun TvHostApp(
             onSeekTo = { noteKey(); viewModel.tvSeekTo(it) },
             onTogglePlayPause = { noteKey(); viewModel.tvTogglePlayPause() },
             onAnyKey = ::noteKey,
+            fastFlatMode = isSlowTv,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 4.dp)
         )
 
-        // 9) Slide-in right settings panel (42% width)
+        // 9) Slide-in right settings panel (42% width; flat opaque instant panel on Slow TV)
         TvSettingsPanel(
             visible = settingsOpen,
             config = config,
@@ -661,6 +688,8 @@ fun TvHostApp(
                 viewModel.setForceTvMode(false)
                 activity?.recreate()
             },
+            onToggleTvLyrics = viewModel::setTvLyricsUserChoice,
+            fastFlatMode = isSlowTv,
             modifier = Modifier.align(Alignment.CenterEnd)
         )
 
@@ -720,5 +749,6 @@ fun TvHostApp(
                 }
             )
         }
+    }
     }
 }

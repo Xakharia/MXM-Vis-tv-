@@ -97,24 +97,30 @@ fun TvCompactPlayerBar(
     onOpenSettings: () -> Unit,
     onReturnToStage: () -> Unit,
     onAnyKey: () -> Unit,
+    fastFlatMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val idleAlpha by animateFloatAsState(
-        targetValue = if (isIdleFaded) 0.30f else 1.0f,
-        animationSpec = tween(durationMillis = if (isIdleFaded) 550 else 180),
-        label = "tv_player_bar_idle_alpha"
-    )
+    val idleAlpha = if (fastFlatMode) {
+        if (isIdleFaded) 0.30f else 1.0f
+    } else {
+        val animated by animateFloatAsState(
+            targetValue = if (isIdleFaded) 0.30f else 1.0f,
+            animationSpec = tween(durationMillis = if (isIdleFaded) 550 else 180),
+            label = "tv_player_bar_idle_alpha"
+        )
+        animated
+    }
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = tween(260)),
-        exit = fadeOut(animationSpec = tween(260)),
+        enter = if (fastFlatMode) androidx.compose.animation.EnterTransition.None else fadeIn(animationSpec = tween(260)),
+        exit = if (fastFlatMode) androidx.compose.animation.ExitTransition.None else fadeOut(animationSpec = tween(260)),
         modifier = modifier.graphicsLayer { alpha = idleAlpha }
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color(0xA6080B12), // ~65% black scrim
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            color = if (fastFlatMode) Color(0xFF0B101B) else Color(0xA6080B12),
+            border = BorderStroke(1.dp, if (fastFlatMode) Color(0xFF28344B) else Color.White.copy(alpha = 0.14f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(86.dp)
@@ -390,31 +396,42 @@ fun TvBottomProgressStrip(
     onSeekTo: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onAnyKey: () -> Unit,
+    fastFlatMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val idleAlpha by animateFloatAsState(
-        targetValue = if (isIdleFaded) 0.30f else 1.0f,
-        animationSpec = tween(durationMillis = if (isIdleFaded) 550 else 180),
-        label = "tv_bottom_progress_idle_alpha"
-    )
-    val infiniteTransition = rememberInfiniteTransition(label = "tv_progress_ball_breath")
-    val breath by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "tv_progress_ball_scale"
-    )
+    val idleAlpha = if (fastFlatMode) {
+        if (isIdleFaded) 0.30f else 1.0f
+    } else {
+        val animated by animateFloatAsState(
+            targetValue = if (isIdleFaded) 0.30f else 1.0f,
+            animationSpec = tween(durationMillis = if (isIdleFaded) 550 else 180),
+            label = "tv_bottom_progress_idle_alpha"
+        )
+        animated
+    }
+    val breath = if (fastFlatMode) {
+        0.25f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "tv_progress_ball_breath")
+        val animatedBreath by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "tv_progress_ball_scale"
+        )
+        animatedBreath
+    }
     val accentColor = MaterialTheme.colorScheme.primary
     val dur = playback.durationMs.coerceAtLeast(1L)
     val progress = (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = tween(220)),
-        exit = fadeOut(animationSpec = tween(220)),
+        enter = if (fastFlatMode) androidx.compose.animation.EnterTransition.None else fadeIn(animationSpec = tween(220)),
+        exit = if (fastFlatMode) androidx.compose.animation.ExitTransition.None else fadeOut(animationSpec = tween(220)),
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = idleAlpha }

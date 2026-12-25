@@ -107,6 +107,7 @@ fun DepthVisualizerSurface(
     albumColors: Pair<Color?, Color?>,
     modifier: Modifier = Modifier,
     paused: Boolean = false,
+    tiltEnabled: Boolean = true,
     externalGravityProvider: (() -> CalibratedGravity)? = null,
     onGlStartupFailed: ((String) -> Unit)? = null
 ) {
@@ -116,8 +117,8 @@ fun DepthVisualizerSurface(
     val currentExternalGravity by rememberUpdatedState(externalGravityProvider)
     val currentGlFailed by rememberUpdatedState(onGlStartupFailed)
     val controller = remember { DepthSurfaceController() }
-    val sensorTracker = remember(context, externalGravityProvider == null) {
-        if (externalGravityProvider == null) DepthGravitySensorTracker(context) else null
+    val sensorTracker = remember(context, externalGravityProvider == null, tiltEnabled) {
+        if (externalGravityProvider == null && tiltEnabled) DepthGravitySensorTracker(context) else null
     }
 
     val bgColor = if (config.useOledBlackBg) Color.Black else Color(config.backgroundHex)
@@ -152,9 +153,9 @@ fun DepthVisualizerSurface(
             intensity = config.intensity,
             animationSpeed = config.animationSpeed,
             depthStrength = config.depthStrength.coerceIn(0.0f, 2.0f),
-            depthTiltSensitivity = config.depthTiltSensitivity.coerceIn(0.2f, 2.5f),
-            depthMovementAmount = config.depthMovementAmount.coerceIn(0.0f, 2.0f),
-            depthMovementSpeed = config.depthMovementSpeed.coerceIn(0.2f, 2.5f),
+            depthTiltSensitivity = if (tiltEnabled) config.depthTiltSensitivity.coerceIn(0.2f, 2.5f) else 0.0f,
+            depthMovementAmount = if (tiltEnabled) config.depthMovementAmount.coerceIn(0.0f, 2.0f) else 0.0f,
+            depthMovementSpeed = if (tiltEnabled) config.depthMovementSpeed.coerceIn(0.2f, 2.5f) else 0.0f,
             depthMaterial = effectiveDepthMaterial,
             depthMaterialOpacity = config.depthMaterialOpacity.coerceIn(0.0f, 1.0f),
             sandOpacity = sandCfg.opacity.coerceIn(0.0f, 1.0f),
@@ -181,13 +182,17 @@ fun DepthVisualizerSurface(
     )
     controller.frameProvider = { currentFrameProvider() }
     controller.gravityProvider = {
-        currentExternalGravity?.invoke() ?: run {
-            val tracker = sensorTracker
-            if (tracker != null) {
-                tracker.syncRecalibrateNonce(DepthTiltController.recalibrateNonce)
-                tracker.latestGravity
-            } else {
-                CalibratedGravity()
+        if (!tiltEnabled) {
+            CalibratedGravity()
+        } else {
+            currentExternalGravity?.invoke() ?: run {
+                val tracker = sensorTracker
+                if (tracker != null) {
+                    tracker.syncRecalibrateNonce(DepthTiltController.recalibrateNonce)
+                    tracker.latestGravity
+                } else {
+                    CalibratedGravity()
+                }
             }
         }
     }
