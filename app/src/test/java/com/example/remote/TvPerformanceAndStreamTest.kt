@@ -40,16 +40,47 @@ class TvPerformanceAndStreamTest {
         assertFalse(TvPerformanceProfile.SLOW.tiltEnabled)
         assertEquals(0, TvPerformanceProfile.SLOW.bloomPasses)
         assertFalse(TvPerformanceProfile.SLOW.depth3dEnabled)
+        assertFalse(TvPerformanceProfile.SLOW.blurEnabled)
+        assertFalse(TvPerformanceProfile.SLOW.glassEnabled)
+        assertFalse(TvPerformanceProfile.SLOW.animationsEnabled)
+
+        val slowApplied = TvPerformanceProfile.SLOW.applyToConfig(
+            com.example.model.VisualizerConfig(
+                targetFps = 60,
+                unfocusedMenuBlurEnabled = true,
+                glassEffectEnabled = true,
+                playerMenuGlassEnabled = true,
+                menuAnimationsEnabled = true
+            ),
+            enableWhenNotSlow = true
+        )
+        assertEquals(30, slowApplied.targetFps)
+        assertFalse(slowApplied.unfocusedMenuBlurEnabled)
+        assertFalse(slowApplied.glassEffectEnabled)
+        assertFalse(slowApplied.playerMenuGlassEnabled)
+        assertFalse(slowApplied.menuAnimationsEnabled)
 
         assertEquals(60, TvPerformanceProfile.NORMAL.maxFps)
         assertTrue(TvPerformanceProfile.NORMAL.smokeEnabled)
         assertTrue(TvPerformanceProfile.NORMAL.tiltEnabled)
         assertEquals(1, TvPerformanceProfile.NORMAL.bloomPasses)
+        assertTrue(TvPerformanceProfile.NORMAL.blurEnabled)
+        assertTrue(TvPerformanceProfile.NORMAL.glassEnabled)
+        assertTrue(TvPerformanceProfile.NORMAL.animationsEnabled)
 
         assertEquals(120, TvPerformanceProfile.HIGH_END.maxFps)
         assertTrue(TvPerformanceProfile.HIGH_END.smokeEnabled)
         assertTrue(TvPerformanceProfile.HIGH_END.tiltEnabled)
         assertEquals(2, TvPerformanceProfile.HIGH_END.bloomPasses)
+        assertTrue(TvPerformanceProfile.HIGH_END.blurEnabled)
+        assertTrue(TvPerformanceProfile.HIGH_END.glassEnabled)
+        assertTrue(TvPerformanceProfile.HIGH_END.animationsEnabled)
+
+        val normalRestored = TvPerformanceProfile.NORMAL.applyToConfig(slowApplied, enableWhenNotSlow = true)
+        assertTrue(normalRestored.unfocusedMenuBlurEnabled)
+        assertTrue(normalRestored.glassEffectEnabled)
+        assertTrue(normalRestored.playerMenuGlassEnabled)
+        assertTrue(normalRestored.menuAnimationsEnabled)
     }
 
     @Test

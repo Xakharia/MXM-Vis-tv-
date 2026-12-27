@@ -88,8 +88,9 @@ class AppContainer(private val context: Context) {
         _activeDeviceRole
     ) { internal, external, src, remoteOverride, role ->
         when {
-            role == DeviceRole.TV_HOST && internal.status != PlaybackStatus.IDLE -> internal
+            role == DeviceRole.TV_HOST && internal.isPlaying -> internal
             role == DeviceRole.TV_HOST && remoteOverride != null -> remoteOverride
+            role == DeviceRole.TV_HOST && internal.status != PlaybackStatus.IDLE -> internal
             role == DeviceRole.TV_HOST -> PlaybackMetadata()
             src == AudioInputSource.LOCAL_FILE && internal.status != PlaybackStatus.IDLE -> internal
             external != null -> external

@@ -151,12 +151,14 @@ class MainActivity : ComponentActivity() {
             }
             setContent {
                 val config by viewModel.visualizerConfig.collectAsStateWithLifecycle()
+                val tvUi by viewModel.tvHostUiState.collectAsStateWithLifecycle()
+                val isSlowTv = tvUi.tvProfile == com.example.remote.TvPerformanceProfile.SLOW
                 AAVisualizerTheme(
                     themeStyle = com.example.model.AppThemeStyle.PURE_OLED,
                     accentHex = config.customAccentHex,
-                    glassEnabled = config.glassEffectEnabled,
+                    glassEnabled = if (isSlowTv) false else config.glassEffectEnabled,
                     glassOpacity = config.glassOpacity,
-                    menuAnimationsEnabled = config.menuAnimationsEnabled
+                    menuAnimationsEnabled = if (isSlowTv) false else config.menuAnimationsEnabled
                 ) {
                     TvHostApp(viewModel = viewModel)
                 }

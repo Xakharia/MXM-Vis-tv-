@@ -36,8 +36,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import com.example.R
 import com.example.remote.TvHostUiState
+import com.example.remote.TvPerformanceProfile
 import com.example.remote.TvQrCodec
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +54,7 @@ import kotlinx.coroutines.withContext
 fun TvWaitingOverlay(
     tvUi: TvHostUiState,
     onOpenSettings: () -> Unit,
+    onSetTvProfile: (TvPerformanceProfile) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val qrPayload = TvQrCodec.encode(
@@ -210,6 +214,70 @@ fun TvWaitingOverlay(
                     fontSize = 15.sp,
                     color = Color.White.copy(alpha = 0.82f)
                 )
+
+                // Visible 3-profile selector so TV users can choose performance tier right away
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "PERFORMANCE PROFILE",
+                        fontSize = 12.sp,
+                        letterSpacing = 1.6.sp,
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TvPerformanceProfile.entries.forEach { prof ->
+                            val selected = tvUi.tvProfile == prof
+                            TvFocusableSurface(
+                                onClick = { onSetTvProfile(prof) },
+                                shape = RoundedCornerShape(14.dp),
+                                containerColor = if (selected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                } else {
+                                    Color.White.copy(alpha = 0.06f)
+                                },
+                                unfocusedBorderColor = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    Color.White.copy(alpha = 0.16f)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 56.dp)
+                                    .testTag("tv_waiting_profile_${prof.name.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (selected) "${prof.label} • Active" else prof.label,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.White
+                                    )
+                                    Text(
+                                        text = when (prof) {
+                                            TvPerformanceProfile.SLOW -> "30 FPS • Flat"
+                                            TvPerformanceProfile.NORMAL -> "60 FPS • Balanced"
+                                            TvPerformanceProfile.HIGH_END -> "Max FPS • 4K"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.72f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 TvFocusableSurface(
                     onClick = onOpenSettings,

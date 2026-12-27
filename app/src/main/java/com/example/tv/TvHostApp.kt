@@ -1,11 +1,21 @@
 package com.example.tv
 
+import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -16,11 +26,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -31,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,10 +55,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -56,9 +75,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.AudioAnalysisFrame
+import com.example.model.AudioInputSource
 import com.example.model.BUNDLED_VISUALIZER_VIDEOS
 import com.example.model.LyricEngineStyle
 import com.example.model.PlaybackMetadata
@@ -79,6 +102,7 @@ import com.example.ui.visualizer.rememberGlobalSmokeController
 import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -101,12 +125,22 @@ fun TvHostApp(
     val albumColors by viewModel.albumAccentColors.collectAsStateWithLifecycle()
     val tvUi by viewModel.tvHostUiState.collectAsStateWithLifecycle()
     val volumePercent by viewModel.mediaVolumePercent.collectAsStateWithLifecycle()
+    val isVolumeMuted by viewModel.isMediaVolumeMuted.collectAsStateWithLifecycle()
+    val isVolumeFixed by viewModel.isVolumeFixed.collectAsStateWithLifecycle()
+    val volumeChangedEvent by viewModel.volumeChangedEvent.collectAsStateWithLifecycle()
+    val activeInputSource by viewModel.activeInputSource.collectAsStateWithLifecycle()
+    val engineStatus by viewModel.engineStatus.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var settingsOpen by remember { mutableStateOf(false) }
     var bigLyricsForced by remember { mutableStateOf(false) }
     var isIdleFaded by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
     var volumeHudText by remember { mutableIntStateOf(volumePercent) }
+    var volumeHudMuted by remember { mutableStateOf(isVolumeMuted) }
+    var volumeHudTrigger by remember { mutableLongStateOf(0L) }
+    var pendingRecordAudioSource by remember { mutableStateOf<AudioInputSource?>(null) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var showExitToast by remember { mutableStateOf(false) }
     var showForgetDialog by remember { mutableStateOf(false) }
@@ -114,6 +148,50 @@ fun TvHostApp(
     var trackBannerText by remember { mutableStateOf<String?>(null) }
     var lastKeyInteractMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lastTrackTitle by remember { mutableStateOf(playback.title) }
+
+    val recordAudioLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingRecordAudioSource
+        pendingRecordAudioSource = null
+        if (granted && pending != null) {
+            viewModel.setTvLocalInputSource(pending)
+        }
+    }
+
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            viewModel.setTvLocalInputSource(AudioInputSource.PLAYBACK_CAPTURE)
+            viewModel.startPlaybackCaptureWithProjection(result.resultCode, data)
+        }
+    }
+
+    val localAudioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.playLocalAudioUriOnTv(uri)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshMediaVolume(notifyIfChanged = false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val stageFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
@@ -190,8 +268,18 @@ fun TvHostApp(
         }
     }
 
+    // Sync volume HUD popup whenever actual TV volume changes from any source
+    LaunchedEffect(volumeChangedEvent) {
+        if (volumeChangedEvent > 0L) {
+            volumeHudText = volumePercent
+            volumeHudMuted = isVolumeMuted
+            volumeHudTrigger = volumeChangedEvent
+            showVolumeHud = true
+        }
+    }
+
     // Transient HUD timers
-    LaunchedEffect(showVolumeHud, volumeHudText) {
+    LaunchedEffect(showVolumeHud, volumeHudTrigger, volumeHudText, volumeHudMuted) {
         if (showVolumeHud) {
             delay(1_800L)
             showVolumeHud = false
@@ -205,6 +293,7 @@ fun TvHostApp(
     }
 
     LaunchedEffect(Unit) {
+        viewModel.refreshMediaVolume(notifyIfChanged = false)
         runCatching { stageFocus.requestFocus() }
     }
 
@@ -276,6 +365,16 @@ fun TvHostApp(
                 }
                 true
             }
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                // Let Android TV adjust the real hardware/system volume, then sync & show our fading popup box
+                scope.launch {
+                    delay(60L)
+                    viewModel.refreshMediaVolume(notifyIfChanged = false, forceNotify = true)
+                }
+                false
+            }
             else -> false
         }
     }
@@ -283,9 +382,8 @@ fun TvHostApp(
     val activeFrameProvider: () -> AudioAnalysisFrame = {
         if (useIdleSignal) idleFrameSnapshot else frame
     }
-    val stageConfig = remember(config, tvUi.tvProfile.maxFps) {
-        val maxFps = tvUi.tvProfile.maxFps
-        if (config.targetFps > maxFps) config.copy(targetFps = maxFps) else config
+    val stageConfig = remember(config, tvUi.tvProfile) {
+        tvUi.tvProfile.applyToConfig(config, enableWhenNotSlow = false)
     }
 
     val tvSmokeController = rememberGlobalSmokeController(
@@ -374,6 +472,8 @@ fun TvHostApp(
                             KeyEvent.KEYCODE_DPAD_UP -> {
                                 noteKey()
                                 volumeHudText = viewModel.adjustTvVolume(1)
+                                volumeHudMuted = viewModel.isMediaVolumeMuted.value
+                                volumeHudTrigger += 1L
                                 showVolumeHud = true
                                 true
                             }
@@ -514,11 +614,12 @@ fun TvHostApp(
         // 3) Waiting & Pairing Overlay (when no phone connected)
         AnimatedVisibility(
             visible = !tvUi.isPhoneConnected && !settingsOpen && !playback.isPlaying,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = if (isSlowTv) EnterTransition.None else fadeIn(),
+            exit = if (isSlowTv) ExitTransition.None else fadeOut()
         ) {
             TvWaitingOverlay(
                 tvUi = tvUi,
+                onSetTvProfile = viewModel::setTvPerformanceProfile,
                 onOpenSettings = { settingsOpen = true }
             )
         }
@@ -526,8 +627,8 @@ fun TvHostApp(
         // 4) Track-change 4-second banner when compact player bar is idle-faded
         AnimatedVisibility(
             visible = trackBannerText != null && isIdleFaded,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (isSlowTv) EnterTransition.None else fadeIn(),
+            exit = if (isSlowTv) ExitTransition.None else fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 34.dp)
@@ -547,33 +648,86 @@ fun TvHostApp(
             }
         }
 
-        // 5) Volume HUD indicator on Up/Down keys
+        // 5) Small volume popup box with fade-in and fade-out animation (always fades, including Slow TV)
         AnimatedVisibility(
             visible = showVolumeHud,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(animationSpec = tween(durationMillis = 180)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 360)),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(end = 48.dp, top = 34.dp)
+                .testTag("tv_volume_popup")
         ) {
+            val volIcon = when {
+                volumeHudMuted || volumeHudText == 0 -> Icons.AutoMirrored.Filled.VolumeOff
+                volumeHudText < 50 -> Icons.AutoMirrored.Filled.VolumeDown
+                else -> Icons.AutoMirrored.Filled.VolumeUp
+            }
             Surface(
-                shape = RoundedCornerShape(50),
-                color = Color(0xD9090E1A),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xE0090E1A),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f))
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .width(176.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    Text(
-                        text = "$volumeHudText%",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = volIcon,
+                                contentDescription = "TV volume",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Volume",
+                                fontSize = 13.sp,
+                                color = Color.White.copy(alpha = 0.80f)
+                            )
+                        }
+                        Text(
+                            text = if (volumeHudMuted || volumeHudText == 0) "Muted" else "$volumeHudText%",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.16f))
+                    ) {
+                        val frac = if (volumeHudMuted) 0f else (volumeHudText / 100f).coerceIn(0f, 1f)
+                        if (frac > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                    }
+                    if (isVolumeFixed) {
+                        Text(
+                            text = "Fixed TV volume",
+                            fontSize = 10.sp,
+                            color = Color(0xFFFFB74D)
+                        )
+                    }
                 }
             }
         }
@@ -581,8 +735,8 @@ fun TvHostApp(
         // 6) Exit double-Back toast
         AnimatedVisibility(
             visible = showExitToast,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = if (isSlowTv) EnterTransition.None else fadeIn(),
+            exit = if (isSlowTv) ExitTransition.None else fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 145.dp)
@@ -629,6 +783,7 @@ fun TvHostApp(
             playback = playback,
             albumBitmap = albumBitmap,
             volumePercent = volumePercent,
+            isVolumeMuted = isVolumeMuted,
             tvUi = tvUi,
             activeStyleTitle = config.activeStyle.title,
             playPauseFocusRequester = playPauseFocus,
@@ -689,6 +844,47 @@ fun TvHostApp(
                 activity?.recreate()
             },
             onToggleTvLyrics = viewModel::setTvLyricsUserChoice,
+            onSetTvRenderEngine = viewModel::setTvRenderEngineUserChoice,
+            activeInputSource = activeInputSource,
+            engineStatus = engineStatus,
+            volumePercent = volumePercent,
+            isVolumeMuted = isVolumeMuted,
+            isVolumeFixed = isVolumeFixed,
+            onSetTvAudioMode = { mode ->
+                noteKey()
+                viewModel.setTvAudioMode(mode)
+            },
+            onSelectTvInputSource = { source ->
+                noteKey()
+                when (source) {
+                    AudioInputSource.MICROPHONE,
+                    AudioInputSource.EXTERNAL_SESSION -> {
+                        val hasPerm = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasPerm) {
+                            viewModel.setTvLocalInputSource(source)
+                        } else {
+                            pendingRecordAudioSource = source
+                            recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                    AudioInputSource.PLAYBACK_CAPTURE -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                            if (mgr != null) {
+                                runCatching { mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent()) }
+                            }
+                        }
+                    }
+                    else -> viewModel.setTvLocalInputSource(source)
+                }
+            },
+            onPickLocalAudioFileOnTv = {
+                noteKey()
+                runCatching { localAudioPickerLauncher.launch(arrayOf("audio/*")) }
+            },
             fastFlatMode = isSlowTv,
             modifier = Modifier.align(Alignment.CenterEnd)
         )

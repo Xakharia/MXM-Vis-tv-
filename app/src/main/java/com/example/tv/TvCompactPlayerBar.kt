@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -85,6 +87,7 @@ fun TvCompactPlayerBar(
     playback: PlaybackMetadata,
     albumBitmap: Bitmap?,
     volumePercent: Int,
+    isVolumeMuted: Boolean = false,
     tvUi: TvHostUiState,
     activeStyleTitle: String,
     playPauseFocusRequester: FocusRequester,
@@ -324,14 +327,19 @@ fun TvCompactPlayerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    val volIcon = when {
+                        isVolumeMuted || volumePercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
+                        volumePercent < 50 -> Icons.AutoMirrored.Filled.VolumeDown
+                        else -> Icons.AutoMirrored.Filled.VolumeUp
+                    }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                        imageVector = volIcon,
                         contentDescription = "Volume",
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "$volumePercent%",
+                        text = if (isVolumeMuted || volumePercent == 0) "Muted" else "$volumePercent%",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 13.sp,
                         color = Color.White

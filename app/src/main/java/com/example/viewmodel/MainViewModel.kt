@@ -2,13 +2,20 @@ package com.example.viewmodel
 
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AAVisualizerApp
@@ -98,6 +105,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _mediaVolumePercent = MutableStateFlow(readMediaVolumePercent())
     val mediaVolumePercent: StateFlow<Int> = _mediaVolumePercent.asStateFlow()
 
+    private val _isMediaVolumeMuted = MutableStateFlow(readIsMediaVolumeMuted())
+    val isMediaVolumeMuted: StateFlow<Boolean> = _isMediaVolumeMuted.asStateFlow()
+
+    private val _isVolumeFixed = MutableStateFlow(readIsVolumeFixed())
+    val isVolumeFixed: StateFlow<Boolean> = _isVolumeFixed.asStateFlow()
+
+    private val _volumeChangedEvent = MutableStateFlow(0L)
+    val volumeChangedEvent: StateFlow<Long> = _volumeChangedEvent.asStateFlow()
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action == VOLUME_CHANGED_ACTION) {
+                val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
+                    refreshMediaVolume(notifyIfChanged = true)
+                }
+            } else if (action == STREAM_MUTE_CHANGED_ACTION) {
+                val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
+                    refreshMediaVolume(notifyIfChanged = true)
+                }
+            }
+        }
+    }
+
+    private val volumeContentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            refreshMediaVolume(notifyIfChanged = true)
+        }
+    }
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(VOLUME_CHANGED_ACTION)
+            addAction(STREAM_MUTE_CHANGED_ACTION)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(app, volumeReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        }
+        runCatching {
+            app.contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                volumeContentObserver
+            )
+        }
+    }
+
     private val _glFallbackNotice = MutableStateFlow<String?>(null)
     val glFallbackNotice: StateFlow<String?> = _glFallbackNotice.asStateFlow()
 
@@ -144,7 +200,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun tvSeekTo(positionMs: Long) = container.remoteCoordinator.tvSeekTo(positionMs)
     fun tvNextTrack() = container.remoteCoordinator.tvNextTrack()
     fun tvPrevTrack() = container.remoteCoordinator.tvPrevTrack()
-    fun adjustTvVolume(deltaSteps: Int): Int = container.remoteCoordinator.adjustTvVolume(deltaSteps)
+    fun adjustTvVolume(deltaSteps: Int): Int {
+        val updated = container.remoteCoordinator.adjustTvVolume(deltaSteps)
+        _mediaVolumePercent.value = updated
+        _isMediaVolumeMuted.value = readIsMediaVolumeMuted()
+        _isVolumeFixed.value = readIsVolumeFixed()
+        _volumeChangedEvent.value = _volumeChangedEvent.value + 1L
+        return updated
+    }
+    fun setTvAudioMode(mode: AudioMode) = container.remoteCoordinator.setTvAudioMode(mode)
+    fun setTvLocalInputSource(source: AudioInputSource) =
+        container.remoteCoordinator.setTvLocalInputSource(source)
+    fun playLocalAudioUriOnTv(uri: Uri) {
+        viewModelScope.launch {
+            repo.setAudioInputSource(AudioInputSource.LOCAL_FILE)
+            container.remoteCoordinator.setTvLocalInputSource(AudioInputSource.LOCAL_FILE)
+            container.builtinPlayer.playLocalFile(uri)
+        }
+    }
     fun requestVideoFromPhone(videoId: String) = container.remoteCoordinator.requestVideoFromPhone(videoId)
     fun handleTvVideoPlaybackError(video: VisualizerVideoItem) = container.remoteCoordinator.handleTvVideoPlaybackError(video)
     fun dismissTvError() = container.remoteCoordinator.dismissTvError()
@@ -160,6 +233,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.remoteCoordinator.runTvDiagnostics(applyRecommended)
     fun setTvLyricsUserChoice(enabled: Boolean) =
         container.remoteCoordinator.setTvLyricsUserChoice(enabled)
+    fun setTvRenderEngineUserChoice(mode: RenderEngineMode) =
+        container.remoteCoordinator.setTvRenderEngineUserChoice(mode)
 
     fun setRenderEngineMode(mode: RenderEngineMode) {
         if (mode == RenderEngineMode.OPENGL) {
@@ -199,7 +274,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             MediaSessionBridge.pollActiveSessions(app)
             container.outputMonitor.refresh()
-            _mediaVolumePercent.value = readMediaVolumePercent()
+            refreshMediaVolume(notifyIfChanged = false)
+        }
+    }
+
+    fun refreshMediaVolume(notifyIfChanged: Boolean = false, forceNotify: Boolean = false) {
+        val nextPercent = readMediaVolumePercent()
+        val nextMuted = readIsMediaVolumeMuted()
+        val nextFixed = readIsVolumeFixed()
+        val changed = nextPercent != _mediaVolumePercent.value || nextMuted != _isMediaVolumeMuted.value
+        _mediaVolumePercent.value = nextPercent
+        _isMediaVolumeMuted.value = nextMuted
+        _isVolumeFixed.value = nextFixed
+        if (forceNotify || (notifyIfChanged && changed)) {
+            _volumeChangedEvent.value = _volumeChangedEvent.value + 1L
         }
     }
 
@@ -317,14 +405,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val updated = readMediaVolumePercent()
         _mediaVolumePercent.value = updated
+        _isMediaVolumeMuted.value = readIsMediaVolumeMuted()
+        _isVolumeFixed.value = readIsVolumeFixed()
         return updated
     }
 
     private fun readMediaVolumePercent(): Int {
         val audioMgr = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 50
+        if (audioMgr.isStreamMute(AudioManager.STREAM_MUSIC)) return 0
         val max = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val cur = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
         return ((cur.toFloat() / max.toFloat()) * 100f).roundToInt()
+    }
+
+    private fun readIsMediaVolumeMuted(): Boolean {
+        val audioMgr = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return runCatching { audioMgr.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false) ||
+            audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+    }
+
+    private fun readIsVolumeFixed(): Boolean {
+        val audioMgr = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return runCatching { audioMgr.isVolumeFixed }.getOrDefault(false)
     }
 
     // Visualizer config & Favorites
@@ -821,5 +923,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun keepPowerSavingOnAfterCoolDown() {
         container.keepPowerSavingOnAfterCoolDown()
+    }
+
+    override fun onCleared() {
+        runCatching { app.unregisterReceiver(volumeReceiver) }
+        runCatching { app.contentResolver.unregisterContentObserver(volumeContentObserver) }
+        super.onCleared()
+    }
+
+    companion object {
+        private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+        private const val STREAM_MUTE_CHANGED_ACTION = "android.media.STREAM_MUTE_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     }
 }

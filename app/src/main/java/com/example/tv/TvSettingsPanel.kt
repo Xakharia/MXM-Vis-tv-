@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,10 +23,18 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.os.Build
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ScreenShare
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Icon
@@ -51,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.ALLOWED_FPS_OPTIONS
+import com.example.model.AudioInputSource
 import com.example.model.BUNDLED_VISUALIZER_VIDEOS
 import com.example.model.BigLyricAnimation
 import com.example.model.BigLyricColorOption
@@ -72,6 +82,7 @@ import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
 import com.example.model.WordZoomLevel
+import com.example.remote.AudioMode
 import com.example.remote.RemoteConstants
 import com.example.remote.TvHostUiState
 import com.example.remote.TvPerformanceProfile
@@ -124,6 +135,15 @@ fun TvSettingsPanel(
     onRequestForgetAll: () -> Unit,
     onExitForceTvMode: () -> Unit,
     onToggleTvLyrics: (Boolean) -> Unit = {},
+    onSetTvRenderEngine: (RenderEngineMode) -> Unit = {},
+    activeInputSource: AudioInputSource = AudioInputSource.REMOTE_STREAM,
+    engineStatus: String = "",
+    volumePercent: Int = 50,
+    isVolumeMuted: Boolean = false,
+    isVolumeFixed: Boolean = false,
+    onSetTvAudioMode: (AudioMode) -> Unit = {},
+    onSelectTvInputSource: (AudioInputSource) -> Unit = {},
+    onPickLocalAudioFileOnTv: () -> Unit = {},
     fastFlatMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -275,7 +295,7 @@ fun TvSettingsPanel(
                             item {
                                 TvNavRow(
                                     title = "Audio & Sync",
-                                    subtitle = "${tvUi.audioMode.label} • ${tvUi.remoteLatencyMs} ms",
+                                    subtitle = "${tvUi.audioMode.label} • ${activeInputSource.label}",
                                     onClick = { page = TvSettingsPage.AUDIO }
                                 )
                             }
@@ -451,10 +471,12 @@ fun TvSettingsPanel(
                                     valueLabel = config.renderEngineMode.label,
                                     onPrev = {
                                         val next = if (config.renderEngineMode == RenderEngineMode.OPENGL) RenderEngineMode.STANDARD else RenderEngineMode.OPENGL
+                                        onSetTvRenderEngine(next)
                                         onUpdateConfig { it.copy(renderEngineMode = next) }
                                     },
                                     onNext = {
                                         val next = if (config.renderEngineMode == RenderEngineMode.OPENGL) RenderEngineMode.STANDARD else RenderEngineMode.OPENGL
+                                        onSetTvRenderEngine(next)
                                         onUpdateConfig { it.copy(renderEngineMode = next) }
                                     },
                                     modifier = Modifier.focusRequester(firstItemFocus)
@@ -943,11 +965,224 @@ fun TvSettingsPanel(
                                     color = Color.White.copy(alpha = 0.08f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("Active Audio Mode", fontSize = 14.sp, color = Color.White.copy(alpha = 0.65f))
-                                        Text(tvUi.audioMode.label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isVolumeMuted || volumePercent == 0) {
+                                                Icons.AutoMirrored.Filled.VolumeOff
+                                            } else {
+                                                Icons.AutoMirrored.Filled.VolumeUp
+                                            },
+                                            contentDescription = "TV volume",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Actual TV Volume", fontSize = 13.sp, color = Color.White.copy(alpha = 0.68f))
+                                            if (isVolumeFixed) {
+                                                Text(
+                                                    "Fixed output (control on TV/soundbar)",
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFFFFB74D)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = if (isVolumeMuted || volumePercent == 0) "Muted" else "$volumePercent%",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
                                     }
                                 }
+                            }
+                            item {
+                                Text(
+                                    text = "Playback / Audio Mode",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            AudioMode.entries.forEachIndexed { idx, mode ->
+                                item(key = "tv_audio_mode_${mode.name}") {
+                                    val selected = tvUi.audioMode == mode
+                                    TvFocusableSurface(
+                                        onClick = { onSetTvAudioMode(mode) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                        unfocusedBorderColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.White.copy(alpha = 0.14f)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 52.dp)
+                                            .then(if (idx == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
+                                            .testTag("tv_audio_mode_${mode.name.lowercase()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = mode.label,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (selected) {
+                                                Text(
+                                                    text = "Active",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Text(
+                                    text = "TV Visualizer Input Source",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                            if (engineStatus.isNotBlank()) {
+                                item {
+                                    Text(
+                                        text = engineStatus,
+                                        fontSize = 12.sp,
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                }
+                            }
+                            AudioInputSource.entries.forEach { src ->
+                                item(key = "tv_input_${src.name}") {
+                                    val selected = activeInputSource == src
+                                    val unsupported = src == AudioInputSource.PLAYBACK_CAPTURE && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                                    val icon = when (src) {
+                                        AudioInputSource.REMOTE_STREAM -> Icons.Default.PhoneAndroid
+                                        AudioInputSource.EXTERNAL_SESSION -> Icons.Default.GraphicEq
+                                        AudioInputSource.MICROPHONE -> Icons.Default.Mic
+                                        AudioInputSource.PLAYBACK_CAPTURE -> Icons.AutoMirrored.Filled.ScreenShare
+                                        AudioInputSource.LOCAL_FILE -> Icons.Default.AudioFile
+                                    }
+                                    TvFocusableSurface(
+                                        onClick = {
+                                            if (!unsupported) {
+                                                if (src == AudioInputSource.LOCAL_FILE) {
+                                                    onPickLocalAudioFileOnTv()
+                                                } else {
+                                                    onSelectTvInputSource(src)
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                        unfocusedBorderColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.White.copy(alpha = 0.14f)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 60.dp)
+                                            .testTag("tv_input_option_${src.name.lowercase()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = if (unsupported) {
+                                                    Color.White.copy(alpha = 0.35f)
+                                                } else if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    Color.White.copy(alpha = 0.78f)
+                                                },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = src.label,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (unsupported) {
+                                                        Color.White.copy(alpha = 0.45f)
+                                                    } else if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        Color.White
+                                                    }
+                                                )
+                                                Text(
+                                                    text = if (unsupported) {
+                                                        "Requires Android 10+"
+                                                    } else if (src == AudioInputSource.LOCAL_FILE) {
+                                                        "Browse and play an audio file on this TV"
+                                                    } else {
+                                                        src.description
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    color = Color.White.copy(alpha = if (unsupported) 0.38f else 0.66f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (selected) {
+                                                Text(
+                                                    text = "Active",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Text(
+                                    text = "Note: Physical HDMI/AV TV inputs cannot be switched or analyzed by standard Android TV apps.",
+                                    fontSize = 11.sp,
+                                    color = Color.White.copy(alpha = 0.50f),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
                             }
                             item {
                                 TvSliderRow(
@@ -956,8 +1191,7 @@ fun TvSettingsPanel(
                                     valueRange = -500f..500f,
                                     step = 25f,
                                     valueText = "${tvUi.remoteLatencyMs} ms",
-                                    onChange = { v -> onSetLatencyMs(v.toInt()) },
-                                    modifier = Modifier.focusRequester(firstItemFocus)
+                                    onChange = { v -> onSetLatencyMs(v.toInt()) }
                                 )
                             }
                         }
@@ -983,35 +1217,84 @@ fun TvSettingsPanel(
                                 }
                             }
                             item {
-                                val profs = TvPerformanceProfile.entries
-                                val i = profs.indexOf(tvUi.tvProfile).coerceAtLeast(0)
-                                TvOptionCycleRow(
-                                    title = "Performance Profile",
-                                    valueLabel = tvUi.tvProfile.label,
-                                    onPrev = { onSetTvProfile(profs[(i - 1 + profs.size) % profs.size]) },
-                                    onNext = { onSetTvProfile(profs[(i + 1) % profs.size]) },
-                                    modifier = Modifier.focusRequester(firstItemFocus)
+                                Text(
+                                    text = "Performance Profile",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
+                            }
+                            TvPerformanceProfile.entries.forEachIndexed { idx, prof ->
+                                item(key = "tv_profile_${prof.name}") {
+                                    val selected = tvUi.tvProfile == prof
+                                    TvFocusableSurface(
+                                        onClick = { onSetTvProfile(prof) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                        unfocusedBorderColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.White.copy(alpha = 0.14f)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 60.dp)
+                                            .then(if (idx == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
+                                            .testTag("tv_profile_option_${prof.name.lowercase()}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = prof.label,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White
+                                                )
+                                                if (selected) {
+                                                    Text(
+                                                        text = "Active",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = prof.summary,
+                                                fontSize = 12.sp,
+                                                color = Color.White.copy(alpha = 0.72f)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             item {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.06f),
+                                    color = Color.White.copy(alpha = 0.05f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(
-                                            text = tvUi.tvProfile.summary,
-                                            fontSize = 13.sp,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Text(
-                                            text = tvUi.tvDiagnosticsSummary,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 12.sp,
-                                            color = Color.White.copy(alpha = 0.72f)
-                                        )
-                                    }
+                                    Text(
+                                        text = tvUi.tvDiagnosticsSummary,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 12.sp,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(12.dp)
+                                    )
                                 }
                             }
                             item {

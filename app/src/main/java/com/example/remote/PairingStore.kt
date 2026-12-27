@@ -135,6 +135,21 @@ class PairingStore(context: Context) {
             .apply()
     }
 
+    fun hasUserSetTvRenderEngine(): Boolean = prefs.getBoolean(KEY_TV_RENDER_ENGINE_USER_SET, false)
+
+    fun getTvRenderEngineMode(): com.example.model.RenderEngineMode {
+        val raw = prefs.getString(KEY_TV_RENDER_ENGINE_MODE, null)
+        return com.example.model.RenderEngineMode.entries.firstOrNull { it.name == raw }
+            ?: com.example.model.RenderEngineMode.STANDARD
+    }
+
+    fun setTvRenderEngineMode(mode: com.example.model.RenderEngineMode) {
+        prefs.edit()
+            .putBoolean(KEY_TV_RENDER_ENGINE_USER_SET, true)
+            .putString(KEY_TV_RENDER_ENGINE_MODE, mode.name)
+            .apply()
+    }
+
     // ---- Phone Controller state ----
     fun getRememberedTv(): RememberedTv? {
         val token = prefs.getString(KEY_REM_TOKEN, null) ?: return null
@@ -230,5 +245,7 @@ class PairingStore(context: Context) {
         private const val KEY_TV_DIAG_SUMMARY = "tv_diag_summary"
         private const val KEY_TV_LYRICS_USER_SET = "tv_lyrics_user_set"
         private const val KEY_TV_LYRICS_ENABLED = "tv_lyrics_enabled"
+        private const val KEY_TV_RENDER_ENGINE_USER_SET = "tv_render_engine_user_set"
+        private const val KEY_TV_RENDER_ENGINE_MODE = "tv_render_engine_mode"
     }
 }

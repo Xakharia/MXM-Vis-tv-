@@ -95,8 +95,11 @@ class RemoteControlCoordinator(
 
     // Background loops
     private var positionBroadcastJob: Job? = null
+    private var remotePositionTickJob: Job? = null
     private var spectrumStreamJob: Job? = null
     private var spectrumDrainJob: Job? = null
+    @Volatile private var tvManualLocalInputActive: Boolean = false
+    @Volatile private var lastRemoteTrackMeta: PlaybackMetadata? = null
     private var lastSentTrackId: String? = null
     private var lastSentArtHash: Int = 0
     private var lastSentLyricsKey: String? = null
@@ -315,19 +318,23 @@ class RemoteControlCoordinator(
             isValidToken = { token -> pairingStore.isValidToken(token) },
             onPcmReceived = { pcm, count, channels ->
                 lastPcmReceivedElapsedMs = SystemClock.elapsedRealtime()
-                if (analysisEngine.activeSource.value != AudioInputSource.REMOTE_STREAM) {
-                    analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                if (!tvManualLocalInputActive) {
+                    if (analysisEngine.activeSource.value != AudioInputSource.REMOTE_STREAM) {
+                        analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                    }
+                    // TV always analyzes received PCM music itself with its own local FFT
+                    analysisEngine.submitInternalPcm(pcm, count, channels)
                 }
-                // TV always analyzes received PCM music itself with its own local FFT
-                analysisEngine.submitInternalPcm(pcm, count, channels)
             },
             onActiveChanged = { active ->
                 if (active) {
                     lastPcmReceivedElapsedMs = SystemClock.elapsedRealtime()
-                    builtinPlayer.pause()
-                    spectrumBuffer.clear()
-                    if (analysisEngine.activeSource.value != AudioInputSource.REMOTE_STREAM) {
-                        analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                    if (!tvManualLocalInputActive) {
+                        builtinPlayer.pause()
+                        spectrumBuffer.clear()
+                        if (analysisEngine.activeSource.value != AudioInputSource.REMOTE_STREAM) {
+                            analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                        }
                     }
                 }
                 val stillRemote = if (active) true else !spectrumBuffer.isIdle(SystemClock.elapsedRealtime())
@@ -344,6 +351,26 @@ class RemoteControlCoordinator(
         val tvName = pairingStore.getTvDisplayName()
         discovery.startAdvertising(localOriginId, tvName, port)
         val activeProfile = pairingStore.getTvPerformanceProfile()
+        val resolvedEngine = if (pairingStore.hasUserSetTvRenderEngine()) {
+            pairingStore.getTvRenderEngineMode()
+        } else {
+            com.example.model.RenderEngineMode.STANDARD
+        }
+        scope.launch {
+            suppressOutgoingPatch = true
+            try {
+                repository.updateVisualizerConfig { cfg ->
+                    val withEngine = if (!pairingStore.hasUserSetTvRenderEngine()) {
+                        cfg.copy(renderEngineMode = resolvedEngine)
+                    } else {
+                        cfg
+                    }
+                    activeProfile.applyToConfig(withEngine, enableWhenNotSlow = false)
+                }
+            } finally {
+                suppressOutgoingPatch = false
+            }
+        }
         _tvUi.value = _tvUi.value.copy(
             tvId = localOriginId,
             tvName = tvName,
@@ -376,11 +403,13 @@ class RemoteControlCoordinator(
         }
         pairingStore.setTvPerformanceProfile(profile)
         _tvUi.value = _tvUi.value.copy(tvProfile = profile)
-        val nextFps = currentConfig.value.targetFps.coerceAtMost(profile.maxFps)
+        val updatedCfg = profile.applyToConfig(currentConfig.value, enableWhenNotSlow = true)
         scope.launch {
             suppressOutgoingPatch = true
             try {
-                repository.updateVisualizerConfig { it.copy(targetFps = nextFps) }
+                repository.updateVisualizerConfig { cfg ->
+                    profile.applyToConfig(cfg, enableWhenNotSlow = true)
+                }
             } finally {
                 suppressOutgoingPatch = false
             }
@@ -388,7 +417,11 @@ class RemoteControlCoordinator(
         scheduleConfigDiff(
             lastSyncedConfig.copy(
                 tvPerformanceProfile = profile.name,
-                targetFps = nextFps
+                targetFps = updatedCfg.targetFps,
+                unfocusedMenuBlurEnabled = updatedCfg.unfocusedMenuBlurEnabled,
+                glassEffectEnabled = updatedCfg.glassEffectEnabled,
+                playerMenuGlassEnabled = updatedCfg.playerMenuGlassEnabled,
+                menuAnimationsEnabled = updatedCfg.menuAnimationsEnabled
             )
         )
         sendTvCapabilitiesUpdate()
@@ -415,17 +448,23 @@ class RemoteControlCoordinator(
                 tvProfile = newProfile
             )
             if (applyRecommended) {
-                val nextFps = currentConfig.value.targetFps.coerceAtMost(newProfile.maxFps)
+                val updatedCfg = newProfile.applyToConfig(currentConfig.value, enableWhenNotSlow = true)
                 suppressOutgoingPatch = true
                 try {
-                    repository.updateVisualizerConfig { it.copy(targetFps = nextFps) }
+                    repository.updateVisualizerConfig { cfg ->
+                        newProfile.applyToConfig(cfg, enableWhenNotSlow = true)
+                    }
                 } finally {
                     suppressOutgoingPatch = false
                 }
                 scheduleConfigDiff(
                     lastSyncedConfig.copy(
                         tvPerformanceProfile = newProfile.name,
-                        targetFps = nextFps
+                        targetFps = updatedCfg.targetFps,
+                        unfocusedMenuBlurEnabled = updatedCfg.unfocusedMenuBlurEnabled,
+                        glassEffectEnabled = updatedCfg.glassEffectEnabled,
+                        playerMenuGlassEnabled = updatedCfg.playerMenuGlassEnabled,
+                        menuAnimationsEnabled = updatedCfg.menuAnimationsEnabled
                     )
                 )
             }
@@ -449,6 +488,7 @@ class RemoteControlCoordinator(
 
     fun stopTvHost() {
         positionBroadcastJob?.cancel()
+        remotePositionTickJob?.cancel()
         spectrumDrainJob?.cancel()
         discovery.stopAdvertising()
         tvAudioStreamServer?.stop()
@@ -615,6 +655,19 @@ class RemoteControlCoordinator(
         }
     }
 
+    private fun pushRemotePositionToTvUi(positionMs: Long, isPlaying: Boolean) {
+        val base = lastRemoteTrackMeta ?: return
+        val clamped = if (base.durationMs > 0L) positionMs.coerceIn(0L, base.durationMs) else positionMs.coerceAtLeast(0L)
+        val updated = base.copy(
+            positionMs = clamped,
+            isPlaying = isPlaying,
+            status = if (isPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        lastRemoteTrackMeta = updated
+        onRemoteTrackApplied(updated)
+    }
+
     private fun startTvLoops() {
         positionBroadcastJob?.cancel()
         positionBroadcastJob = scope.launch {
@@ -623,9 +676,23 @@ class RemoteControlCoordinator(
                 if (_tvUi.value.isPhoneConnected && _tvUi.value.audioMode == AudioMode.TV_PLAYS) {
                     broadcastTvPositionNow()
                 }
-                // Update active lyric line smoothly during remote phone playback using extrapolated position
-                if (_tvUi.value.audioMode != AudioMode.TV_PLAYS && remotePosIsPlaying) {
+            }
+        }
+        remotePositionTickJob?.cancel()
+        remotePositionTickJob = scope.launch {
+            while (isActive) {
+                delay(250L)
+                val useRemotePos = _tvUi.value.audioMode != AudioMode.TV_PLAYS ||
+                    !builtinPlayer.playbackState.value.isPlaying
+                if (useRemotePos && remotePosIsPlaying) {
                     val est = currentExtrapolatedRemotePositionMs()
+                    val base = lastRemoteTrackMeta
+                    if (base != null) {
+                        val clamped = if (base.durationMs > 0L) est.coerceIn(0L, base.durationMs) else est.coerceAtLeast(0L)
+                        if (kotlin.math.abs(clamped - base.positionMs) >= 120L || !base.isPlaying) {
+                            pushRemotePositionToTvUi(clamped, isPlaying = true)
+                        }
+                    }
                     val ls = lyricsState.value
                     val idx = findActiveLyricLine(ls.lyrics, est + ls.syncOffsetMs)
                     if (idx != ls.activeLineIndex) {
@@ -645,7 +712,7 @@ class RemoteControlCoordinator(
                     _tvUi.value.audioMode == AudioMode.PHONE_PLAYS ||
                         (_tvUi.value.audioMode == AudioMode.TV_PLAYS && !builtinPlayer.playbackState.value.isPlaying)
                     )
-                if (shouldDrainSpectrum) {
+                if (shouldDrainSpectrum && !tvManualLocalInputActive) {
                     val due = spectrumBuffer.pollDue(
                         nowLocalMs = now,
                         clockOffsetMs = 0L,
@@ -693,6 +760,8 @@ class RemoteControlCoordinator(
         val file = mediaCache.findExistingFile(item.sha256) ?: return
         mediaCache.protectedAudioSha = item.sha256
         _tvUi.value = _tvUi.value.copy(currentQueueIndex = safeIdx)
+        tvManualLocalInputActive = false
+        onRemoteTrackApplied(null)
         analysisEngine.switchSource(AudioInputSource.LOCAL_FILE)
         builtinPlayer.playLocalFile(Uri.fromFile(file))
 
@@ -792,7 +861,8 @@ class RemoteControlCoordinator(
                 keys = SyncedConfigCodec.toMap(msg.config).keys,
                 fromPhone = true
             )
-            val maxFps = _tvUi.value.tvProfile.maxFps
+            val activeProfile = _tvUi.value.tvProfile
+            val maxFps = activeProfile.maxFps
             val clampedFps = msg.config.targetFps.coerceAtMost(maxFps)
             // Keep lyrics OFF by default on TV until the user explicitly toggles them on TV or remote
             val resolvedTvLyrics = if (pairingStore.hasUserSetTvLyrics()) {
@@ -800,9 +870,21 @@ class RemoteControlCoordinator(
             } else {
                 false
             }
+            // Keep Standard Canvas as default on TV until explicitly changed on TV
+            val resolvedEngine = if (pairingStore.hasUserSetTvRenderEngine()) {
+                pairingStore.getTvRenderEngineMode().name
+            } else {
+                com.example.model.RenderEngineMode.STANDARD.name
+            }
+            val isSlowProfile = activeProfile == TvPerformanceProfile.SLOW
             val adjusted = msg.config.copy(
                 targetFps = clampedFps,
-                showLyricsOverlay = resolvedTvLyrics
+                showLyricsOverlay = resolvedTvLyrics,
+                renderEngineMode = resolvedEngine,
+                unfocusedMenuBlurEnabled = if (isSlowProfile) false else msg.config.unfocusedMenuBlurEnabled,
+                glassEffectEnabled = if (isSlowProfile) false else msg.config.glassEffectEnabled,
+                playerMenuGlassEnabled = if (isSlowProfile) false else msg.config.playerMenuGlassEnabled,
+                menuAnimationsEnabled = if (isSlowProfile) false else msg.config.menuAnimationsEnabled
             )
 
             lastSyncedConfig = adjusted
@@ -825,6 +907,13 @@ class RemoteControlCoordinator(
             val diffBack = LinkedHashMap<String, Any?>()
             if (clampedFps != msg.config.targetFps) diffBack["targetFps"] = clampedFps
             if (resolvedTvLyrics != msg.config.showLyricsOverlay) diffBack["showLyricsOverlay"] = resolvedTvLyrics
+            if (resolvedEngine != msg.config.renderEngineMode) diffBack["renderEngineMode"] = resolvedEngine
+            if (isSlowProfile) {
+                if (msg.config.unfocusedMenuBlurEnabled) diffBack["unfocusedMenuBlurEnabled"] = false
+                if (msg.config.glassEffectEnabled) diffBack["glassEffectEnabled"] = false
+                if (msg.config.playerMenuGlassEnabled) diffBack["playerMenuGlassEnabled"] = false
+                if (msg.config.menuAnimationsEnabled) diffBack["menuAnimationsEnabled"] = false
+            }
             if (diffBack.isNotEmpty()) {
                 val rev = syncState.nextLocalRev(diffBack.keys)
                 tvServer?.sendMessage(
@@ -839,7 +928,9 @@ class RemoteControlCoordinator(
             if (msg.audioMode == AudioMode.PHONE_PLAYS || msg.audioMode == AudioMode.STREAM_PCM) {
                 builtinPlayer.pause()
                 if (msg.audioMode == AudioMode.STREAM_PCM) spectrumBuffer.clear()
-                analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                if (!tvManualLocalInputActive) {
+                    analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                }
             }
         }
 
@@ -856,6 +947,14 @@ class RemoteControlCoordinator(
                 val prof = TvPerformanceProfile.fromStoredName(updated.tvPerformanceProfile)
                 pairingStore.setTvPerformanceProfile(prof)
                 _tvUi.value = _tvUi.value.copy(tvProfile = prof)
+                if (prof == TvPerformanceProfile.SLOW) {
+                    updated = updated.copy(
+                        unfocusedMenuBlurEnabled = false,
+                        glassEffectEnabled = false,
+                        playerMenuGlassEnabled = false,
+                        menuAnimationsEnabled = false
+                    )
+                }
             }
             val maxFps = _tvUi.value.tvProfile.maxFps
             val clampedFps = updated.targetFps.coerceAtMost(maxFps)
@@ -918,18 +1017,25 @@ class RemoteControlCoordinator(
         }
 
         override fun onTrackReceived(msg: RemoteMessage.Track) {
-            onRemoteTrackApplied(
-                PlaybackMetadata(
-                    packageName = "com.example.remote",
-                    appLabel = _tvUi.value.connectedPhoneName ?: "Phone",
-                    title = msg.title.ifBlank { "No Track Playing" },
-                    artist = msg.artist,
-                    album = msg.album,
-                    durationMs = msg.durationMs,
-                    isPlaying = remotePosIsPlaying,
-                    status = if (remotePosIsPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
-                )
+            val preservedPos = if (msg.trackId == remotePosTrackId) {
+                val est = currentExtrapolatedRemotePositionMs().coerceAtLeast(0L)
+                if (msg.durationMs > 0L) est.coerceAtMost(msg.durationMs) else est
+            } else {
+                0L
+            }
+            val meta = PlaybackMetadata(
+                packageName = "com.example.remote",
+                appLabel = _tvUi.value.connectedPhoneName ?: "Phone",
+                title = msg.title.ifBlank { "No Track Playing" },
+                artist = msg.artist,
+                album = msg.album,
+                durationMs = msg.durationMs,
+                positionMs = preservedPos,
+                isPlaying = remotePosIsPlaying,
+                status = if (remotePosIsPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
             )
+            lastRemoteTrackMeta = meta
+            onRemoteTrackApplied(meta)
             // Restore cached lyrics/artwork immediately if already stored on TV
             val (hasLyrics, cachedLyrics) = mediaCache.getLyrics(msg.trackId)
             if (hasLyrics) {
@@ -975,6 +1081,11 @@ class RemoteControlCoordinator(
             remotePosBaseMs = msg.positionMs
             remotePosAnchorElapsedMs = SystemClock.elapsedRealtime()
             remotePosIsPlaying = msg.isPlaying
+            val useRemotePos = _tvUi.value.audioMode != AudioMode.TV_PLAYS ||
+                !builtinPlayer.playbackState.value.isPlaying
+            if (useRemotePos) {
+                pushRemotePositionToTvUi(msg.positionMs, msg.isPlaying)
+            }
             val ls = lyricsState.value
             val idx = findActiveLyricLine(ls.lyrics, msg.positionMs + ls.syncOffsetMs)
             if (idx != ls.activeLineIndex) {
@@ -1004,22 +1115,7 @@ class RemoteControlCoordinator(
                 RemoteCommandAction.VOLUME_DELTA -> msg.value?.toIntOrNull()?.let(::adjustTvVolume)
                 RemoteCommandAction.AUDIO_MODE -> {
                     val mode = AudioMode.entries.firstOrNull { it.name == msg.value } ?: AudioMode.TV_PLAYS
-                    _tvUi.value = _tvUi.value.copy(audioMode = mode)
-                    when (mode) {
-                        AudioMode.PHONE_PLAYS -> {
-                            builtinPlayer.pause()
-                            analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
-                        }
-                        AudioMode.STREAM_PCM -> {
-                            builtinPlayer.pause()
-                            spectrumBuffer.clear()
-                            analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
-                        }
-                        AudioMode.TV_PLAYS -> {
-                            spectrumBuffer.clear()
-                            analysisEngine.switchSource(AudioInputSource.LOCAL_FILE)
-                        }
-                    }
+                    applyTvAudioModeInternal(mode, sendToPhone = false)
                 }
                 RemoteCommandAction.PLAY_QUEUE_INDEX -> {
                     msg.value?.toIntOrNull()?.let { idx ->
@@ -1324,14 +1420,77 @@ class RemoteControlCoordinator(
         _phoneUi.value = _phoneUi.value.copy(lastError = null, lastErrorCode = null)
     }
 
+    fun setTvAudioMode(mode: AudioMode) {
+        applyTvAudioModeInternal(mode, sendToPhone = true)
+    }
+
+    private fun applyTvAudioModeInternal(mode: AudioMode, sendToPhone: Boolean) {
+        pairingStore.setAudioMode(mode)
+        _tvUi.value = _tvUi.value.copy(audioMode = mode)
+        tvManualLocalInputActive = false
+        when (mode) {
+            AudioMode.PHONE_PLAYS -> {
+                builtinPlayer.pause()
+                analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                lastRemoteTrackMeta?.let { onRemoteTrackApplied(it) }
+            }
+            AudioMode.STREAM_PCM -> {
+                builtinPlayer.pause()
+                spectrumBuffer.clear()
+                analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+                lastRemoteTrackMeta?.let { onRemoteTrackApplied(it) }
+            }
+            AudioMode.TV_PLAYS -> {
+                spectrumBuffer.clear()
+                analysisEngine.switchSource(AudioInputSource.LOCAL_FILE)
+                if (builtinPlayer.playbackState.value.status != PlaybackStatus.IDLE) {
+                    onRemoteTrackApplied(null)
+                }
+            }
+        }
+        if (sendToPhone) {
+            tvServer?.sendMessage(RemoteMessage.Command(RemoteCommandAction.AUDIO_MODE, mode.name))
+        }
+    }
+
+    fun setTvLocalInputSource(source: AudioInputSource) {
+        when (source) {
+            AudioInputSource.REMOTE_STREAM -> {
+                tvManualLocalInputActive = false
+                builtinPlayer.pause()
+                analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
+            }
+            AudioInputSource.LOCAL_FILE -> {
+                tvManualLocalInputActive = true
+                spectrumBuffer.clear()
+                analysisEngine.switchSource(AudioInputSource.LOCAL_FILE)
+            }
+            AudioInputSource.MICROPHONE,
+            AudioInputSource.EXTERNAL_SESSION,
+            AudioInputSource.PLAYBACK_CAPTURE -> {
+                tvManualLocalInputActive = true
+                builtinPlayer.pause()
+                spectrumBuffer.clear()
+                val extSession = MediaSessionBridge.externalSessionId.value
+                analysisEngine.switchSource(source, externalSessionId = extSession)
+            }
+        }
+    }
+
     fun setAudioMode(mode: AudioMode) {
+        applyPhoneAudioModeInternal(mode, sendToTv = true)
+    }
+
+    private fun applyPhoneAudioModeInternal(mode: AudioMode, sendToTv: Boolean) {
         pairingStore.setAudioMode(mode)
         _phoneUi.value = _phoneUi.value.copy(
             audioMode = mode,
             pcmStreamError = null,
             needsPlaybackCaptureConsent = false
         )
-        phoneClient?.sendMessage(RemoteMessage.Command(RemoteCommandAction.AUDIO_MODE, mode.name))
+        if (sendToTv) {
+            phoneClient?.sendMessage(RemoteMessage.Command(RemoteCommandAction.AUDIO_MODE, mode.name))
+        }
         when (mode) {
             AudioMode.PHONE_PLAYS -> {
                 stopPhonePcmStreaming()
@@ -1346,7 +1505,7 @@ class RemoteControlCoordinator(
             AudioMode.TV_PLAYS -> {
                 stopPhonePcmStreaming()
                 startPhoneSpectrumStreaming()
-                if (_phoneUi.value.phase == ConnectionPhase.CONNECTED) {
+                if (sendToTv && _phoneUi.value.phase == ConnectionPhase.CONNECTED) {
                     _phoneUi.value = _phoneUi.value.copy(openRemoteScreen = true)
                 }
             }
@@ -1664,6 +1823,11 @@ class RemoteControlCoordinator(
         pairingStore.setTvLyricsEnabled(enabled)
     }
 
+    /** Records an explicit TV-side render engine choice so future phone snapshots respect it. */
+    fun setTvRenderEngineUserChoice(mode: com.example.model.RenderEngineMode) {
+        pairingStore.setTvRenderEngineMode(mode)
+    }
+
     private fun maybeSendPhoneTrackAndArt(meta: PlaybackMetadata, forceResend: Boolean = false) {
         val hasReal = meta.status != PlaybackStatus.IDLE &&
             meta.title.isNotBlank() &&
@@ -1873,6 +2037,10 @@ class RemoteControlCoordinator(
                 RemoteCommandAction.NEXT -> MediaSessionBridge.skipNext()
                 RemoteCommandAction.PREV -> MediaSessionBridge.skipPrev()
                 RemoteCommandAction.SEEK -> msg.value?.toLongOrNull()?.let(MediaSessionBridge::seekTo)
+                RemoteCommandAction.AUDIO_MODE -> {
+                    val mode = AudioMode.entries.firstOrNull { it.name == msg.value } ?: AudioMode.TV_PLAYS
+                    applyPhoneAudioModeInternal(mode, sendToTv = false)
+                }
                 else -> Unit
             }
         }
@@ -1994,6 +2162,7 @@ class RemoteControlCoordinator(
 
     private fun readVolumePercent(): Int {
         val mgr = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 50
+        if (runCatching { mgr.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)) return 0
         val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val cur = mgr.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
         return ((cur.toFloat() / max.toFloat()) * 100f).roundToInt()

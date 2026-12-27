@@ -17,6 +17,9 @@ enum class TvPerformanceProfile(
     val tiltEnabled: Boolean,
     val bloomPasses: Int,
     val depth3dEnabled: Boolean,
+    val blurEnabled: Boolean,
+    val glassEnabled: Boolean,
+    val animationsEnabled: Boolean,
     val summary: String
 ) {
     SLOW(
@@ -29,7 +32,10 @@ enum class TvPerformanceProfile(
         tiltEnabled = false,
         bloomPasses = 0,
         depth3dEnabled = false,
-        summary = "30 FPS • 720p • Low textures • No smoke or tilt"
+        blurEnabled = false,
+        glassEnabled = false,
+        animationsEnabled = false,
+        summary = "30 FPS • 720p • No blur, glass, fade/morph, smoke or tilt"
     ),
     NORMAL(
         label = "Normal",
@@ -41,6 +47,9 @@ enum class TvPerformanceProfile(
         tiltEnabled = true,
         bloomPasses = 1,
         depth3dEnabled = true,
+        blurEnabled = true,
+        glassEnabled = true,
+        animationsEnabled = true,
         summary = "60 FPS • 1080p • Balanced glow & smoke"
     ),
     HIGH_END(
@@ -53,8 +62,35 @@ enum class TvPerformanceProfile(
         tiltEnabled = true,
         bloomPasses = 2,
         depth3dEnabled = true,
+        blurEnabled = true,
+        glassEnabled = true,
+        animationsEnabled = true,
         summary = "Max FPS • 4K native • Full 3D, smoke & glow"
     );
+
+    fun applyToConfig(
+        config: com.example.model.VisualizerConfig,
+        enableWhenNotSlow: Boolean = false
+    ): com.example.model.VisualizerConfig {
+        val clampedFps = config.targetFps.coerceAtMost(maxFps)
+        return when {
+            this == SLOW -> config.copy(
+                targetFps = clampedFps,
+                unfocusedMenuBlurEnabled = false,
+                glassEffectEnabled = false,
+                playerMenuGlassEnabled = false,
+                menuAnimationsEnabled = false
+            )
+            enableWhenNotSlow -> config.copy(
+                targetFps = clampedFps,
+                unfocusedMenuBlurEnabled = blurEnabled,
+                glassEffectEnabled = glassEnabled,
+                playerMenuGlassEnabled = glassEnabled,
+                menuAnimationsEnabled = animationsEnabled
+            )
+            else -> if (config.targetFps != clampedFps) config.copy(targetFps = clampedFps) else config
+        }
+    }
 
     companion object {
         fun fromStoredName(name: String?): TvPerformanceProfile =

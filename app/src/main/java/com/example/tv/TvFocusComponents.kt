@@ -61,6 +61,7 @@ fun TvFocusableSurface(
     shape: RoundedCornerShape = RoundedCornerShape(14.dp),
     containerColor: Color = Color(0xCC141B29),
     focusedContainerColor: Color = Color(0xE61B263B),
+    unfocusedBorderColor: Color = Color.White.copy(alpha = 0.14f),
     borderWidthDp: Int = 3,
     content: @Composable (isFocused: Boolean) -> Unit
 ) {
@@ -88,7 +89,7 @@ fun TvFocusableSurface(
     val border = if (focused) {
         BorderStroke(borderWidthDp.dp, MaterialTheme.colorScheme.primary)
     } else {
-        BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        BorderStroke(1.dp, unfocusedBorderColor)
     }
 
     Surface(
