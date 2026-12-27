@@ -1082,17 +1082,17 @@ private class UnifiedGlRenderThread(
             }
 
             if (isOrbitLayeredArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
-                // 1) Back orbit layer (z < 0, behind centered album artwork)
+                // 1) Back orbit layer (z < 0, behind fit-to-screen album artwork)
                 uploadStageUniforms(layerMode = 1)
                 GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
 
-                // 2) Centered album artwork
+                // 2) Full fit-to-screen centered album artwork
                 val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
-                val centerRect = computeOrbitCenterArtRect(w.toFloat(), h.toFloat(), artAspect)
+                val centerRect = fitRectCenteredInBox(0f, 0f, w.toFloat(), h.toFloat(), artAspect)
                 drawPositionedAlbumArt(centerRect, artAlpha)
 
-                // 3) Front orbit layer (z >= 0, in front of centered album artwork)
+                // 3) Front orbit layer (z >= 0, in front of fit-to-screen album artwork)
                 uploadStageUniforms(layerMode = 2)
                 GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)

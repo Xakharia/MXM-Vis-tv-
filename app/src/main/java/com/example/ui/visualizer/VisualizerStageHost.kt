@@ -292,27 +292,13 @@ fun VisualizerStageHost(
                             layerMode = 1,
                             modifier = Modifier.fillMaxSize()
                         )
-                        // 2) Centered album artwork
-                        val density = LocalDensity.current
-                        val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
-                        val centerRect = computeOrbitCenterArtRect(
-                            width = constraints.maxWidth.toFloat(),
-                            height = constraints.maxHeight.toFloat(),
-                            artworkAspect = artAspect
-                        )
+                        // 2) Full fit-to-screen centered album artwork
                         Image(
                             bitmap = albumBitmap.asImageBitmap(),
                             contentDescription = "Album artwork",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .offset(
-                                    x = with(density) { centerRect.left.toDp() },
-                                    y = with(density) { centerRect.top.toDp() }
-                                )
-                                .size(
-                                    width = with(density) { centerRect.width.toDp() },
-                                    height = with(density) { centerRect.height.toDp() }
-                                )
+                                .fillMaxSize()
                                 .alpha(artAlpha)
                         )
                         // 3) Front orbit layer (in front of centered album art)

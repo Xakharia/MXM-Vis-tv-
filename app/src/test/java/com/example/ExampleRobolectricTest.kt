@@ -210,9 +210,21 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("color_scheme_ALBUM_ART")
             .scrollToWithClock(composeRule)
             .assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_player_glass_switch")
+        composeRule.onNodeWithTag("settings_glass_blur_popup_button")
             .scrollToWithClock(composeRule)
             .assertIsDisplayed()
+            .performClick()
+        composeRule.mainClock.advanceTimeBy(200)
+        composeRule.onNodeWithTag("settings_glass_blur_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_player_glass_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_global_glass_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_unfocused_blur_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_glass_blur_done_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.mainClock.advanceTimeBy(60)
+            composeRule.onAllNodesWithTag("settings_glass_blur_dialog").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("input_section_card")
             .scrollToWithClock(composeRule)

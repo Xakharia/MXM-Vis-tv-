@@ -210,7 +210,7 @@ class UserPreferencesRepository(private val context: Context) {
         val safeStyleIdx = if (storedStyleIdx in validStyleIndices) storedStyleIdx else VisualizerStyle.CLASSIC_BARS.index
         val storedArtBool = prefs[Keys.ALBUM_ART_BG]
         val clampedArtVis = (prefs[Keys.ALBUM_ART_VISIBILITY]
-            ?: if (storedArtBool == false) 0f else 0.40f).coerceIn(0f, 1f)
+            ?: if (storedArtBool == false) 0f else 0.80f).coerceIn(0f, 1f)
         return VisualizerConfig(
             renderEngineMode = prefs[Keys.RENDER_ENGINE_MODE]?.let {
                 runCatching { RenderEngineMode.valueOf(it) }.getOrNull()
@@ -226,7 +226,7 @@ class UserPreferencesRepository(private val context: Context) {
             intensity = prefs[Keys.INTENSITY] ?: 1.0f,
             sensitivity = prefs[Keys.SENSITIVITY] ?: 1.1f,
             drumSensitivity = (prefs[Keys.DRUM_SENSITIVITY] ?: 1.0f).coerceIn(0.3f, 2.5f),
-            autoSensitivityEnabled = prefs[Keys.AUTO_SENSITIVITY_ENABLED] ?: false,
+            autoSensitivityEnabled = prefs[Keys.AUTO_SENSITIVITY_ENABLED] ?: true,
             frequencyTilt = prefs[Keys.FREQ_TILT] ?: 0.0f,
             animationSpeed = prefs[Keys.ANIM_SPEED] ?: 1.0f,
             targetFps = validFps,
@@ -251,7 +251,7 @@ class UserPreferencesRepository(private val context: Context) {
             fireOrigin = prefs[Keys.FIRE_ORIGIN]?.let {
                 runCatching { FireOrigin.valueOf(it) }.getOrNull()
             } ?: FireOrigin.SIDES_AND_TOP,
-            smokeDensity = (prefs[Keys.SMOKE_DENSITY] ?: 0.85f).coerceIn(0.0f, 1.5f),
+            smokeDensity = (prefs[Keys.SMOKE_DENSITY] ?: 0.30f).coerceIn(0.0f, 1.5f),
             gaussianSplatDensity = (prefs[Keys.GAUSSIAN_SPLAT_DENSITY] ?: 1.0f).coerceIn(0.60f, 1.40f),
             stereo3dDepthEnabled = prefs[Keys.STEREO_3D_DEPTH_ENABLED] ?: true,
             playerMenuGlassEnabled = prefs[Keys.PLAYER_MENU_GLASS_ENABLED] ?: true,
@@ -281,14 +281,14 @@ class UserPreferencesRepository(private val context: Context) {
                 opacity = (prefs[Keys.FIRE_OPACITY] ?: 0.45f).coerceIn(0.0f, 1.0f)
             ),
             smokePhysics = MaterialPhysicsConfig(
-                amount = (prefs[Keys.SMOKE_AMOUNT] ?: 0.85f).coerceIn(0.1f, 1.5f),
+                amount = (prefs[Keys.SMOKE_AMOUNT] ?: 0.30f).coerceIn(0.1f, 1.5f),
                 weight = (prefs[Keys.SMOKE_WEIGHT] ?: 1.0f).coerceIn(0.2f, 2.5f),
                 thickness = (prefs[Keys.SMOKE_THICKNESS] ?: 1.0f).coerceIn(0.2f, 2.0f),
                 refillSpeed = (prefs[Keys.SMOKE_REFILL_SPEED] ?: 1.0f).coerceIn(0.0f, 2.5f),
                 refillAudioDriver = prefs[Keys.SMOKE_REFILL_AUDIO]?.let {
                     runCatching { RefillAudioDriver.valueOf(it) }.getOrNull()
                 } ?: RefillAudioDriver.NONE,
-                opacity = (prefs[Keys.SMOKE_OPACITY] ?: 0.80f).coerceIn(0.0f, 1.0f)
+                opacity = (prefs[Keys.SMOKE_OPACITY] ?: 0.30f).coerceIn(0.0f, 1.0f)
             ),
             globalSmokeEnabled = prefs[Keys.GLOBAL_SMOKE_ENABLED] ?: true,
             showTrackOverlay = prefs[Keys.SHOW_TRACK] ?: true,

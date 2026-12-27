@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -32,6 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -118,6 +121,148 @@ fun SettingsAndToolsScreen(
 ) {
     val context = LocalContext.current
     var infoDialogContent by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showGlassBlurDialog by remember { mutableStateOf(false) }
+
+    if (showGlassBlurDialog) {
+        val glassOpacity = config.glassOpacity.coerceIn(0.25f, 0.95f)
+        val blurDp = config.unfocusedMenuBlurDp.coerceIn(0f, 20f)
+        AlertDialog(
+            onDismissRequest = { showGlassBlurDialog = false },
+            containerColor = glassContainerColor(alphaBoost = 0.14f),
+            title = { Text("Glass & Menu Blur") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                "Glass Effect",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            EngineInfoButton(
+                                title = "Glass Effect",
+                                description = "Translucent liquid-glass player controls that fade to 20% opacity after 5 seconds idle.",
+                                testTag = "settings_info_player_glass"
+                            ) { t, d -> infoDialogContent = t to d }
+                        }
+                        SquashSwitch(
+                            checked = config.playerMenuGlassEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateConfig { it.copy(playerMenuGlassEnabled = enabled) }
+                            },
+                            modifier = Modifier.testTag("settings_player_glass_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                "Menus, Tabs & Inputs Glass",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            EngineInfoButton(
+                                title = "Menus, Tabs & Inputs Glass",
+                                description = "Applies frosted translucent glass with specular highlight borders to all menus, sheets, dialogs, dropdowns, text boxes, and tabs across every theme.",
+                                testTag = "settings_info_global_glass"
+                            ) { t, d -> infoDialogContent = t to d }
+                        }
+                        SquashSwitch(
+                            checked = config.glassEffectEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateConfig { it.copy(glassEffectEnabled = enabled) }
+                            },
+                            modifier = Modifier.testTag("settings_global_glass_switch")
+                        )
+                    }
+
+                    CompactSliderRow(
+                        label = "Glass Opacity",
+                        value = glassOpacity,
+                        valueRange = 0.25f..0.95f,
+                        valueText = "${(glassOpacity * 100f).roundToInt()}%",
+                        enabled = config.glassEffectEnabled,
+                        onValueChange = { v ->
+                            onUpdateConfig { it.copy(glassOpacity = v.coerceIn(0.25f, 0.95f)) }
+                        },
+                        sliderModifier = Modifier.testTag("settings_glass_opacity_slider")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                "Blur Unfocused Menus",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            EngineInfoButton(
+                                title = "Blur Unfocused Menus",
+                                description = "Adds a subtle blur to background menus and screens whenever a sheet, dialog, or settings panel is open. Uses a soft dim scrim on Android 11 and older and skips blur on the TV Slow profile.",
+                                testTag = "settings_info_unfocused_blur"
+                            ) { t, d -> infoDialogContent = t to d }
+                        }
+                        SquashSwitch(
+                            checked = config.unfocusedMenuBlurEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateConfig { it.copy(unfocusedMenuBlurEnabled = enabled) }
+                            },
+                            modifier = Modifier.testTag("settings_unfocused_blur_switch")
+                        )
+                    }
+
+                    CompactSliderRow(
+                        label = "Blur Strength",
+                        value = blurDp,
+                        valueRange = 0f..20f,
+                        valueText = "${blurDp.toInt()} dp",
+                        enabled = config.unfocusedMenuBlurEnabled,
+                        onValueChange = { v ->
+                            onUpdateConfig { it.copy(unfocusedMenuBlurDp = v.coerceIn(0f, 20f)) }
+                        },
+                        sliderModifier = Modifier.testTag("settings_unfocused_blur_slider")
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showGlassBlurDialog = false },
+                    modifier = Modifier.testTag("settings_glass_blur_done_button")
+                ) {
+                    Text("Done")
+                }
+            },
+            modifier = Modifier
+                .bouncyPopOnEnter(triggerKey = "glass_blur_dialog")
+                .testTag("settings_glass_blur_dialog")
+        )
+    }
 
     infoDialogContent?.let { (infoTitle, infoDescription) ->
         AlertDialog(
@@ -170,7 +315,7 @@ fun SettingsAndToolsScreen(
         modifier = modifier
             .fillMaxSize()
             .unfocusedMenuBlur(
-                active = infoDialogContent != null,
+                active = infoDialogContent != null || showGlassBlurDialog,
                 enabled = config.unfocusedMenuBlurEnabled,
                 blurDp = config.unfocusedMenuBlurDp
             )
@@ -577,108 +722,66 @@ fun SettingsAndToolsScreen(
                     sliderModifier = Modifier.testTag("settings_artwork_visibility_slider")
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                val glassSummary = buildList {
+                    add(if (config.playerMenuGlassEnabled) "Glass Effect On" else "Glass Effect Off")
+                    if (config.glassEffectEnabled) {
+                        add("Menus ${(config.glassOpacity.coerceIn(0.25f, 0.95f) * 100f).roundToInt()}%")
+                    } else {
+                        add("Menus Off")
+                    }
+                    if (config.unfocusedMenuBlurEnabled) {
+                        add("Blur ${config.unfocusedMenuBlurDp.coerceIn(0f, 20f).toInt()} dp")
+                    } else {
+                        add("Blur Off")
+                    }
+                }.joinToString(" • ")
+
+                Surface(
+                    onClick = { showGlassBlurDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = glassContainerColor(alphaBoost = 0.04f),
+                    border = glassBorderStroke(width = 1.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("settings_glass_blur_popup_button")
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Apple Glass Player Menu",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f, fill = false)
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    "Glass & Menu Blur",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    glassSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Open Glass and Menu Blur settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        EngineInfoButton(
-                            title = "Apple Glass Player Menu",
-                            description = "Translucent liquid-glass player controls that fade to 20% opacity after 5 seconds idle.",
-                            testTag = "settings_info_player_glass"
-                        ) { t, d -> infoDialogContent = t to d }
                     }
-                    SquashSwitch(
-                        checked = config.playerMenuGlassEnabled,
-                        onCheckedChange = { enabled ->
-                            onUpdateConfig { it.copy(playerMenuGlassEnabled = enabled) }
-                        },
-                        modifier = Modifier.testTag("settings_player_glass_switch")
-                    )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            "Blur Unfocused Menus",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        EngineInfoButton(
-                            title = "Blur Unfocused Menus",
-                            description = "Adds a subtle blur to background menus and screens whenever a sheet, dialog, or settings panel is open. Uses a soft dim scrim on Android 11 and older and skips blur on the TV Slow profile.",
-                            testTag = "settings_info_unfocused_blur"
-                        ) { t, d -> infoDialogContent = t to d }
-                    }
-                    SquashSwitch(
-                        checked = config.unfocusedMenuBlurEnabled,
-                        onCheckedChange = { enabled ->
-                            onUpdateConfig { it.copy(unfocusedMenuBlurEnabled = enabled) }
-                        },
-                        modifier = Modifier.testTag("settings_unfocused_blur_switch")
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            "Glass Effect (Menus, Tabs & Inputs)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        EngineInfoButton(
-                            title = "Glass Effect",
-                            description = "Applies frosted translucent glass with specular highlight borders to all menus, sheets, dialogs, dropdowns, text boxes, and tabs across every theme.",
-                            testTag = "settings_info_global_glass"
-                        ) { t, d -> infoDialogContent = t to d }
-                    }
-                    SquashSwitch(
-                        checked = config.glassEffectEnabled,
-                        onCheckedChange = { enabled ->
-                            onUpdateConfig { it.copy(glassEffectEnabled = enabled) }
-                        },
-                        modifier = Modifier.testTag("settings_global_glass_switch")
-                    )
-                }
-
-                val glassOpacity = config.glassOpacity.coerceIn(0.25f, 0.95f)
-                CompactSliderRow(
-                    label = "Glass Opacity",
-                    value = glassOpacity,
-                    valueRange = 0.25f..0.95f,
-                    valueText = "${(glassOpacity * 100f).roundToInt()}%",
-                    enabled = config.glassEffectEnabled,
-                    onValueChange = { v ->
-                        onUpdateConfig { it.copy(glassOpacity = v.coerceIn(0.25f, 0.95f)) }
-                    },
-                    sliderModifier = Modifier.testTag("settings_glass_opacity_slider")
-                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -710,18 +813,6 @@ fun SettingsAndToolsScreen(
                     )
                 }
 
-                val blurDp = config.unfocusedMenuBlurDp.coerceIn(0f, 20f)
-                CompactSliderRow(
-                    label = "Blur Strength",
-                    value = blurDp,
-                    valueRange = 0f..20f,
-                    valueText = "${blurDp.toInt()} dp",
-                    enabled = config.unfocusedMenuBlurEnabled,
-                    onValueChange = { v ->
-                        onUpdateConfig { it.copy(unfocusedMenuBlurDp = v.coerceIn(0f, 20f)) }
-                    },
-                    sliderModifier = Modifier.testTag("settings_unfocused_blur_slider")
-                )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(AppThemeStyle.entries) { style ->

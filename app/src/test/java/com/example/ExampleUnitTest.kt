@@ -1158,10 +1158,11 @@ class ExampleUnitTest {
         assertEquals(FireOrigin.SIDES_AND_TOP, cfg.fireOrigin)
         assertEquals(0.55f, cfg.firePhysics.amount, 0.001f)
         assertEquals(0.45f, cfg.firePhysics.opacity, 0.001f)
-        assertEquals(0.85f, cfg.smokePhysics.amount, 0.001f)
-        assertEquals(0.80f, cfg.smokePhysics.opacity, 0.001f)
-        assertEquals(0.85f, cfg.smokeDensity, 0.001f)
+        assertEquals(0.30f, cfg.smokePhysics.amount, 0.001f)
+        assertEquals(0.30f, cfg.smokePhysics.opacity, 0.001f)
+        assertEquals(0.30f, cfg.smokeDensity, 0.001f)
         assertEquals(1.0f, cfg.drumSensitivity, 0.001f)
+        assertTrue(cfg.autoSensitivityEnabled)
 
         assertEquals(4, DepthMaterial.entries.size)
         assertEquals(DepthMaterial.FIRE, DepthMaterial.SAND.next())
@@ -1912,9 +1913,9 @@ class ExampleUnitTest {
     @Test
     fun artworkVisibilityAndCharPreZoomConfigDefaultsWorkCorrectly() {
         val defaults = VisualizerConfig()
-        assertEquals(0.40f, defaults.albumArtVisibility, 0.0001f)
+        assertEquals(0.80f, defaults.albumArtVisibility, 0.0001f)
         assertTrue(defaults.lyricCharPreZoomEnabled)
-        assertEquals(0.40f, defaults.effectiveAlbumArtVisibility, 0.0001f)
+        assertEquals(0.80f, defaults.effectiveAlbumArtVisibility, 0.0001f)
 
         val disabledArt = defaults.copy(showAlbumArtBg = false, albumArtVisibility = 0.85f)
         assertEquals(0f, disabledArt.effectiveAlbumArtVisibility, 0.0001f)
@@ -2320,7 +2321,7 @@ class ExampleUnitTest {
     @Test
     fun smokeRandomEntranceCyclesEveryFourSecondsAndMorphsAroundObstacles() {
         val defaultCfg = VisualizerConfig()
-        assertEquals("Default smoke opacity boosted to 80%", 0.80f, defaultCfg.smokePhysics.opacity, 0.001f)
+        assertEquals("Default smoke opacity set to 30%", 0.30f, defaultCfg.smokePhysics.opacity, 0.001f)
         assertEquals("Default global smoke overlay is enabled", true, defaultCfg.globalSmokeEnabled)
         assertEquals("Default sand speed is 1.0x", 1.0f, defaultCfg.sandSpeed, 0.001f)
         assertEquals("Default sand bass pulse is off", false, defaultCfg.sandBassPulseEnabled)

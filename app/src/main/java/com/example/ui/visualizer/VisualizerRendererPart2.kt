@@ -25,11 +25,12 @@ internal fun DrawScope.drawPsychedelicPlasma(
     phase: Float,
     layerMode: Int = 0
 ) {
-    // 3 distinct drum plasmas: 0 = Kick, 1 = Snare, 2 = Hi-Hat, spaced 120 deg apart with clear gaps
+    // 3 distinct drum plasmas: 0 = Kick (red-orange), 1 = Snare (cyan-blue), 2 = Hi-Hat (violet-magenta)
+    // Slow dreamy orbit, soft original plasma glow/blur, clear gaps between orbs
     val minDim = min(size.width, size.height)
     val isPortrait = size.height > size.width
-    val orbitRx = size.width * (if (isPortrait) 0.31f else 0.30f)
-    val orbitRy = size.height * (if (isPortrait) 0.29f else 0.29f)
+    val orbitRx = size.width * (if (isPortrait) 0.30f else 0.29f)
+    val orbitRy = size.height * (if (isPortrait) 0.27f else 0.28f)
     val centerX = size.width * 0.5f
     val centerY = size.height * 0.5f
     val drumLevels = floatArrayOf(
@@ -37,12 +38,16 @@ internal fun DrawScope.drawPsychedelicPlasma(
         maxOf(frame.snare, frame.mid * 0.20f).coerceIn(0f, 1f),
         maxOf(frame.hat, frame.treble * 0.22f).coerceIn(0f, 1f)
     )
-    val colors = arrayOf(palette.primary, palette.secondary, palette.tertiary)
+    val colors = arrayOf(
+        Color(0xFFFF3D29), // Kick: vivid red-orange
+        Color(0xFF14CCFF), // Snare: electric cyan-blue
+        Color(0xFFD638FF)  // Hi-Hat: vivid violet-magenta
+    )
     val tau = (PI * 2.0).toFloat()
 
     for (i in 0 until 3) {
-        val ang = phase * 0.50f + i * (tau / 3f)
-        val nz = sin(phase * 0.44f + i * (tau / 3f))
+        val ang = phase * 0.18f + i * (tau / 3f)
+        val nz = sin(phase * 0.15f + i * (tau / 3f))
         val inLayer = (layerMode == 0) ||
             (layerMode == 1 && nz < 0f) ||
             (layerMode == 2 && nz >= 0f)
@@ -51,33 +56,28 @@ internal fun DrawScope.drawPsychedelicPlasma(
         val drumE = drumLevels[i]
         val cx = centerX + cos(ang) * orbitRx
         val cy = centerY + sin(ang) * orbitRy
-        val depthScale = 0.78f + 0.30f * (nz * 0.5f + 0.5f)
+        val depthScale = 0.80f + 0.28f * (nz * 0.5f + 0.5f)
         val depthBright = 0.72f + 0.32f * (nz * 0.5f + 0.5f)
-        val r = minDim * (0.082f + drumE * 0.072f) * depthScale * (0.85f + 0.15f * intensity.coerceAtMost(1.5f))
+        val r = minDim * (0.145f + drumE * 0.105f) * depthScale * (0.88f + 0.12f * intensity.coerceAtMost(1.5f))
         val c = colors[i]
-        val energyAlpha = ((0.44f + drumE * 0.52f) * depthBright).coerceIn(0.20f, 0.96f)
+        val softAlpha = ((0.46f + drumE * 0.42f) * depthBright).coerceIn(0.24f, 0.88f)
         val orbCenter = Offset(cx, cy)
 
-        // Compact distinct plasma orb with glowing core + wispy ring shell
+        // Lush soft blurred plasma glow aura with gentle feathered fade
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    palette.highlight.copy(alpha = (energyAlpha * 0.78f).coerceIn(0f, 0.95f)),
-                    c.copy(alpha = energyAlpha),
-                    c.copy(alpha = energyAlpha * 0.28f),
+                    lerp(c, Color.White, 0.45f).copy(alpha = (softAlpha * 0.82f).coerceIn(0f, 0.90f)),
+                    c.copy(alpha = softAlpha * 0.72f),
+                    c.copy(alpha = softAlpha * 0.28f),
+                    c.copy(alpha = softAlpha * 0.08f),
                     Color.Transparent
                 ),
                 center = orbCenter,
-                radius = r * 1.15f
+                radius = r * 1.35f
             ),
-            radius = r * 1.15f,
+            radius = r * 1.35f,
             center = orbCenter
-        )
-        drawCircle(
-            color = c.copy(alpha = (0.24f + drumE * 0.46f) * depthBright),
-            radius = r * 0.86f,
-            center = orbCenter,
-            style = Stroke(width = (r * 0.12f).coerceAtLeast(1.8f))
         )
     }
 }

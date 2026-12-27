@@ -667,16 +667,16 @@ internal object UnifiedGlShaders {
                     col = acc;
                     alpha = clamp(max(acc.r, max(acc.g, acc.b)) * 1.15, 0.0, 1.0);
                 } else if (uStyleIndex == 6) {
-                    // 6: Chroma Plasma — 3 distinct drum plasmas (Kick, Snare, Hi-Hat) with clear gaps
-                    // orbiting in 3D behind or in front of centered album art
+                    // 6: Chroma Plasma — 3 distinct drum plasmas (Kick, Snare, Hi-Hat) with unique colors,
+                    // lush soft plasma glow/blur, slow dreamy orbit, and clear gaps around fit-to-screen art
                     vec3 acc = vec3(0.0);
                     float minDim = min(aspect, 1.0);
-                    float orbitRx = aspect * (aspect < 1.0 ? 0.31 : 0.30);
-                    float orbitRy = (aspect < 1.0 ? 0.29 : 0.29);
+                    float orbitRx = aspect * (aspect < 1.0 ? 0.30 : 0.29);
+                    float orbitRy = (aspect < 1.0 ? 0.27 : 0.28);
                     for (int i = 0; i < 3; i++) {
                         float fi = float(i);
-                        float ang = uPhase * 0.50 + fi * (TAU / 3.0);
-                        float nz = sin(uPhase * 0.44 + fi * (TAU / 3.0));
+                        float ang = uPhase * 0.18 + fi * (TAU / 3.0);
+                        float nz = sin(uPhase * 0.15 + fi * (TAU / 3.0));
                         bool inLayer = (uLayerMode == 0) ||
                             (uLayerMode == 1 && nz < 0.0) ||
                             (uLayerMode == 2 && nz >= 0.0);
@@ -685,24 +685,24 @@ internal object UnifiedGlShaders {
                         float drumE = (i == 0) ? uDrums.x : ((i == 1) ? uDrums.y : uDrums.z);
                         drumE = clamp(drumE, 0.0, 1.0);
                         vec2 bc = vec2(cos(ang) * orbitRx, sin(ang) * orbitRy);
-                        float depthScale = 0.78 + 0.30 * (nz * 0.5 + 0.5);
+                        float depthScale = 0.80 + 0.28 * (nz * 0.5 + 0.5);
                         float depthBright = 0.72 + 0.32 * (nz * 0.5 + 0.5);
-                        // Kept compact relative to 120-degree chord separation so clear gaps always remain
-                        float rad = minDim * (0.072 + drumE * 0.068) * depthScale * (0.85 + 0.15 * min(uIntensity, 1.5));
+                        // Soft wide glowing plasma cloud while keeping visible gaps between the 3 orbs
+                        float rad = minDim * (0.115 + drumE * 0.085) * depthScale * (0.88 + 0.12 * min(uIntensity, 1.5));
                         float d = length(centered - bc);
-                        // Tightly shaped plasma sphere with energetic core & wispy ring shell
-                        float body = exp(-d * d / max(1e-5, rad * rad * 0.52));
-                        float core = exp(-d * d / max(1e-5, rad * rad * 0.14));
-                        float wispAng = atan(centered.y - bc.y, centered.x - bc.x);
-                        float wispMod = 0.88 + 0.12 * sin(wispAng * 4.0 + uPhase * 3.0 + fi * 2.1);
-                        float ringD = (d - rad * 0.82 * wispMod) / max(0.008, rad * 0.16);
-                        float ring = exp(-ringD * ringD) * (0.25 + 0.55 * drumE);
-                        vec3 c = (i == 0) ? uPrimary : ((i == 1) ? uSecondary : uTertiary);
-                        float energyBoost = 0.42 + drumE * 0.82;
-                        acc += (c * (body * 0.90 + ring * 0.55) + uHighlight * core * (0.35 + drumE * 0.55)) * energyBoost * depthBright;
+                        float softCloud = exp(-d * d / max(1e-5, rad * rad * 0.62));
+                        float outerBloom = exp(-d * d / max(1e-5, rad * rad * (1.35 + uGlow * 0.65))) * (0.42 + uGlow * 0.28);
+                        float core = exp(-d * d / max(1e-5, rad * rad * 0.20)) * (0.35 + drumE * 0.55);
+                        // Distinct unmistakable color per drum: Kick = red-orange, Snare = cyan-blue, Hat = violet-magenta
+                        vec3 c = (i == 0)
+                            ? vec3(1.0, 0.24, 0.16)
+                            : ((i == 1) ? vec3(0.08, 0.80, 1.0) : vec3(0.84, 0.22, 1.0));
+                        vec3 coreTint = mix(c, vec3(1.0), 0.55);
+                        float energyBoost = 0.52 + drumE * 0.78;
+                        acc += (c * (softCloud * 0.72 + outerBloom * 0.45) + coreTint * core * 0.42) * energyBoost * depthBright;
                     }
                     col = acc;
-                    alpha = clamp(length(acc) * 0.95, 0.0, 0.96);
+                    alpha = clamp(length(acc) * 0.88, 0.0, 0.94);
                 } else if (uStyleIndex == 7) {
                     // 7: 2000s Peak Meter occupying 2/3 of the screen (non-colliding with 1/3 album art)
                     // Darker LED green, tiny 3D beveled box shape, subtle minimum glow on lit LEDs

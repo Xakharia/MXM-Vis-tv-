@@ -47,7 +47,7 @@ class AudioAnalysisEngine(private val context: Context) {
 
     @Volatile var sensitivity: Float = 1.1f
     @Volatile var drumSensitivity: Float = 1.0f
-    @Volatile var autoSensitivityEnabled: Boolean = false
+    @Volatile var autoSensitivityEnabled: Boolean = true
     @Volatile var frequencyTilt: Float = 0.0f
 
     private val captureLock = Any()
