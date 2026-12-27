@@ -57,6 +57,50 @@ internal object GlUtils {
         }
     """
 
+    const val MORPH_BLOOM_FRAGMENT_SHADER_ES3 = """#version 300 es
+        precision mediump float;
+        in vec2 vUv;
+        out vec4 fragColor;
+        uniform sampler2D uSceneTex;
+        uniform sampler2D uBloomTex;
+        uniform sampler2D uPrevTex;
+        uniform float uGlowStrength;
+        uniform float uBrightness;
+        uniform float uMorphProgress;
+        void main() {
+            float t = clamp(uMorphProgress, 0.0, 1.0);
+            float e = t * t * (3.0 - 2.0 * t);
+            vec2 p = vUv - vec2(0.5);
+            float r = length(p);
+            vec2 dir = p / max(r, 0.0001);
+            float wave = sin(r * 18.0 - t * 9.0) * sin(t * 3.14159265);
+            float swirl = (sin(p.x * 6.5 + t * 5.0) + cos(p.y * 6.5 - t * 4.5)) * 0.5;
+            vec2 tang = vec2(-p.y, p.x);
+
+            vec2 uvPrev = clamp(vec2(0.5) + p * (1.0 - 0.14 * e) + dir * (0.042 * wave * e) + tang * (0.13 * e * swirl), 0.0, 1.0);
+            vec2 uvCurr = clamp(vec2(0.5) + p * (1.0 + 0.13 * (1.0 - e)) - dir * (0.038 * wave * (1.0 - e)) - tang * (0.10 * (1.0 - e) * swirl), 0.0, 1.0);
+
+            vec4 prevCol = texture(uPrevTex, uvPrev);
+            vec4 currScene = texture(uSceneTex, uvCurr);
+            vec3 currRgb = currScene.rgb;
+            if (uGlowStrength > 0.001) {
+                currRgb += texture(uBloomTex, uvCurr).rgb * uGlowStrength;
+            }
+
+            float edge = e * 1.48 - 0.24;
+            float mask = smoothstep(edge + 0.22, edge - 0.22, r + swirl * 0.09);
+            float blendMask = clamp(mix(mask, e, 0.30), 0.0, 1.0);
+
+            float dEdge = (r + swirl * 0.06 - edge) / 0.13;
+            float frontier = exp(-dEdge * dEdge) * sin(t * 3.14159265) * 0.20;
+            vec3 waveTint = mix(prevCol.rgb, currRgb, 0.5) * 1.2 + vec3(0.08, 0.10, 0.14);
+
+            vec3 outRgb = mix(prevCol.rgb, currRgb, blendMask) + waveTint * frontier;
+            outRgb *= uBrightness;
+            fragColor = vec4(clamp(outRgb, 0.0, 1.0), 1.0);
+        }
+    """
+
     const val BLUR_FRAGMENT_SHADER_ES3 = """#version 300 es
         precision mediump float;
         in vec2 vUv;
@@ -124,6 +168,49 @@ internal object GlUtils {
             }
             color *= uBrightness;
             gl_FragColor = vec4(clamp(color, 0.0, 1.0), scene.a);
+        }
+    """
+
+    const val MORPH_BLOOM_FRAGMENT_SHADER = """
+        precision mediump float;
+        varying vec2 vUv;
+        uniform sampler2D uSceneTex;
+        uniform sampler2D uBloomTex;
+        uniform sampler2D uPrevTex;
+        uniform float uGlowStrength;
+        uniform float uBrightness;
+        uniform float uMorphProgress;
+        void main() {
+            float t = clamp(uMorphProgress, 0.0, 1.0);
+            float e = t * t * (3.0 - 2.0 * t);
+            vec2 p = vUv - vec2(0.5);
+            float r = length(p);
+            vec2 dir = p / max(r, 0.0001);
+            float wave = sin(r * 18.0 - t * 9.0) * sin(t * 3.14159265);
+            float swirl = (sin(p.x * 6.5 + t * 5.0) + cos(p.y * 6.5 - t * 4.5)) * 0.5;
+            vec2 tang = vec2(-p.y, p.x);
+
+            vec2 uvPrev = clamp(vec2(0.5) + p * (1.0 - 0.14 * e) + dir * (0.042 * wave * e) + tang * (0.13 * e * swirl), 0.0, 1.0);
+            vec2 uvCurr = clamp(vec2(0.5) + p * (1.0 + 0.13 * (1.0 - e)) - dir * (0.038 * wave * (1.0 - e)) - tang * (0.10 * (1.0 - e) * swirl), 0.0, 1.0);
+
+            vec4 prevCol = texture2D(uPrevTex, uvPrev);
+            vec4 currScene = texture2D(uSceneTex, uvCurr);
+            vec3 currRgb = currScene.rgb;
+            if (uGlowStrength > 0.001) {
+                currRgb += texture2D(uBloomTex, uvCurr).rgb * uGlowStrength;
+            }
+
+            float edge = e * 1.48 - 0.24;
+            float mask = smoothstep(edge + 0.22, edge - 0.22, r + swirl * 0.09);
+            float blendMask = clamp(mix(mask, e, 0.30), 0.0, 1.0);
+
+            float dEdge = (r + swirl * 0.06 - edge) / 0.13;
+            float frontier = exp(-dEdge * dEdge) * sin(t * 3.14159265) * 0.20;
+            vec3 waveTint = mix(prevCol.rgb, currRgb, 0.5) * 1.2 + vec3(0.08, 0.10, 0.14);
+
+            vec3 outRgb = mix(prevCol.rgb, currRgb, blendMask) + waveTint * frontier;
+            outRgb *= uBrightness;
+            gl_FragColor = vec4(clamp(outRgb, 0.0, 1.0), 1.0);
         }
     """
 
@@ -421,6 +508,7 @@ internal class GlEglWindowSession {
 internal class GlBloomPipeline {
     private var sceneFbo = 0
     private var sceneTex = 0
+    private var morphPrevTex = 0
     private var sceneDepthRbo = 0
     private var pingFbo = 0
     private var pingTex = 0
@@ -448,6 +536,15 @@ internal class GlBloomPipeline {
     private var compBloomLoc = -1
     private var compGlowLoc = -1
     private var compBrightLoc = -1
+
+    private var morphProgram = 0
+    private var morphPosLoc = -1
+    private var morphSceneLoc = -1
+    private var morphBloomLoc = -1
+    private var morphPrevLoc = -1
+    private var morphGlowLoc = -1
+    private var morphBrightLoc = -1
+    private var morphProgressLoc = -1
 
     fun ensurePrograms(isEs3: Boolean = true) {
         if (blurProgram == 0) {
@@ -485,6 +582,29 @@ internal class GlBloomPipeline {
                 compBrightLoc = GLES20.glGetUniformLocation(compositeProgram, "uBrightness")
             }
         }
+        if (morphProgram == 0) {
+            morphProgram = if (isEs3) {
+                GlUtils.createProgram(
+                    GlUtils.PASSTHROUGH_VERTEX_SHADER_ES3,
+                    GlUtils.MORPH_BLOOM_FRAGMENT_SHADER_ES3
+                )
+            } else 0
+            if (morphProgram == 0) {
+                morphProgram = GlUtils.createProgram(
+                    GlUtils.PASSTHROUGH_VERTEX_SHADER,
+                    GlUtils.MORPH_BLOOM_FRAGMENT_SHADER
+                )
+            }
+            if (morphProgram != 0) {
+                morphPosLoc = GLES20.glGetAttribLocation(morphProgram, "aPos")
+                morphSceneLoc = GLES20.glGetUniformLocation(morphProgram, "uSceneTex")
+                morphBloomLoc = GLES20.glGetUniformLocation(morphProgram, "uBloomTex")
+                morphPrevLoc = GLES20.glGetUniformLocation(morphProgram, "uPrevTex")
+                morphGlowLoc = GLES20.glGetUniformLocation(morphProgram, "uGlowStrength")
+                morphBrightLoc = GLES20.glGetUniformLocation(morphProgram, "uBrightness")
+                morphProgressLoc = GLES20.glGetUniformLocation(morphProgram, "uMorphProgress")
+            }
+        }
     }
 
     fun ensureSize(viewW: Int, viewH: Int) {
@@ -500,10 +620,10 @@ internal class GlBloomPipeline {
         bloomHeight = bh
 
         val fbos = IntArray(3)
-        val texs = IntArray(3)
+        val texs = IntArray(4)
         val rbos = IntArray(1)
         GLES20.glGenFramebuffers(3, fbos, 0)
-        GLES20.glGenTextures(3, texs, 0)
+        GLES20.glGenTextures(4, texs, 0)
         GLES20.glGenRenderbuffers(1, rbos, 0)
 
         sceneFbo = fbos[0]
@@ -512,13 +632,42 @@ internal class GlBloomPipeline {
         sceneTex = texs[0]
         pingTex = texs[1]
         pongTex = texs[2]
+        morphPrevTex = texs[3]
         sceneDepthRbo = rbos[0]
 
         allocateColorTarget(sceneFbo, sceneTex, width, height, sceneDepthRbo)
         allocateColorTarget(pingFbo, pingTex, bloomWidth, bloomHeight, 0)
         allocateColorTarget(pongFbo, pongTex, bloomWidth, bloomHeight, 0)
 
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, morphPrevTex)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+    }
+
+    /**
+     * Zero-copy snapshot: swaps [sceneTex] (holding the finished outgoing visualizer frame)
+     * with [morphPrevTex] and re-attaches the new [sceneTex] to [sceneFbo].
+     */
+    fun captureSceneForMorph(): Boolean {
+        if (sceneFbo == 0 || sceneTex == 0 || morphPrevTex == 0) return false
+        val oldScene = sceneTex
+        sceneTex = morphPrevTex
+        morphPrevTex = oldScene
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, sceneFbo)
+        GLES20.glFramebufferTexture2D(
+            GLES20.GL_FRAMEBUFFER,
+            GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D,
+            sceneTex,
+            0
+        )
+        return true
     }
 
     private fun allocateColorTarget(fbo: Int, tex: Int, w: Int, h: Int, depthRbo: Int) {
@@ -552,7 +701,8 @@ internal class GlBloomPipeline {
         passes: Int = 2,
         quadVaoId: Int = 0,
         screenWidth: Int = width,
-        screenHeight: Int = height
+        screenHeight: Int = height,
+        morphProgress: Float = 1f
     ) {
         if (blurProgram == 0 || compositeProgram == 0 || sceneTex == 0) {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -601,18 +751,40 @@ internal class GlBloomPipeline {
         // Final composite to default screen framebuffer
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, screenWidth.coerceAtLeast(16), screenHeight.coerceAtLeast(16))
-        GLES20.glUseProgram(compositeProgram)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sceneTex)
-        GLES20.glUniform1i(compSceneLoc, 0)
-        if (activeGlow > 0f) {
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pongTex)
-            GLES20.glUniform1i(compBloomLoc, 1)
+        val useMorph = morphProgress < 0.999f && morphProgram != 0 && morphPrevTex != 0
+        if (useMorph) {
+            GLES20.glUseProgram(morphProgram)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sceneTex)
+            GLES20.glUniform1i(morphSceneLoc, 0)
+            if (activeGlow > 0f) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pongTex)
+                GLES20.glUniform1i(morphBloomLoc, 1)
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, morphPrevTex)
+            GLES20.glUniform1i(morphPrevLoc, 2)
+            GLES20.glUniform1f(morphGlowLoc, activeGlow)
+            GLES20.glUniform1f(morphBrightLoc, brightness)
+            GLES20.glUniform1f(morphProgressLoc, morphProgress.coerceIn(0f, 1f))
+            GlUtils.drawTexturedQuad(quadVboId, morphPosLoc, quadVaoId)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        } else {
+            GLES20.glUseProgram(compositeProgram)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sceneTex)
+            GLES20.glUniform1i(compSceneLoc, 0)
+            if (activeGlow > 0f) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, pongTex)
+                GLES20.glUniform1i(compBloomLoc, 1)
+            }
+            GLES20.glUniform1f(compGlowLoc, activeGlow)
+            GLES20.glUniform1f(compBrightLoc, brightness)
+            GlUtils.drawTexturedQuad(quadVboId, compPosLoc, quadVaoId)
         }
-        GLES20.glUniform1f(compGlowLoc, activeGlow)
-        GLES20.glUniform1f(compBrightLoc, brightness)
-        GlUtils.drawTexturedQuad(quadVboId, compPosLoc, quadVaoId)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
@@ -625,8 +797,8 @@ internal class GlBloomPipeline {
     fun releaseTargets() {
         val fbos = intArrayOf(sceneFbo, pingFbo, pongFbo)
         GLES20.glDeleteFramebuffers(3, fbos, 0)
-        val texs = intArrayOf(sceneTex, pingTex, pongTex)
-        GLES20.glDeleteTextures(3, texs, 0)
+        val texs = intArrayOf(sceneTex, pingTex, pongTex, morphPrevTex)
+        GLES20.glDeleteTextures(4, texs, 0)
         if (sceneDepthRbo != 0) {
             val rbos = intArrayOf(sceneDepthRbo)
             GLES20.glDeleteRenderbuffers(1, rbos, 0)
@@ -637,6 +809,7 @@ internal class GlBloomPipeline {
         sceneTex = 0
         pingTex = 0
         pongTex = 0
+        morphPrevTex = 0
         sceneDepthRbo = 0
         width = 0
         height = 0
@@ -651,6 +824,10 @@ internal class GlBloomPipeline {
         if (compositeProgram != 0) {
             GLES20.glDeleteProgram(compositeProgram)
             compositeProgram = 0
+        }
+        if (morphProgram != 0) {
+            GLES20.glDeleteProgram(morphProgram)
+            morphProgram = 0
         }
     }
 

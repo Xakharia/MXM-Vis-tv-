@@ -370,12 +370,12 @@ class UserPreferencesRepository(private val context: Context) {
             videoBassBoostEnabled = prefs[Keys.VIDEO_BASS_BOOST_ENABLED] ?: true,
             videoBassBoostIntensity = (prefs[Keys.VIDEO_BASS_BOOST_INTENSITY] ?: 0.55f).coerceIn(0f, 1f),
             reactiveBassEnabled = prefs[Keys.REACTIVE_BASS_ENABLED] ?: true,
-            reactiveSnareEnabled = prefs[Keys.REACTIVE_SNARE_ENABLED] ?: true,
+            reactiveSnareEnabled = prefs[Keys.REACTIVE_SNARE_ENABLED] ?: false,
             reactiveHiHatEnabled = prefs[Keys.REACTIVE_HIHAT_ENABLED] ?: true,
-            reactiveVocalsEnabled = prefs[Keys.REACTIVE_VOCALS_ENABLED] ?: true,
+            reactiveVocalsEnabled = prefs[Keys.REACTIVE_VOCALS_ENABLED] ?: false,
             reactiveColorMode = prefs[Keys.REACTIVE_COLOR_MODE]?.let {
                 runCatching { ReactiveVisualizerColorMode.valueOf(it) }.getOrNull()
-            } ?: ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
+            } ?: ReactiveVisualizerColorMode.ALBUM_ART,
             reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF
         )
     }

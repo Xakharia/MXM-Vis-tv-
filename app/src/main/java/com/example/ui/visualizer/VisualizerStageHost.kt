@@ -1,6 +1,8 @@
 package com.example.ui.visualizer
 
 import android.graphics.Bitmap
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -237,15 +239,25 @@ fun VisualizerStageHost(
                     )
                 }
                 val artAlpha = config.effectiveAlbumArtVisibility
-                if (artAlpha > 0.005f && albumBitmap != null) {
-                    Image(
-                        bitmap = albumBitmap.asImageBitmap(),
-                        contentDescription = "Album artwork backdrop",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(artAlpha)
-                    )
+                val artFadeMs = if (config.menuAnimationsEnabled && (!isTvHost || tvProfile != TvPerformanceProfile.SLOW)) 650 else 0
+                if (artAlpha > 0.005f) {
+                    Crossfade(
+                        targetState = albumBitmap?.takeUnless { it.isRecycled },
+                        animationSpec = tween(durationMillis = artFadeMs),
+                        label = "video_artwork_fade",
+                        modifier = Modifier.fillMaxSize()
+                    ) { bmp ->
+                        if (bmp != null && !bmp.isRecycled) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Album artwork backdrop",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .alpha(artAlpha)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -265,15 +277,26 @@ fun VisualizerStageHost(
                     val artAlpha = config.effectiveAlbumArtVisibility
                     val calG = if (needsNonDepthGravity) readGravity() else CalibratedGravity()
 
-                    if (!isCenteredArtStyle && artAlpha > 0.005f && albumBitmap != null) {
-                        Image(
-                            bitmap = albumBitmap.asImageBitmap(),
-                            contentDescription = "Album artwork backdrop",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(artAlpha)
-                        )
+                    val artFadeMs = if (config.menuAnimationsEnabled && (!isTvHost || tvProfile != TvPerformanceProfile.SLOW)) 650 else 0
+
+                    if (!isCenteredArtStyle && artAlpha > 0.005f) {
+                        Crossfade(
+                            targetState = albumBitmap?.takeUnless { it.isRecycled },
+                            animationSpec = tween(durationMillis = artFadeMs),
+                            label = "canvas_backdrop_artwork_fade",
+                            modifier = Modifier.fillMaxSize()
+                        ) { bmp ->
+                            if (bmp != null && !bmp.isRecycled) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Album artwork backdrop",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .alpha(artAlpha)
+                                )
+                            }
+                        }
                     }
 
                     if (isOrbitLayeredArtStyle && artAlpha > 0.005f && albumBitmap != null && !albumBitmap.isRecycled) {
@@ -292,15 +315,24 @@ fun VisualizerStageHost(
                             layerMode = 1,
                             modifier = Modifier.fillMaxSize()
                         )
-                        // 2) Full fit-to-screen centered album artwork
-                        Image(
-                            bitmap = albumBitmap.asImageBitmap(),
-                            contentDescription = "Album artwork",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .alpha(artAlpha)
-                        )
+                        // 2) Full fit-to-screen centered album artwork with fade on track change
+                        Crossfade(
+                            targetState = albumBitmap.takeUnless { it.isRecycled },
+                            animationSpec = tween(durationMillis = artFadeMs),
+                            label = "orbit_artwork_fade",
+                            modifier = Modifier.fillMaxSize()
+                        ) { bmp ->
+                            if (bmp != null && !bmp.isRecycled) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Album artwork",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .alpha(artAlpha)
+                                )
+                            }
+                        }
                         // 3) Front orbit layer (in front of centered album art)
                         VisualizerCanvas(
                             frameProvider = frameProvider,
@@ -372,15 +404,25 @@ fun VisualizerStageHost(
                             val topDp = with(density) { centerRect.top.toDp() }
                             val widthDp = with(density) { centerRect.width.toDp() }
                             val heightDp = with(density) { centerRect.height.toDp() }
-                            Image(
-                                bitmap = albumBitmap.asImageBitmap(),
-                                contentDescription = "Album artwork",
-                                contentScale = ContentScale.Fit,
+                            Crossfade(
+                                targetState = albumBitmap.takeUnless { it.isRecycled },
+                                animationSpec = tween(durationMillis = artFadeMs),
+                                label = "framed_artwork_fade",
                                 modifier = Modifier
                                     .offset(x = leftDp, y = topDp)
                                     .size(width = widthDp, height = heightDp)
-                                    .alpha(if (splitVu) 1f else artAlpha)
-                            )
+                            ) { bmp ->
+                                if (bmp != null && !bmp.isRecycled) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Album artwork",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .alpha(if (splitVu) 1f else artAlpha)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -395,14 +437,17 @@ fun VisualizerStageHost(
             )
         }
 
-        // Smooth fade veil whenever the user switches visualizer style or video background
+        // Cross-engine / Canvas morph pulse transition (intra-OpenGL style switches use a real
+        // GPU pixel-level liquid morph shader inside UnifiedGlVisualizerSurface).
+        val morphTransitionKey = when {
+            config.activeStyle.isDepthFamily -> "depth_${config.styleIndex}"
+            config.activeStyle.isVideoBackground -> "video_${config.selectedVideoId}"
+            effectiveEngine == RenderEngineMode.OPENGL -> "gl_stage"
+            else -> "canvas_${config.styleIndex}"
+        }
         VisualizerFadeTransitionOverlay(
-            transitionKey = if (config.activeStyle.isVideoBackground) {
-                "style_${config.styleIndex}_video_${config.selectedVideoId}"
-            } else {
-                "style_${config.styleIndex}"
-            },
-            enabled = config.menuAnimationsEnabled,
+            transitionKey = morphTransitionKey,
+            enabled = config.menuAnimationsEnabled && (!isTvHost || tvProfile != TvPerformanceProfile.SLOW),
             modifier = Modifier.fillMaxSize()
         )
     }

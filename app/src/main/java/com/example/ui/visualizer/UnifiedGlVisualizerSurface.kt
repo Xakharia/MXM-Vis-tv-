@@ -405,6 +405,14 @@ private class UnifiedGlRenderThread(
     private var albumTexWidth = 1
     private var albumTexHeight = 1
     private var albumTextureId = 0
+    private var prevAlbumTextureId = 0
+    private var prevAlbumTexWidth = 1
+    private var prevAlbumTexHeight = 1
+    private var hasPrevAlbumTexture = false
+    private var albumFadeProgress = 1f
+    private var hasValidSceneFrame = false
+    private var morphProgress = 1f
+    private var lastMorphStyle: VisualizerStyle? = null
     private var audioTextureId = 0
     private var quadVboId = 0
     private var quadVaoId = 0
@@ -597,6 +605,8 @@ private class UnifiedGlRenderThread(
                         adaptiveQuality.reset()
                         glStereoBallistics.reset()
                         crtKickRingState.reset()
+                        hasValidSceneFrame = false
+                        morphProgress = 1f
                     }
                 }
                 if (!running) break
@@ -620,6 +630,8 @@ private class UnifiedGlRenderThread(
                     lastRenderW = renderW
                     lastRenderH = renderH
                     bloomPipeline.ensureSize(renderW, renderH)
+                    hasValidSceneFrame = false
+                    morphProgress = 1f
                     sizeDirty = false
                 }
 
@@ -663,6 +675,7 @@ private class UnifiedGlRenderThread(
         }
 
         albumTextureId = GlUtils.createTexture2D()
+        prevAlbumTextureId = GlUtils.createTexture2D()
         stereoDialTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         stereoOverlayTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         stereoReadoutTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
@@ -727,6 +740,7 @@ private class UnifiedGlRenderThread(
 
         val placeholder = GlUtils.createPlaceholderBitmap()
         GlUtils.uploadBitmapToTexture(albumTextureId, placeholder)
+        GlUtils.uploadBitmapToTexture(prevAlbumTextureId, placeholder)
         placeholder.recycle()
         return true
     }
@@ -810,6 +824,24 @@ private class UnifiedGlRenderThread(
         val texScale = if (snap.isTvHost) snap.tvProfile.textureScale else 1f
         val (bmp, ver) = pauseLock.withLock { pendingAlbumBitmap to pendingAlbumVersion }
         if (ver == uploadedAlbumVersion && texScale == lastUploadedAlbumScale) return
+
+        val isTrackArtChange = uploadedAlbumVersion >= 0L && ver != uploadedAlbumVersion
+        val fadeAllowed = isTrackArtChange &&
+            snap.config.menuAnimationsEnabled &&
+            (!snap.isTvHost || snap.tvProfile != TvPerformanceProfile.SLOW)
+        if (fadeAllowed && prevAlbumTextureId != 0 && albumTextureId != 0) {
+            val tmpTex = albumTextureId
+            albumTextureId = prevAlbumTextureId
+            prevAlbumTextureId = tmpTex
+            prevAlbumTexWidth = albumTexWidth
+            prevAlbumTexHeight = albumTexHeight
+            hasPrevAlbumTexture = hasAlbumTexture
+            albumFadeProgress = 0f
+        } else if (isTrackArtChange) {
+            hasPrevAlbumTexture = false
+            albumFadeProgress = 1f
+        }
+
         if (bmp != null && !bmp.isRecycled) {
             val maxEdge = if (snap.isTvHost) {
                 (1024f * texScale.coerceAtLeast(0.625f)).roundToInt().coerceIn(640, 1024)
@@ -910,6 +942,32 @@ private class UnifiedGlRenderThread(
             0f to 0f
         }
 
+        // Trigger zero-copy GPU liquid morph when switching visualizer styles
+        val morphAllowed = snap.config.menuAnimationsEnabled &&
+            (!snap.isTvHost || snap.tvProfile != TvPerformanceProfile.SLOW)
+        val prevStyle = lastMorphStyle
+        if (prevStyle != null && prevStyle != style) {
+            if (morphAllowed && hasValidSceneFrame && bloomPipeline.captureSceneForMorph()) {
+                morphProgress = 0f
+            } else {
+                morphProgress = 1f
+            }
+        }
+        lastMorphStyle = style
+        if (morphProgress < 1f) {
+            morphProgress = (morphProgress + dtSec / MORPH_DURATION_SEC).coerceAtMost(1f)
+        }
+
+        // Advance album artwork crossfade progress
+        if (albumFadeProgress < 1f) {
+            albumFadeProgress = (albumFadeProgress + dtSec / ART_FADE_DURATION_SEC).coerceAtMost(1f)
+            if (albumFadeProgress >= 1f) {
+                hasPrevAlbumTexture = false
+            }
+        }
+        val artFadeEased = albumFadeProgress * albumFadeProgress * (3f - 2f * albumFadeProgress)
+        val isCrossfadingArt = hasPrevAlbumTexture && albumFadeProgress < 0.999f
+
         bloomPipeline.bindSceneTarget()
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -929,7 +987,8 @@ private class UnifiedGlRenderThread(
         val isCenteredArtStyle = isSplitVu || isFramedArtStyle || isOrbitLayeredArtStyle
         val artAlpha = snap.config.effectiveAlbumArtVisibility
 
-        fun drawPositionedAlbumArt(centerRect: androidx.compose.ui.geometry.Rect, alpha: Float) {
+        fun blitSingleArtTexture(texId: Int, centerRect: androidx.compose.ui.geometry.Rect, alpha: Float) {
+            if (texId == 0 || alpha <= 0.002f) return
             val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
             val scaleY = (centerRect.height / h.toFloat()).coerceIn(0.05f, 1f)
             val centerUvX = centerRect.center.x / w.toFloat()
@@ -938,7 +997,7 @@ private class UnifiedGlRenderThread(
             val offsetY = (centerUvY - 0.5f) / scaleY
             GLES20.glUseProgram(blitProgramId)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
             GLES20.glUniform1i(blitTexLoc, 0)
             GLES20.glUniform1f(blitAlphaLoc, alpha)
             GLES20.glUniform2f(blitScaleLoc, scaleX, scaleY)
@@ -947,29 +1006,41 @@ private class UnifiedGlRenderThread(
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         }
 
-        if (!isCenteredArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
-            val viewAspect = w.toFloat() / h.toFloat().coerceAtLeast(1f)
-            val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
-            val fitScaleX = if (artAspect >= viewAspect) 1f else (artAspect / viewAspect).coerceIn(0.15f, 1f)
-            val fitScaleY = if (artAspect >= viewAspect) (viewAspect / artAspect).coerceIn(0.15f, 1f) else 1f
-            GLES20.glUseProgram(blitProgramId)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
-            GLES20.glUniform1i(blitTexLoc, 0)
-            GLES20.glUniform1f(blitAlphaLoc, artAlpha)
-            GLES20.glUniform2f(blitScaleLoc, fitScaleX, fitScaleY)
-            GLES20.glUniform2f(blitOffsetLoc, 0f, 0f)
-            GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-        } else if (isFramedArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
-            val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+        fun drawPositionedAlbumArt(centerRect: androidx.compose.ui.geometry.Rect, alpha: Float) {
+            if (isCrossfadingArt) {
+                blitSingleArtTexture(prevAlbumTextureId, centerRect, alpha * (1f - artFadeEased))
+            }
+            if (hasAlbumTexture) {
+                val currA = if (isCrossfadingArt) alpha * artFadeEased else alpha
+                blitSingleArtTexture(albumTextureId, centerRect, currA)
+            }
+        }
+
+        if (!isCenteredArtStyle && artAlpha > 0.005f && (hasAlbumTexture || isCrossfadingArt)) {
+            if (isCrossfadingArt) {
+                val prevAspect = prevAlbumTexWidth.toFloat() / prevAlbumTexHeight.toFloat().coerceAtLeast(1f)
+                val prevRect = fitRectCenteredInBox(0f, 0f, w.toFloat(), h.toFloat(), prevAspect)
+                blitSingleArtTexture(prevAlbumTextureId, prevRect, artAlpha * (1f - artFadeEased))
+            }
+            if (hasAlbumTexture) {
+                val currAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+                val currRect = fitRectCenteredInBox(0f, 0f, w.toFloat(), h.toFloat(), currAspect)
+                val currA = if (isCrossfadingArt) artAlpha * artFadeEased else artAlpha
+                blitSingleArtTexture(albumTextureId, currRect, currA)
+            }
+        } else if (isFramedArtStyle && artAlpha > 0.005f && (hasAlbumTexture || isCrossfadingArt)) {
+            val activeAspect = if (hasAlbumTexture) {
+                albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+            } else {
+                prevAlbumTexWidth.toFloat() / prevAlbumTexHeight.toFloat().coerceAtLeast(1f)
+            }
             val centerRect = when (style) {
-                VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), artAspect)
-                VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(w.toFloat(), h.toFloat(), artAspect)
-                VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(w.toFloat(), h.toFloat(), artAspect)
-                VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(w.toFloat(), h.toFloat(), artAspect)
-                VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(w.toFloat(), h.toFloat(), artAspect)
-                else -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), artAspect)
+                VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), activeAspect)
+                VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(w.toFloat(), h.toFloat(), activeAspect)
+                VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(w.toFloat(), h.toFloat(), activeAspect)
+                VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(w.toFloat(), h.toFloat(), activeAspect)
+                VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(w.toFloat(), h.toFloat(), activeAspect)
+                else -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), activeAspect)
             }
             drawPositionedAlbumArt(centerRect, artAlpha)
         }
@@ -1081,16 +1152,24 @@ private class UnifiedGlRenderThread(
                 }
             }
 
-            if (isOrbitLayeredArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
+            if (isOrbitLayeredArtStyle && artAlpha > 0.005f && (hasAlbumTexture || isCrossfadingArt)) {
                 // 1) Back orbit layer (z < 0, behind fit-to-screen album artwork)
                 uploadStageUniforms(layerMode = 1)
                 GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
 
-                // 2) Full fit-to-screen centered album artwork
-                val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
-                val centerRect = fitRectCenteredInBox(0f, 0f, w.toFloat(), h.toFloat(), artAspect)
-                drawPositionedAlbumArt(centerRect, artAlpha)
+                // 2) Full fit-to-screen centered album artwork with smooth track-change crossfade
+                if (isCrossfadingArt) {
+                    val prevAspect = prevAlbumTexWidth.toFloat() / prevAlbumTexHeight.toFloat().coerceAtLeast(1f)
+                    val prevRect = fitRectCenteredInBox(0f, 0f, w.toFloat(), h.toFloat(), prevAspect)
+                    blitSingleArtTexture(prevAlbumTextureId, prevRect, artAlpha * (1f - artFadeEased))
+                }
+                if (hasAlbumTexture) {
+                    val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+                    val centerRect = fitRectCenteredInBox(0f, 0f, w.toFloat(), h.toFloat(), artAspect)
+                    val currA = if (isCrossfadingArt) artAlpha * artFadeEased else artAlpha
+                    blitSingleArtTexture(albumTextureId, centerRect, currA)
+                }
 
                 // 3) Front orbit layer (z >= 0, in front of fit-to-screen album artwork)
                 uploadStageUniforms(layerMode = 2)
@@ -1151,8 +1230,10 @@ private class UnifiedGlRenderThread(
             passes = bloomPasses,
             quadVaoId = quadVaoId,
             screenWidth = surfaceWidth.coerceAtLeast(16),
-            screenHeight = surfaceHeight.coerceAtLeast(16)
+            screenHeight = surfaceHeight.coerceAtLeast(16),
+            morphProgress = morphProgress
         )
+        hasValidSceneFrame = true
     }
 
     private fun renderAnalogStereo3d(
@@ -1237,24 +1318,37 @@ private class UnifiedGlRenderThread(
         GLES20.glUniform1f(sdIsGoldLoc, isGold)
         GlUtils.drawTexturedQuad(quadVboId, sdPosLoc, quadVaoId)
 
-        // Render crisp uncropped album art centered between L and R meters (landscape & portrait)
-        if (centerAlbumSplit && hasAlbumTexture && blitProgramId != 0) {
-            val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
-            val centerRect = StereoTiltMath.computeTvCenterAlbumRect(w.toFloat(), h.toFloat(), artAspect)
+        // Render crisp uncropped album art centered between L and R meters with crossfade on track change
+        val isCrossfadingArt = hasPrevAlbumTexture && albumFadeProgress < 0.999f
+        if (centerAlbumSplit && (hasAlbumTexture || isCrossfadingArt) && blitProgramId != 0) {
+            val activeAspect = if (hasAlbumTexture) {
+                albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+            } else {
+                prevAlbumTexWidth.toFloat() / prevAlbumTexHeight.toFloat().coerceAtLeast(1f)
+            }
+            val centerRect = StereoTiltMath.computeTvCenterAlbumRect(w.toFloat(), h.toFloat(), activeAspect)
             val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
             val scaleY = (centerRect.height / h.toFloat()).coerceIn(0.05f, 1f)
             val centerUvX = centerRect.center.x / w.toFloat()
             val centerUvY = 1f - (centerRect.center.y / h.toFloat())
             val offsetX = (centerUvX - 0.5f) / scaleX
             val offsetY = (centerUvY - 0.5f) / scaleY
+            val artFadeEased = albumFadeProgress * albumFadeProgress * (3f - 2f * albumFadeProgress)
             GLES20.glUseProgram(blitProgramId)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
             GLES20.glUniform1i(blitTexLoc, 0)
-            GLES20.glUniform1f(blitAlphaLoc, 1.0f)
             GLES20.glUniform2f(blitScaleLoc, scaleX, scaleY)
             GLES20.glUniform2f(blitOffsetLoc, offsetX, offsetY)
-            GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
+            if (isCrossfadingArt && prevAlbumTextureId != 0) {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prevAlbumTextureId)
+                GLES20.glUniform1f(blitAlphaLoc, 1f - artFadeEased)
+                GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
+            }
+            if (hasAlbumTexture && albumTextureId != 0) {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
+                GLES20.glUniform1f(blitAlphaLoc, if (isCrossfadingArt) artFadeEased else 1.0f)
+                GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
+            }
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
         }
 
@@ -1375,13 +1469,26 @@ private class UnifiedGlRenderThread(
             GLES20.glDeleteBuffers(1, intArrayOf(quadVboId), 0)
             quadVboId = 0
         }
-        val texs = intArrayOf(albumTextureId, audioTextureId, stereoDialTexId, stereoOverlayTexId, stereoReadoutTexId)
+        val texs = intArrayOf(
+            albumTextureId,
+            prevAlbumTextureId,
+            audioTextureId,
+            stereoDialTexId,
+            stereoOverlayTexId,
+            stereoReadoutTexId
+        )
             .filter { it != 0 }
             .toIntArray()
         if (texs.isNotEmpty()) {
             GLES20.glDeleteTextures(texs.size, texs, 0)
         }
         albumTextureId = 0
+        prevAlbumTextureId = 0
+        hasPrevAlbumTexture = false
+        albumFadeProgress = 1f
+        hasValidSceneFrame = false
+        morphProgress = 1f
+        lastMorphStyle = null
         audioTextureId = 0
         stereoDialTexId = 0
         stereoOverlayTexId = 0
@@ -1411,5 +1518,7 @@ private class UnifiedGlRenderThread(
         const val READOUT_ATLAS_W = 320
         const val READOUT_ATLAS_H = 96
         const val READOUT_THROTTLE_NS = 75_000_000L
+        const val ART_FADE_DURATION_SEC = 0.65f
+        const val MORPH_DURATION_SEC = 0.56f
     }
 }

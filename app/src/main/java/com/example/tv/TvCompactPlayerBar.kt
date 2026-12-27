@@ -153,20 +153,28 @@ fun TvCompactPlayerBar(
                         .background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (albumBitmap != null && !albumBitmap.isRecycled) {
-                        Image(
-                            bitmap = albumBitmap.asImageBitmap(),
-                            contentDescription = "Album artwork",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(52.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp)
-                        )
+                    androidx.compose.animation.Crossfade(
+                        targetState = albumBitmap?.takeUnless { it.isRecycled },
+                        animationSpec = tween(durationMillis = if (fastFlatMode) 0 else 500),
+                        label = "tv_bar_artwork_fade"
+                    ) { bmp ->
+                        if (bmp != null && !bmp.isRecycled) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Album artwork",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(52.dp)
+                            )
+                        } else {
+                            Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.GraphicEq,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
                     }
                 }
 

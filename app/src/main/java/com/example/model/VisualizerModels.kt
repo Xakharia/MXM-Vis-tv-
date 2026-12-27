@@ -452,10 +452,10 @@ data class VisualizerConfig(
     val videoBassBoostEnabled: Boolean = true,
     val videoBassBoostIntensity: Float = 0.55f,
     val reactiveBassEnabled: Boolean = true,
-    val reactiveSnareEnabled: Boolean = true,
+    val reactiveSnareEnabled: Boolean = false,
     val reactiveHiHatEnabled: Boolean = true,
-    val reactiveVocalsEnabled: Boolean = true,
-    val reactiveColorMode: ReactiveVisualizerColorMode = ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
+    val reactiveVocalsEnabled: Boolean = false,
+    val reactiveColorMode: ReactiveVisualizerColorMode = ReactiveVisualizerColorMode.ALBUM_ART,
     val reactiveManualColorHex: Long = 0xFF38F2FF
 ) {
     val activeStyle: VisualizerStyle

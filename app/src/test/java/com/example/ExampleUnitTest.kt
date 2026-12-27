@@ -2024,7 +2024,27 @@ class ExampleUnitTest {
             hat = 0.65f,
             vocal = 0.75f
         )
-        val allOn = computeReactiveStemLevels(fullFrame, VisualizerConfig(styleIndex = VisualizerStyle.SAPPHIRE_WISP.index))
+        val defaults = VisualizerConfig(styleIndex = VisualizerStyle.SAPPHIRE_WISP.index)
+        assertEquals(ReactiveVisualizerColorMode.ALBUM_ART, defaults.reactiveColorMode)
+        assertTrue(defaults.reactiveBassEnabled)
+        assertEquals(false, defaults.reactiveSnareEnabled)
+        assertTrue(defaults.reactiveHiHatEnabled)
+        assertEquals(false, defaults.reactiveVocalsEnabled)
+
+        val defaultLevels = computeReactiveStemLevels(fullFrame, defaults)
+        assertTrue(defaultLevels.bass > 0.5f && defaultLevels.hiHat > 0.5f)
+        assertEquals(0f, defaultLevels.snare, 0.0001f)
+        assertEquals(0f, defaultLevels.vocal, 0.0001f)
+
+        val allOn = computeReactiveStemLevels(
+            fullFrame,
+            defaults.copy(
+                reactiveBassEnabled = true,
+                reactiveSnareEnabled = true,
+                reactiveHiHatEnabled = true,
+                reactiveVocalsEnabled = true
+            )
+        )
         assertTrue(allOn.bass > 0.5f && allOn.snare > 0.5f && allOn.hiHat > 0.5f && allOn.vocal > 0.5f)
 
         val vocalsOnly = computeReactiveStemLevels(
@@ -2043,9 +2063,14 @@ class ExampleUnitTest {
         assertTrue(vocalsOnly.vocal > 0.5f)
 
         // Color modes: Video Original vs Album Art vs Manual
-        assertEquals(ReactiveVisualizerColorMode.VIDEO_ORIGINAL, VisualizerConfig().reactiveColorMode)
+        assertEquals(ReactiveVisualizerColorMode.ALBUM_ART, VisualizerConfig().reactiveColorMode)
         val wispOriginal = resolveEffectiveVisualizerPalette(
-            VisualizerConfig(styleIndex = VisualizerStyle.SAPPHIRE_WISP.index, brightness = 1f, transparency = 1f)
+            VisualizerConfig(
+                styleIndex = VisualizerStyle.SAPPHIRE_WISP.index,
+                reactiveColorMode = ReactiveVisualizerColorMode.VIDEO_ORIGINAL,
+                brightness = 1f,
+                transparency = 1f
+            )
         )
         assertTrue("Sapphire Wisp original preserves deep sapphire-blue hue", wispOriginal.primary.blue > wispOriginal.primary.red * 2f)
 

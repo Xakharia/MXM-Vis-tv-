@@ -305,9 +305,10 @@ fun <S> FadeBlurAnimatedContent(
 }
 
 /**
- * Overlay veil that smoothly fades through dark translucency whenever [transitionKey] changes
- * (e.g., switching visualizer styles or videos), giving a seamless fade transition without
- * running two competing OpenGL / 3D / Video surfaces simultaneously.
+ * Overlay that renders a smooth liquid radial **morph** pulse whenever [transitionKey] changes
+ * (used for cross-engine switches such as GL <-> Depth <-> Video <-> Canvas and Canvas style changes).
+ * Intra-OpenGL style switches use a dedicated GPU pixel-level liquid morph shader directly in
+ * [com.example.ui.visualizer.UnifiedGlVisualizerSurface] without overlaying this veil.
  */
 @Composable
 fun VisualizerFadeTransitionOverlay(
@@ -317,12 +318,12 @@ fun VisualizerFadeTransitionOverlay(
 ) {
     val glass = LocalGlassStyleConfig.current
     val active = enabled && glass.animationsEnabled
-    val veilAlpha = remember { Animatable(0f) }
+    val morphProgress = remember { Animatable(1f) }
     var lastKey by remember { mutableStateOf<Any?>(null) }
 
     LaunchedEffect(transitionKey, active) {
         if (!active) {
-            veilAlpha.snapTo(0f)
+            morphProgress.snapTo(1f)
             lastKey = transitionKey
             return@LaunchedEffect
         }
@@ -332,19 +333,35 @@ fun VisualizerFadeTransitionOverlay(
         }
         if (lastKey != transitionKey) {
             lastKey = transitionKey
-            veilAlpha.snapTo(0.86f)
-            veilAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            morphProgress.snapTo(0f)
+            morphProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
             )
         }
     }
 
-    if (veilAlpha.value > 0.005f) {
+    val p = morphProgress.value
+    if (p < 0.995f) {
+        val accent = MaterialTheme.colorScheme.primary
+        val veilAlpha = (1f - p) * (1f - p) * 0.62f
+        val ringAlpha = kotlin.math.sin(p * Math.PI.toFloat()).coerceIn(0f, 1f) * 0.28f
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = veilAlpha.value))
+                .graphicsLayer {
+                    val s = 0.94f + 0.06f * p
+                    scaleX = s
+                    scaleY = s
+                }
+                .background(
+                    Brush.radialGradient(
+                        0.0f to accent.copy(alpha = ringAlpha * 0.45f),
+                        (0.20f + p * 0.72f).coerceIn(0.05f, 0.95f) to accent.copy(alpha = ringAlpha),
+                        1.0f to Color.Black.copy(alpha = veilAlpha)
+                    )
+                )
         )
     }
 }
+
