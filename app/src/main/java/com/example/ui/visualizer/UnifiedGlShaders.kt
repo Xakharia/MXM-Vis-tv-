@@ -345,6 +345,10 @@ internal object UnifiedGlShaders {
             uniform vec3 uHighlight;
             uniform int uRainbowPrism;
             uniform vec4 uStemLevels; // x = bass, y = snare, z = hiHat, w = vocal
+            uniform int uLayerMode;   // 0 = full, 1 = back behind art, 2 = front over art
+            uniform vec3 uDrums;      // x = kick, y = snare, z = hat
+            uniform vec3 uKickRingR;  // 3 expanding CRT kick ring radii
+            uniform vec3 uKickRingA;  // 3 expanding CRT kick ring alphas
 
             const float PI = 3.14159265;
             const float TAU = 6.28318530;
@@ -380,6 +384,13 @@ internal object UnifiedGlShaders {
             float sdBox(vec2 p, vec2 b, float r) {
                 vec2 q = abs(p) - b + vec2(r);
                 return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+            }
+
+            float segDist(vec2 p, vec2 a, vec2 b) {
+                vec2 pa = p - a;
+                vec2 ba = b - a;
+                float h = clamp(dot(pa, ba) / max(1e-6, dot(ba, ba)), 0.0, 1.0);
+                return length(pa - ba * h);
             }
 
             float tiltGain(float normX) {
@@ -600,61 +611,183 @@ internal object UnifiedGlShaders {
                         alpha = max(alpha, line * (0.85 - lf * 0.14));
                     }
                 } else if (uStyleIndex == 5) {
-                    // 5: Particle Constellation
-                    float minD = 999.0;
+                    // 5: Particle Constellation orbiting in 3D behind or in front of centered album art
+                    // Pure GLSL ES 2.00-safe computation (no dynamic array indexing or non-constant loop bounds)
                     vec3 acc = vec3(0.0);
-                    for (int i = 0; i < 18; i++) {
+                    float maxLinkD = min(aspect, 1.0) * (0.30 + uBeat * 0.08);
+                    for (int i = 0; i < 12; i++) {
                         float fi = float(i);
-                        float mag = sampleSpec(fract(fi * 0.07));
-                        vec2 node = vec2(
-                            0.5 + 0.41 * cos(uPhase * 0.4 + fi * 1.37),
-                            0.5 + 0.41 * sin(uPhase * 0.52 + fi * 2.11 - mag * 0.6)
+                        float magI = sampleSpec(fract(fi * 0.0833));
+                        vec2 nodeI = vec2(
+                            0.39 * aspect * cos(uPhase * 0.42 + fi * 1.37),
+                            0.37 * sin(uPhase * 0.54 + fi * 2.11 - magI * 0.45)
                         );
-                        node = (node - 0.5) * vec2(aspect, 1.0);
-                        float d = length(centered - node);
-                        float rad = 0.015 + mag * 0.025;
-                        float nodeGlow = exp(-d * d / max(1e-5, rad * rad * 1.8));
-                        acc += mix(uPrimary, uHighlight, nodeGlow) * nodeGlow;
-                        minD = min(minD, d);
+                        float nzI = sin(uPhase * 0.48 + fi * 1.73 + 0.35 * cos(fi * 2.3));
+
+                        // Faint depth-sorted connecting lines to subsequent nodes
+                        for (int j = 0; j < 12; j++) {
+                            if (j <= i) continue;
+                            float fj = float(j);
+                            float magJ = sampleSpec(fract(fj * 0.0833));
+                            vec2 nodeJ = vec2(
+                                0.39 * aspect * cos(uPhase * 0.42 + fj * 1.37),
+                                0.37 * sin(uPhase * 0.54 + fj * 2.11 - magJ * 0.45)
+                            );
+                            float nzJ = sin(uPhase * 0.48 + fj * 1.73 + 0.35 * cos(fj * 2.3));
+                            float zMid = (nzI + nzJ) * 0.5;
+                            bool lineInLayer = (uLayerMode == 0) ||
+                                (uLayerMode == 1 && zMid < 0.0) ||
+                                (uLayerMode == 2 && zMid >= 0.0);
+                            if (!lineInLayer) continue;
+                            float pairD = length(nodeI - nodeJ);
+                            if (pairD < maxLinkD) {
+                                float sd = segDist(centered, nodeI, nodeJ);
+                                float lineMask = exp(-sd * 220.0);
+                                float depthFade = 0.55 + 0.45 * (zMid * 0.5 + 0.5);
+                                float lAlpha = (1.0 - pairD / maxLinkD) * 0.52 * depthFade * lineMask;
+                                acc += mix(uPrimary, uSecondary, fi / 12.0) * lAlpha;
+                            }
+                        }
+
+                        // Depth-sorted constellation node
+                        bool inLayer = (uLayerMode == 0) ||
+                            (uLayerMode == 1 && nzI < 0.0) ||
+                            (uLayerMode == 2 && nzI >= 0.0);
+                        if (inLayer) {
+                            float depthScale = 0.72 + 0.38 * (nzI * 0.5 + 0.5);
+                            float depthBright = 0.68 + 0.38 * (nzI * 0.5 + 0.5);
+                            float d = length(centered - nodeI);
+                            float rad = (0.015 + magI * 0.023) * depthScale;
+                            float nodeGlow = exp(-d * d / max(1e-5, rad * rad * 1.9));
+                            float core = exp(-d * d / max(1e-5, rad * rad * 0.36));
+                            vec3 nc = mix(uPrimary, uSecondary, fi / 12.0);
+                            acc += (nc * nodeGlow * 0.85 + uHighlight * core * 0.90) * depthBright;
+                        }
                     }
                     col = acc;
-                    alpha = clamp(length(acc), 0.0, 1.0);
+                    alpha = clamp(max(acc.r, max(acc.g, acc.b)) * 1.15, 0.0, 1.0);
                 } else if (uStyleIndex == 6) {
-                    // 6: Chroma Plasma
+                    // 6: Chroma Plasma — 3 distinct drum plasmas (Kick, Snare, Hi-Hat) with clear gaps
+                    // orbiting in 3D behind or in front of centered album art
                     vec3 acc = vec3(0.0);
-                    for (int i = 0; i < 6; i++) {
+                    float minDim = min(aspect, 1.0);
+                    float orbitRx = aspect * (aspect < 1.0 ? 0.31 : 0.30);
+                    float orbitRy = (aspect < 1.0 ? 0.29 : 0.29);
+                    for (int i = 0; i < 3; i++) {
                         float fi = float(i);
-                        float a = uPhase * (0.6 + fi * 0.15) + fi * 1.1;
-                        vec2 bc = vec2(cos(a) * 0.24 * aspect, sin(a * 1.3) * 0.24);
-                        float mag = sampleSpec(fi * 0.15);
-                        float rad = 0.42 * (0.45 + mag * 0.5 + uBass * 0.25);
-                        float g = exp(-dot(centered - bc, centered - bc) / max(0.01, rad * rad * 0.5));
-                        vec3 c = (i == 0 || i == 3) ? uPrimary : ((i == 1 || i == 4) ? uSecondary : uTertiary);
-                        acc += c * g * 0.62;
+                        float ang = uPhase * 0.50 + fi * (TAU / 3.0);
+                        float nz = sin(uPhase * 0.44 + fi * (TAU / 3.0));
+                        bool inLayer = (uLayerMode == 0) ||
+                            (uLayerMode == 1 && nz < 0.0) ||
+                            (uLayerMode == 2 && nz >= 0.0);
+                        if (!inLayer) continue;
+
+                        float drumE = (i == 0) ? uDrums.x : ((i == 1) ? uDrums.y : uDrums.z);
+                        drumE = clamp(drumE, 0.0, 1.0);
+                        vec2 bc = vec2(cos(ang) * orbitRx, sin(ang) * orbitRy);
+                        float depthScale = 0.78 + 0.30 * (nz * 0.5 + 0.5);
+                        float depthBright = 0.72 + 0.32 * (nz * 0.5 + 0.5);
+                        // Kept compact relative to 120-degree chord separation so clear gaps always remain
+                        float rad = minDim * (0.072 + drumE * 0.068) * depthScale * (0.85 + 0.15 * min(uIntensity, 1.5));
+                        float d = length(centered - bc);
+                        // Tightly shaped plasma sphere with energetic core & wispy ring shell
+                        float body = exp(-d * d / max(1e-5, rad * rad * 0.52));
+                        float core = exp(-d * d / max(1e-5, rad * rad * 0.14));
+                        float wispAng = atan(centered.y - bc.y, centered.x - bc.x);
+                        float wispMod = 0.88 + 0.12 * sin(wispAng * 4.0 + uPhase * 3.0 + fi * 2.1);
+                        float ringD = (d - rad * 0.82 * wispMod) / max(0.008, rad * 0.16);
+                        float ring = exp(-ringD * ringD) * (0.25 + 0.55 * drumE);
+                        vec3 c = (i == 0) ? uPrimary : ((i == 1) ? uSecondary : uTertiary);
+                        float energyBoost = 0.42 + drumE * 0.82;
+                        acc += (c * (body * 0.90 + ring * 0.55) + uHighlight * core * (0.35 + drumE * 0.55)) * energyBoost * depthBright;
                     }
                     col = acc;
-                    alpha = clamp(length(acc) * 0.9, 0.0, 0.95);
+                    alpha = clamp(length(acc) * 0.95, 0.0, 0.96);
                 } else if (uStyleIndex == 7) {
-                    // 7: Winamp Peak Meter
-                    float cols = 24.0;
-                    float segs = 16.0;
-                    float cid = floor(uv.x * cols);
-                    float lx = fract(uv.x * cols) - 0.5;
-                    float mag = sampleSpec((cid + 0.5) / cols);
-                    float peak = samplePeak((cid + 0.5) / cols);
-                    float normY = clamp((uv.y - 0.07) / 0.86, 0.0, 1.0);
-                    float sid = floor(normY * segs);
-                    float ly = fract(normY * segs) - 0.5;
-                    if (uv.y >= 0.07 && uv.y <= 0.93 && abs(lx) < 0.38 && abs(ly) < 0.36) {
+                    // 7: 2000s Peak Meter occupying 2/3 of the screen (non-colliding with 1/3 album art)
+                    // Darker LED green, tiny 3D beveled box shape, subtle minimum glow on lit LEDs
+                    float minDimPx = min(uResolution.x, uResolution.y);
+                    float padPx = minDimPx * 0.03;
+                    float gapPx = minDimPx * 0.03;
+                    bool isPortrait = uResolution.y > uResolution.x;
+                    float mL, mR, mB, mT;
+                    if (isPortrait) {
+                        float splitY = uResolution.y / 3.0;
+                        mL = padPx / max(1.0, uResolution.x);
+                        mR = (uResolution.x - padPx) / max(1.0, uResolution.x);
+                        mB = 0.06;
+                        mT = 1.0 - (splitY + gapPx * 0.5) / max(1.0, uResolution.y);
+                    } else {
+                        float splitX = uResolution.x / 3.0;
+                        mL = (splitX + gapPx * 0.5) / max(1.0, uResolution.x);
+                        mR = (uResolution.x - padPx) / max(1.0, uResolution.x);
+                        mB = 0.07;
+                        mT = 0.93;
+                    }
+                    float mW = max(0.01, mR - mL);
+                    float mH = max(0.01, mT - mB);
+                    if (uv.x >= mL && uv.x <= mR && uv.y >= mB && uv.y <= mT) {
+                        // Subtle recessed dark rack backing
+                        col = vec3(0.018, 0.024, 0.022);
+                        alpha = 0.42;
+
+                        float mx = (uv.x - mL) / mW;
+                        float my = (uv.y - mB) / mH;
+                        float cols = 22.0;
+                        float segs = 16.0;
+                        float cid = floor(mx * cols);
+                        float lx = fract(mx * cols) - 0.5;
+                        float sid = floor(my * segs);
+                        float ly = fract(my * segs) - 0.5;
+                        float mag = sampleSpec((cid + 0.5) / cols);
+                        float peak = samplePeak((cid + 0.5) / cols);
                         float litThresh = floor(mag * segs);
                         float peakSeg = floor(peak * (segs - 1.0));
-                        bool activeSeg = sid < litThresh || sid == peakSeg;
-                        vec3 sCol = sid >= 13.0 ? vec3(1.0, 0.24, 0.0) : (sid >= 9.0 ? vec3(1.0, 0.77, 0.0) : vec3(0.0, 0.90, 0.46));
-                        col = activeSeg ? sCol : sCol * 0.12;
-                        alpha = activeSeg ? 0.96 : 0.45;
+                        bool activeSeg = sid < litThresh || (peak > 0.02 && sid == peakSeg);
+
+                        // Darker LED emerald green, balanced amber & red
+                        vec3 sCol = sid >= 13.0
+                            ? vec3(0.84, 0.16, 0.02)
+                            : (sid >= 9.0 ? vec3(0.76, 0.54, 0.02) : vec3(0.0, 0.36, 0.16));
+
+                        // Tiny 3D beveled LED box inside cell
+                        float boxHalfX = 0.39;
+                        float boxHalfY = 0.34;
+                        vec2 bp = vec2(lx, ly);
+                        if (abs(bp.x) <= boxHalfX && abs(bp.y) <= boxHalfY) {
+                            vec2 n = bp / vec2(boxHalfX, boxHalfY);
+                            float bevelTopLeft = smoothstep(0.55, 1.0, -n.x) * 0.18 + smoothstep(0.50, 1.0, n.y) * 0.24;
+                            float bevelBotRight = smoothstep(0.55, 1.0, n.x) * 0.28 + smoothstep(0.50, 1.0, -n.y) * 0.34;
+                            float dome = exp(-dot(n, n) * 1.45);
+                            if (activeSeg) {
+                                vec3 face = mix(sCol * 0.88, sCol * 1.28 + vec3(0.06), dome * 0.55);
+                                face += vec3(0.14) * bevelTopLeft;
+                                face *= (1.0 - bevelBotRight * 0.65);
+                                // Dark crisp 3D rim edge
+                                float rim = max(abs(n.x), abs(n.y));
+                                if (rim > 0.84) {
+                                    face *= mix(1.0, 0.42, (rim - 0.84) / 0.16);
+                                }
+                                col = face;
+                                alpha = 0.97;
+                            } else {
+                                vec3 offFace = sCol * 0.11 * (0.85 + 0.20 * bevelTopLeft - 0.25 * bevelBotRight);
+                                float rim = max(abs(n.x), abs(n.y));
+                                if (rim > 0.86) offFace *= 0.50;
+                                col = offFace;
+                                alpha = 0.52;
+                            }
+                        } else if (activeSeg) {
+                            // Subtle minimum glow right around each turned-on 3D LED box
+                            vec2 edgeD = max(abs(bp) - vec2(boxHalfX, boxHalfY), vec2(0.0));
+                            float gd = length(edgeD);
+                            float miniGlow = exp(-gd * gd * 48.0) * (0.28 + uGlow * 0.18);
+                            col = mix(col, sCol, clamp(miniGlow * 1.4, 0.0, 1.0));
+                            alpha = max(alpha, clamp(0.42 + miniGlow, 0.0, 0.88));
+                        }
                     }
                 } else if (uStyleIndex == 8) {
-                    // 8: CRT Phosphor XY (Green full signal + Red kick-only CRT phosphor trace)
+                    // 8: CRT Phosphor XY (Green full signal + Red expanding kick explosion rings)
                     float cs = cos(uPhase * 0.4);
                     float sn = sin(uPhase * 0.4);
                     float bestD = 999.0;
@@ -671,28 +804,27 @@ internal object UnifiedGlShaders {
                     float scan = 0.86 + 0.14 * sin(uv.y * uResolution.y * 0.75);
                     vec3 greenCol = (vec3(0.72, 0.96, 0.79) * core + vec3(0.0, 1.0, 0.40) * halo) * scan;
 
-                    // Red kick-only CRT phosphor beam with identical scanline & halo characteristics
-                    float kickAmp = smoothstep(0.02, 0.18, clamp(uKick, 0.0, 1.0));
-                    vec3 redCol = vec3(0.0);
+                    // Red kick explosion rings: start small & expand outward on each kick beat
                     float kCore = 0.0;
                     float kHalo = 0.0;
-                    if (kickAmp > 0.005) {
-                        float kickBestD = 999.0;
-                        float kickScale = (0.14 + 0.25 * clamp(uKick, 0.0, 1.0)) * min(uIntensity, 1.35);
-                        float kRot = -uPhase * 0.55;
-                        float kcs = cos(kRot);
-                        float ksn = sin(kRot);
-                        for (int k = 0; k < 24; k++) {
-                            float ang = (float(k) / 24.0) * TAU;
-                            float modR = kickScale * (1.0 + 0.18 * clamp(uKick, 0.0, 1.0) * sin(ang * 3.0 + uPhase * 2.8));
-                            vec2 rawPt = vec2(cos(ang) * modR, sin(ang) * modR * 0.92);
-                            vec2 kPt = vec2(rawPt.x * kcs - rawPt.y * ksn, rawPt.x * ksn + rawPt.y * kcs);
-                            kickBestD = min(kickBestD, length(centered - kPt));
+                    float minDim = min(aspect, 1.0);
+                    float kRot = -uPhase * 0.55;
+                    for (int r = 0; r < 3; r++) {
+                        float ringR = (r == 0) ? uKickRingR.x : ((r == 1) ? uKickRingR.y : uKickRingR.z);
+                        float ringA = (r == 0) ? uKickRingA.x : ((r == 1) ? uKickRingA.y : uKickRingA.z);
+                        if (ringA > 0.005 && ringR > 0.002) {
+                            float ang = atan(centered.y, centered.x) - kRot - float(r) * 1.1;
+                            float wobble = 1.0 + 0.12 * ringA * sin(ang * 3.0 + uPhase * 2.8);
+                            float targetR = ringR * minDim * min(uIntensity, 1.35) * wobble;
+                            float ellipD = length(vec2(centered.x, centered.y / 0.92));
+                            float rd = abs(ellipD - targetR);
+                            kCore += exp(-rd * 145.0) * ringA;
+                            kHalo += exp(-rd * 30.0) * (0.42 + uGlow * 0.45) * ringA;
                         }
-                        kCore = exp(-kickBestD * 145.0) * kickAmp;
-                        kHalo = exp(-kickBestD * 32.0) * (0.45 + uGlow * 0.45) * kickAmp;
-                        redCol = (vec3(1.0, 0.72, 0.68) * kCore + vec3(1.0, 0.14, 0.08) * kHalo) * scan;
                     }
+                    kCore = clamp(kCore, 0.0, 1.35);
+                    kHalo = clamp(kHalo, 0.0, 1.35);
+                    vec3 redCol = (vec3(1.0, 0.72, 0.68) * kCore + vec3(1.0, 0.14, 0.08) * kHalo) * scan;
                     col = greenCol + redCol;
                     alpha = clamp(core + halo + kCore + kHalo, 0.0, 1.0);
                 } else if (uStyleIndex == 9) {
@@ -740,8 +872,9 @@ internal object UnifiedGlShaders {
                     float bezelHalfW = colW * 0.5 + bezelPad;
                     float bezelHalfH = halfH + bezelPad;
                     float segs = 16.0;
-                    vec3 blueDeep = vec3(0.05, 0.43, 1.0);
-                    vec3 blueBright = vec3(0.16, 0.71, 0.96);
+                    // Blue LEDs 50% darker
+                    vec3 blueDeep = vec3(0.025, 0.215, 0.50);
+                    vec3 blueBright = vec3(0.08, 0.355, 0.48);
                     vec3 redBright = vec3(1.0, 0.16, 0.29);
 
                     for (int ch = 0; ch < 2; ch++) {
@@ -782,15 +915,16 @@ internal object UnifiedGlShaders {
                                     }
                                     bool isRed = sid >= 14.0;
                                     vec3 ac = isRed ? redBright : mix(blueDeep, blueBright, sid / 14.0);
-                                    vec3 dimCol = (isRed ? vec3(0.28, 0.05, 0.09) : vec3(0.05, 0.14, 0.27)) * 0.55;
+                                    vec3 dimCol = (isRed ? vec3(0.28, 0.05, 0.09) : vec3(0.025, 0.07, 0.135)) * 0.55;
                                     vec2 cellUv = vec2(bp.x / max(0.001, colW * 0.5), (fract(normY * segs) - 0.5) / 0.34);
                                     float mesh = 0.85 + 0.15 * cos(cellUv.x * PI * 4.0) * cos(cellUv.y * PI * 2.0);
                                     float lensCore = exp(-dot(cellUv, cellUv) * 1.9);
                                     float rimDark = 1.0 - smoothstep(0.74, 1.0, max(abs(cellUv.x), abs(cellUv.y))) * 0.35;
-                                    vec3 litRgb = mix(ac, vec3(1.0), lensCore * 0.54) * mesh * rimDark;
+                                    float coreBlend = isRed ? 0.54 : 0.34;
+                                    vec3 litRgb = mix(ac, vec3(1.0), lensCore * coreBlend) * mesh * rimDark;
                                     col = mix(dimCol * mesh * rimDark, litRgb, litWeight);
                                     if (litWeight > 0.04) {
-                                        col += ac * (0.26 + uGlow * 0.36) * max(uStereo3d, 0.45) * litWeight;
+                                        col += ac * (0.20 + uGlow * 0.28) * max(uStereo3d, 0.45) * litWeight;
                                     }
                                     alpha = 0.98;
                                 }
@@ -815,8 +949,9 @@ internal object UnifiedGlShaders {
                     float bezelHalfW = meterHalfW + bezelPad;
                     float bezelHalfH = rowH * 0.5 + bezelPad;
                     float segs = 18.0;
-                    vec3 blueDeep = vec3(0.05, 0.43, 1.0);
-                    vec3 blueBright = vec3(0.16, 0.71, 0.96);
+                    // Blue LEDs 50% darker
+                    vec3 blueDeep = vec3(0.025, 0.215, 0.50);
+                    vec3 blueBright = vec3(0.08, 0.355, 0.48);
                     vec3 redBright = vec3(1.0, 0.16, 0.29);
 
                     for (int ch = 0; ch < 2; ch++) {
@@ -858,15 +993,16 @@ internal object UnifiedGlShaders {
                                     }
                                     bool isRed = sid >= 16.0;
                                     vec3 ac = isRed ? redBright : mix(blueDeep, blueBright, sid / 16.0);
-                                    vec3 dimCol = (isRed ? vec3(0.28, 0.05, 0.09) : vec3(0.05, 0.14, 0.27)) * 0.55;
+                                    vec3 dimCol = (isRed ? vec3(0.28, 0.05, 0.09) : vec3(0.025, 0.07, 0.135)) * 0.55;
                                     vec2 cellUv = vec2((fract(normX * segs) - 0.5) / 0.36, bp.y / max(0.001, rowH * 0.5));
                                     float mesh = 0.85 + 0.15 * cos(cellUv.x * PI * 2.0) * cos(cellUv.y * PI * 3.0);
                                     float lensCore = exp(-dot(cellUv, cellUv) * 1.9);
                                     float rimDark = 1.0 - smoothstep(0.74, 1.0, max(abs(cellUv.x), abs(cellUv.y))) * 0.35;
-                                    vec3 litRgb = mix(ac, vec3(1.0), lensCore * 0.54) * mesh * rimDark;
+                                    float coreBlend = isRed ? 0.54 : 0.34;
+                                    vec3 litRgb = mix(ac, vec3(1.0), lensCore * coreBlend) * mesh * rimDark;
                                     col = mix(dimCol * mesh * rimDark, litRgb, litWeight);
                                     if (litWeight > 0.04) {
-                                        col += ac * (0.26 + uGlow * 0.36) * max(uStereo3d, 0.45) * litWeight;
+                                        col += ac * (0.20 + uGlow * 0.28) * max(uStereo3d, 0.45) * litWeight;
                                     }
                                     alpha = 0.98;
                                 }
@@ -897,8 +1033,10 @@ internal object UnifiedGlShaders {
                         float fullLit = floor(exactLit);
                         float fracLit = smoothstep(0.0, 1.0, clamp(exactLit - fullLit, 0.0, 1.0));
                         float pkIdx = floor(pk * 19.0);
-                        vec3 ac = ch == 0 ? vec3(0.11, 0.93, 0.66) : vec3(1.0, 0.68, 0.17);
-                        vec3 offC = ch == 0 ? vec3(0.055, 0.29, 0.22) : vec3(0.35, 0.22, 0.05);
+                        // 50% darker physical LED colors
+                        vec3 ac = ch == 0 ? vec3(0.055, 0.465, 0.33) : vec3(0.50, 0.34, 0.085);
+                        vec3 offC = ch == 0 ? vec3(0.028, 0.145, 0.11) : vec3(0.175, 0.11, 0.025);
+                        vec3 rimCol = ch == 0 ? vec3(0.04, 0.11, 0.085) : vec3(0.13, 0.09, 0.035);
 
                         for (int i = 0; i < 20; i++) {
                             float fi = float(i);
@@ -908,17 +1046,31 @@ internal object UnifiedGlShaders {
                             float fillB = fi < fullLit ? 1.0 : (abs(fi - fullLit) < 0.2 ? fracLit : 0.0);
                             float pkB = (pk > 0.015 && abs(fi - pkIdx) < 0.2) ? smoothstep(0.015, 0.07, pk) : 0.0;
                             float b = max(fillB, pkB);
-                            float d = length(p - vec2(cx, cy));
+                            vec2 dp = p - vec2(cx, cy);
+                            float d = length(dp);
+                            // 3D socket shadow + bezel rim
+                            float bezelMask = 1.0 - smoothstep(dotR * 1.02, dotR * 1.18, d);
+                            vec2 shDp = dp - vec2(dotR * 0.08, -dotR * 0.12);
+                            float shMask = (1.0 - smoothstep(dotR * 1.05, dotR * 1.24, length(shDp))) * 0.55;
+                            // Offset upper-left specular dome for 3D LED bulb shape
+                            vec2 specDp = dp - vec2(-dotR * 0.30, dotR * 0.32);
+                            float specD = length(specDp) / max(1e-5, dotR);
+                            float bodyMask = 1.0 - smoothstep(dotR * 0.86, dotR * 1.02, d);
+                            float domeShade = clamp(1.0 - specD * 0.65, 0.32, 1.0);
+                            float specDot = exp(-specD * specD * 7.5);
                             if (b > 0.04) {
-                                float halo = exp(-d * d / max(1e-6, dotR * dotR * (1.8 + uGlow * 1.4))) * (0.68 * b);
-                                float body = 1.0 - smoothstep(dotR * 0.78, dotR * 1.05, d);
-                                float core = exp(-d * d / max(1e-6, dotR * dotR * 0.34)) * b;
-                                vec3 dotRgb = mix(ac, vec3(1.0), core * 0.92);
-                                col += dotRgb * body * b + ac * halo;
-                                alpha = max(alpha, clamp(body + halo, 0.0, 1.0));
+                                // Tiny tight glow halo immediately around each lit LED
+                                float halo = exp(-d * d / max(1e-6, dotR * dotR * (0.68 + uGlow * 0.30))) * (0.36 * b);
+                                vec3 bulbCol = mix(offC, ac, b) * domeShade + vec3(0.58) * specDot * b;
+                                vec3 px = mix(rimCol, bulbCol, bodyMask);
+                                col = mix(col, px, max(bezelMask, bodyMask));
+                                col += ac * halo;
+                                alpha = max(alpha, clamp(max(shMask, max(bezelMask, bodyMask)) + halo, 0.0, 1.0));
                             } else {
-                                float offMask = (1.0 - smoothstep(dotR * 0.80, dotR * 1.05, d)) * 0.56;
-                                col += offC * offMask;
+                                vec3 unlitBulb = offC * (0.45 + 0.55 * domeShade) + vec3(0.10) * specDot;
+                                vec3 px = mix(rimCol * 0.90, unlitBulb, bodyMask);
+                                float offMask = max(shMask, max(bezelMask * 0.85, bodyMask * 0.82));
+                                col = mix(col, px, clamp(offMask, 0.0, 1.0));
                                 alpha = max(alpha, offMask);
                             }
                         }

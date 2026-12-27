@@ -373,13 +373,19 @@ private fun computeArtworkSolverUvRect(
     val isFramedArtStyle = style == VisualizerStyle.STEREO_NEON_DOTS ||
         style == VisualizerStyle.STEREO_LED_VERTICAL ||
         style == VisualizerStyle.STEREO_LED_HORIZONTAL ||
-        style == VisualizerStyle.STEREO_VFD_TAPE
+        style == VisualizerStyle.STEREO_VFD_TAPE ||
+        style == VisualizerStyle.WINAMP_PEAK ||
+        style == VisualizerStyle.PARTICLE_CONSTELLATION ||
+        style == VisualizerStyle.PSYCHEDELIC_PLASMA
     if (isSplitVu || isFramedArtStyle) {
         val rect = when (style) {
             VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(stageWidth, stageHeight, artAspect)
             VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(stageWidth, stageHeight, artAspect)
             VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(stageWidth, stageHeight, artAspect)
             VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(stageWidth, stageHeight, artAspect)
+            VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(stageWidth, stageHeight, artAspect)
+            VisualizerStyle.PARTICLE_CONSTELLATION,
+            VisualizerStyle.PSYCHEDELIC_PLASMA -> computeOrbitCenterArtRect(stageWidth, stageHeight, artAspect)
             else -> StereoTiltMath.computeTvCenterAlbumRect(stageWidth, stageHeight, artAspect)
         }
         val uMin = (rect.left / stageWidth).coerceIn(0.05f, 0.90f)

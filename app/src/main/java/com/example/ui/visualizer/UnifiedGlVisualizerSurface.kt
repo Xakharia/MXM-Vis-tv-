@@ -382,6 +382,7 @@ private class UnifiedGlRenderThread(
     private val bloomPipeline = GlBloomPipeline()
     private val adaptiveQuality = DepthAdaptiveQuality()
     private val glStereoBallistics = StereoMeterBallistics()
+    private val crtKickRingState = CrtKickRingState()
     private var lastBallisticsStyle: VisualizerStyle? = null
 
     @Volatile
@@ -448,6 +449,10 @@ private class UnifiedGlRenderThread(
     private var stHighlightLoc = -1
     private var stRainbowLoc = -1
     private var stStemLevelsLoc = -1
+    private var stLayerModeLoc = -1
+    private var stDrumsLoc = -1
+    private var stKickRingRLoc = -1
+    private var stKickRingALoc = -1
 
     // 3D Analog Stereo Dial + Needle + Dynamic Tilting Shadow Shaders (styles 17..18)
     private var stereoDialTexId = 0
@@ -591,6 +596,7 @@ private class UnifiedGlRenderThread(
                         lastPresentNs = 0L
                         adaptiveQuality.reset()
                         glStereoBallistics.reset()
+                        crtKickRingState.reset()
                     }
                 }
                 if (!running) break
@@ -714,6 +720,10 @@ private class UnifiedGlRenderThread(
         stHighlightLoc = GLES20.glGetUniformLocation(stageProgramId, "uHighlight")
         stRainbowLoc = GLES20.glGetUniformLocation(stageProgramId, "uRainbowPrism")
         stStemLevelsLoc = GLES20.glGetUniformLocation(stageProgramId, "uStemLevels")
+        stLayerModeLoc = GLES20.glGetUniformLocation(stageProgramId, "uLayerMode")
+        stDrumsLoc = GLES20.glGetUniformLocation(stageProgramId, "uDrums")
+        stKickRingRLoc = GLES20.glGetUniformLocation(stageProgramId, "uKickRingR")
+        stKickRingALoc = GLES20.glGetUniformLocation(stageProgramId, "uKickRingA")
 
         val placeholder = GlUtils.createPlaceholderBitmap()
         GlUtils.uploadBitmapToTexture(albumTextureId, placeholder)
@@ -866,6 +876,7 @@ private class UnifiedGlRenderThread(
         val style = snap.config.activeStyle
         if (lastBallisticsStyle != style) {
             glStereoBallistics.reset()
+            crtKickRingState.reset()
             lastBallisticsStyle = style
         }
 
@@ -908,12 +919,34 @@ private class UnifiedGlRenderThread(
 
         // Optional album art backdrop inside GL (fit-to-screen, centered, 0%..100%)
         val isSplitVu = style == VisualizerStyle.VFD_STEREO_VU || style == VisualizerStyle.GOLD_WATTS_VU
+        val isOrbitLayeredArtStyle = style == VisualizerStyle.PARTICLE_CONSTELLATION ||
+            style == VisualizerStyle.PSYCHEDELIC_PLASMA
         val isFramedArtStyle = style == VisualizerStyle.STEREO_NEON_DOTS ||
             style == VisualizerStyle.STEREO_LED_VERTICAL ||
             style == VisualizerStyle.STEREO_LED_HORIZONTAL ||
-            style == VisualizerStyle.STEREO_VFD_TAPE
-        val isCenteredArtStyle = isSplitVu || isFramedArtStyle
+            style == VisualizerStyle.STEREO_VFD_TAPE ||
+            style == VisualizerStyle.WINAMP_PEAK
+        val isCenteredArtStyle = isSplitVu || isFramedArtStyle || isOrbitLayeredArtStyle
         val artAlpha = snap.config.effectiveAlbumArtVisibility
+
+        fun drawPositionedAlbumArt(centerRect: androidx.compose.ui.geometry.Rect, alpha: Float) {
+            val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
+            val scaleY = (centerRect.height / h.toFloat()).coerceIn(0.05f, 1f)
+            val centerUvX = centerRect.center.x / w.toFloat()
+            val centerUvY = 1f - (centerRect.center.y / h.toFloat())
+            val offsetX = (centerUvX - 0.5f) / scaleX
+            val offsetY = (centerUvY - 0.5f) / scaleY
+            GLES20.glUseProgram(blitProgramId)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
+            GLES20.glUniform1i(blitTexLoc, 0)
+            GLES20.glUniform1f(blitAlphaLoc, alpha)
+            GLES20.glUniform2f(blitScaleLoc, scaleX, scaleY)
+            GLES20.glUniform2f(blitOffsetLoc, offsetX, offsetY)
+            GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        }
+
         if (!isCenteredArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
             val viewAspect = w.toFloat() / h.toFloat().coerceAtLeast(1f)
             val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
@@ -935,23 +968,10 @@ private class UnifiedGlRenderThread(
                 VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(w.toFloat(), h.toFloat(), artAspect)
                 VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(w.toFloat(), h.toFloat(), artAspect)
                 VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(w.toFloat(), h.toFloat(), artAspect)
+                VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(w.toFloat(), h.toFloat(), artAspect)
                 else -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), artAspect)
             }
-            val scaleX = (centerRect.width / w.toFloat()).coerceIn(0.05f, 1f)
-            val scaleY = (centerRect.height / h.toFloat()).coerceIn(0.05f, 1f)
-            val centerUvX = centerRect.center.x / w.toFloat()
-            val centerUvY = 1f - (centerRect.center.y / h.toFloat())
-            val offsetX = (centerUvX - 0.5f) / scaleX
-            val offsetY = (centerUvY - 0.5f) / scaleY
-            GLES20.glUseProgram(blitProgramId)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, albumTextureId)
-            GLES20.glUniform1i(blitTexLoc, 0)
-            GLES20.glUniform1f(blitAlphaLoc, artAlpha)
-            GLES20.glUniform2f(blitScaleLoc, scaleX, scaleY)
-            GLES20.glUniform2f(blitOffsetLoc, offsetX, offsetY)
-            GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            drawPositionedAlbumArt(centerRect, artAlpha)
         }
 
         val stereo3d = style.isStereoMeter && snap.config.stereo3dDepthEnabled && tiltAllowed && depth3dAllowed
@@ -981,6 +1001,8 @@ private class UnifiedGlRenderThread(
             )
         } else if (!style.isVideoBackground && !style.isDepthFamily) {
             uploadAudioFrameToTexture(audioFrame, peaks)
+            val isFastStereoLed = style == VisualizerStyle.STEREO_LED_VERTICAL ||
+                style == VisualizerStyle.STEREO_LED_HORIZONTAL
             val stereoPeak = if (style.isStereoMeter) {
                 updateStereoPeakState(
                     frame = audioFrame,
@@ -988,48 +1010,97 @@ private class UnifiedGlRenderThread(
                     intensity = baseIntensity,
                     isGlowPass = false,
                     dtSec = dtSec,
-                    ballistics = glStereoBallistics
+                    ballistics = glStereoBallistics,
+                    fastRelease = isFastStereoLed
                 )
             } else null
 
-            GLES20.glUseProgram(stageProgramId)
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, audioTextureId)
-            GLES20.glUniform1i(stAudioTexLoc, 0)
-            GLES20.glUniform1i(stStyleLoc, style.index)
-            GLES20.glUniform1f(stPhaseLoc, snap.phase)
-            GLES20.glUniform1f(stBassLoc, audioFrame.bass.coerceIn(0f, 1f))
-            GLES20.glUniform1f(stMidLoc, audioFrame.mid.coerceIn(0f, 1f))
-            GLES20.glUniform1f(stTrebleLoc, audioFrame.treble.coerceIn(0f, 1f))
-            GLES20.glUniform1f(stBeatLoc, audioFrame.beatIntensity.coerceIn(0f, 1f))
-            if (stKickLoc >= 0) {
-                GLES20.glUniform1f(stKickLoc, audioFrame.kick.coerceIn(0f, 1f))
+            if (style == VisualizerStyle.CRT_PHOSPHOR) {
+                crtKickRingState.step(audioFrame.kick, audioFrame.kickCount, dtSec)
             }
-            GLES20.glUniform1f(stIntensityLoc, baseIntensity)
-            GLES20.glUniform1f(stFreqTiltLoc, snap.config.frequencyTilt.coerceIn(-1f, 1f))
-            GLES20.glUniform1f(stGlowLoc, snap.config.glowBlur.coerceIn(0f, 1f))
-            GLES20.glUniform1f(stStereo3dLoc, if (stereo3d) 1f else 0f)
-            GLES20.glUniform1f(stLeftLvlLoc, stereoPeak?.left ?: audioFrame.leftLevel)
-            GLES20.glUniform1f(stRightLvlLoc, stereoPeak?.right ?: audioFrame.rightLevel)
-            GLES20.glUniform1f(stLeftPkLoc, stereoPeak?.leftPeak ?: audioFrame.leftLevel)
-            GLES20.glUniform1f(stRightPkLoc, stereoPeak?.rightPeak ?: audioFrame.rightLevel)
-            GLES20.glUniform2f(stResLoc, w.toFloat(), h.toFloat())
-            GLES20.glUniform2f(stStereoTiltLoc, yawRad, pitchRad)
-            GLES20.glUniform2f(stShadowOffLoc, shOffX, shOffY)
-            GLES20.glUniform3f(stPrimaryLoc, snap.primaryRed, snap.primaryGreen, snap.primaryBlue)
-            GLES20.glUniform3f(stSecondaryLoc, snap.secondaryRed, snap.secondaryGreen, snap.secondaryBlue)
-            GLES20.glUniform3f(stTertiaryLoc, snap.tertiaryRed, snap.tertiaryGreen, snap.tertiaryBlue)
-            GLES20.glUniform3f(stHighlightLoc, snap.highlightRed, snap.highlightGreen, snap.highlightBlue)
-            GLES20.glUniform1i(
-                stRainbowLoc,
-                if (snap.config.colorScheme == VisualizerColorScheme.RAINBOW_PRISM && !style.isReactiveStemStyle) 1 else 0
-            )
-            if (stStemLevelsLoc >= 0) {
-                val stems = computeReactiveStemLevels(audioFrame, snap.config)
-                GLES20.glUniform4f(stStemLevelsLoc, stems.bass, stems.snare, stems.hiHat, stems.vocal)
+
+            fun uploadStageUniforms(layerMode: Int) {
+                GLES20.glUseProgram(stageProgramId)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, audioTextureId)
+                GLES20.glUniform1i(stAudioTexLoc, 0)
+                GLES20.glUniform1i(stStyleLoc, style.index)
+                GLES20.glUniform1f(stPhaseLoc, snap.phase)
+                GLES20.glUniform1f(stBassLoc, audioFrame.bass.coerceIn(0f, 1f))
+                GLES20.glUniform1f(stMidLoc, audioFrame.mid.coerceIn(0f, 1f))
+                GLES20.glUniform1f(stTrebleLoc, audioFrame.treble.coerceIn(0f, 1f))
+                GLES20.glUniform1f(stBeatLoc, audioFrame.beatIntensity.coerceIn(0f, 1f))
+                if (stKickLoc >= 0) {
+                    GLES20.glUniform1f(stKickLoc, audioFrame.kick.coerceIn(0f, 1f))
+                }
+                GLES20.glUniform1f(stIntensityLoc, baseIntensity)
+                GLES20.glUniform1f(stFreqTiltLoc, snap.config.frequencyTilt.coerceIn(-1f, 1f))
+                GLES20.glUniform1f(stGlowLoc, snap.config.glowBlur.coerceIn(0f, 1f))
+                GLES20.glUniform1f(stStereo3dLoc, if (stereo3d) 1f else 0f)
+                GLES20.glUniform1f(stLeftLvlLoc, stereoPeak?.left ?: audioFrame.leftLevel)
+                GLES20.glUniform1f(stRightLvlLoc, stereoPeak?.right ?: audioFrame.rightLevel)
+                GLES20.glUniform1f(stLeftPkLoc, stereoPeak?.leftPeak ?: audioFrame.leftLevel)
+                GLES20.glUniform1f(stRightPkLoc, stereoPeak?.rightPeak ?: audioFrame.rightLevel)
+                GLES20.glUniform2f(stResLoc, w.toFloat(), h.toFloat())
+                GLES20.glUniform2f(stStereoTiltLoc, yawRad, pitchRad)
+                GLES20.glUniform2f(stShadowOffLoc, shOffX, shOffY)
+                GLES20.glUniform3f(stPrimaryLoc, snap.primaryRed, snap.primaryGreen, snap.primaryBlue)
+                GLES20.glUniform3f(stSecondaryLoc, snap.secondaryRed, snap.secondaryGreen, snap.secondaryBlue)
+                GLES20.glUniform3f(stTertiaryLoc, snap.tertiaryRed, snap.tertiaryGreen, snap.tertiaryBlue)
+                GLES20.glUniform3f(stHighlightLoc, snap.highlightRed, snap.highlightGreen, snap.highlightBlue)
+                GLES20.glUniform1i(
+                    stRainbowLoc,
+                    if (snap.config.colorScheme == VisualizerColorScheme.RAINBOW_PRISM && !style.isReactiveStemStyle) 1 else 0
+                )
+                if (stStemLevelsLoc >= 0) {
+                    val stems = computeReactiveStemLevels(audioFrame, snap.config)
+                    GLES20.glUniform4f(stStemLevelsLoc, stems.bass, stems.snare, stems.hiHat, stems.vocal)
+                }
+                if (stLayerModeLoc >= 0) {
+                    GLES20.glUniform1i(stLayerModeLoc, layerMode)
+                }
+                if (stDrumsLoc >= 0) {
+                    val kickLevel = maxOf(audioFrame.kick, audioFrame.bass * 0.25f).coerceIn(0f, 1f)
+                    val snareLevel = maxOf(audioFrame.snare, audioFrame.mid * 0.20f).coerceIn(0f, 1f)
+                    val hatLevel = maxOf(audioFrame.hat, audioFrame.treble * 0.22f).coerceIn(0f, 1f)
+                    GLES20.glUniform3f(stDrumsLoc, kickLevel, snareLevel, hatLevel)
+                }
+                if (stKickRingRLoc >= 0 && stKickRingALoc >= 0) {
+                    GLES20.glUniform3f(
+                        stKickRingRLoc,
+                        crtKickRingState.radii[0],
+                        crtKickRingState.radii[1],
+                        crtKickRingState.radii[2]
+                    )
+                    GLES20.glUniform3f(
+                        stKickRingALoc,
+                        crtKickRingState.alphas[0],
+                        crtKickRingState.alphas[1],
+                        crtKickRingState.alphas[2]
+                    )
+                }
             }
-            GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+
+            if (isOrbitLayeredArtStyle && artAlpha > 0.005f && hasAlbumTexture) {
+                // 1) Back orbit layer (z < 0, behind centered album artwork)
+                uploadStageUniforms(layerMode = 1)
+                GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+
+                // 2) Centered album artwork
+                val artAspect = albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+                val centerRect = computeOrbitCenterArtRect(w.toFloat(), h.toFloat(), artAspect)
+                drawPositionedAlbumArt(centerRect, artAlpha)
+
+                // 3) Front orbit layer (z >= 0, in front of centered album artwork)
+                uploadStageUniforms(layerMode = 2)
+                GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            } else {
+                uploadStageUniforms(layerMode = 0)
+                GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            }
 
             // Crisp cached static channel labels & dB scale overlay for stereo meter styles 18..19
             if (style == VisualizerStyle.STEREO_NEON_DOTS ||

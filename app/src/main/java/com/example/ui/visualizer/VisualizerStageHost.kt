@@ -252,14 +252,19 @@ fun VisualizerStageHost(
             else -> {
                 val isSplitVuStyle = config.activeStyle == VisualizerStyle.VFD_STEREO_VU ||
                     config.activeStyle == VisualizerStyle.GOLD_WATTS_VU
+                val isOrbitLayeredArtStyle = config.activeStyle == VisualizerStyle.PARTICLE_CONSTELLATION ||
+                    config.activeStyle == VisualizerStyle.PSYCHEDELIC_PLASMA
                 val isFramedArtStyle = config.activeStyle == VisualizerStyle.STEREO_NEON_DOTS ||
                     config.activeStyle == VisualizerStyle.STEREO_LED_VERTICAL ||
                     config.activeStyle == VisualizerStyle.STEREO_LED_HORIZONTAL ||
-                    config.activeStyle == VisualizerStyle.STEREO_VFD_TAPE
-                val isCenteredArtStyle = isSplitVuStyle || isFramedArtStyle
+                    config.activeStyle == VisualizerStyle.STEREO_VFD_TAPE ||
+                    config.activeStyle == VisualizerStyle.WINAMP_PEAK
+                val isCenteredArtStyle = isSplitVuStyle || isFramedArtStyle || isOrbitLayeredArtStyle
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val splitVu = isSplitVuStyle
                     val artAlpha = config.effectiveAlbumArtVisibility
+                    val calG = if (needsNonDepthGravity) readGravity() else CalibratedGravity()
+
                     if (!isCenteredArtStyle && artAlpha > 0.005f && albumBitmap != null) {
                         Image(
                             bitmap = albumBitmap.asImageBitmap(),
@@ -271,66 +276,126 @@ fun VisualizerStageHost(
                         )
                     }
 
-                    val calG = if (needsNonDepthGravity) readGravity() else CalibratedGravity()
-                    VisualizerCanvas(
-                        frameProvider = frameProvider,
-                        config = config,
-                        phaseProvider = phaseProvider,
-                        peaks = peaks,
-                        albumPrimary = albumColors.first,
-                        albumSecondary = albumColors.second,
-                        albumBitmap = albumBitmap,
-                        gravityX = calG.gx,
-                        gravityY = calG.gy,
-                        isTvHost = isTvHost,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    if (isCenteredArtStyle && albumBitmap != null && !albumBitmap.isRecycled &&
-                        (splitVu || artAlpha > 0.005f)
-                    ) {
+                    if (isOrbitLayeredArtStyle && artAlpha > 0.005f && albumBitmap != null && !albumBitmap.isRecycled) {
+                        // 1) Back orbit layer (behind centered album art)
+                        VisualizerCanvas(
+                            frameProvider = frameProvider,
+                            config = config,
+                            phaseProvider = phaseProvider,
+                            peaks = peaks,
+                            albumPrimary = albumColors.first,
+                            albumSecondary = albumColors.second,
+                            albumBitmap = albumBitmap,
+                            gravityX = calG.gx,
+                            gravityY = calG.gy,
+                            isTvHost = isTvHost,
+                            layerMode = 1,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // 2) Centered album artwork
                         val density = LocalDensity.current
                         val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
-                        val centerRect = when (config.activeStyle) {
-                            VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(
-                                width = constraints.maxWidth.toFloat(),
-                                height = constraints.maxHeight.toFloat(),
-                                artworkAspect = artAspect
-                            )
-                            VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(
-                                width = constraints.maxWidth.toFloat(),
-                                height = constraints.maxHeight.toFloat(),
-                                artworkAspect = artAspect
-                            )
-                            VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(
-                                width = constraints.maxWidth.toFloat(),
-                                height = constraints.maxHeight.toFloat(),
-                                artworkAspect = artAspect
-                            )
-                            VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(
-                                width = constraints.maxWidth.toFloat(),
-                                height = constraints.maxHeight.toFloat(),
-                                artworkAspect = artAspect
-                            )
-                            else -> StereoTiltMath.computeTvCenterAlbumRect(
-                                width = constraints.maxWidth.toFloat(),
-                                height = constraints.maxHeight.toFloat(),
-                                artworkAspect = artAspect
-                            )
-                        }
-                        val leftDp = with(density) { centerRect.left.toDp() }
-                        val topDp = with(density) { centerRect.top.toDp() }
-                        val widthDp = with(density) { centerRect.width.toDp() }
-                        val heightDp = with(density) { centerRect.height.toDp() }
+                        val centerRect = computeOrbitCenterArtRect(
+                            width = constraints.maxWidth.toFloat(),
+                            height = constraints.maxHeight.toFloat(),
+                            artworkAspect = artAspect
+                        )
                         Image(
                             bitmap = albumBitmap.asImageBitmap(),
                             contentDescription = "Album artwork",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .offset(x = leftDp, y = topDp)
-                                .size(width = widthDp, height = heightDp)
-                                .alpha(if (splitVu) 1f else artAlpha)
+                                .offset(
+                                    x = with(density) { centerRect.left.toDp() },
+                                    y = with(density) { centerRect.top.toDp() }
+                                )
+                                .size(
+                                    width = with(density) { centerRect.width.toDp() },
+                                    height = with(density) { centerRect.height.toDp() }
+                                )
+                                .alpha(artAlpha)
                         )
+                        // 3) Front orbit layer (in front of centered album art)
+                        VisualizerCanvas(
+                            frameProvider = frameProvider,
+                            config = config,
+                            phaseProvider = phaseProvider,
+                            peaks = peaks,
+                            albumPrimary = albumColors.first,
+                            albumSecondary = albumColors.second,
+                            albumBitmap = albumBitmap,
+                            gravityX = calG.gx,
+                            gravityY = calG.gy,
+                            isTvHost = isTvHost,
+                            layerMode = 2,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        VisualizerCanvas(
+                            frameProvider = frameProvider,
+                            config = config,
+                            phaseProvider = phaseProvider,
+                            peaks = peaks,
+                            albumPrimary = albumColors.first,
+                            albumSecondary = albumColors.second,
+                            albumBitmap = albumBitmap,
+                            gravityX = calG.gx,
+                            gravityY = calG.gy,
+                            isTvHost = isTvHost,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        if ((isSplitVuStyle || isFramedArtStyle) && albumBitmap != null && !albumBitmap.isRecycled &&
+                            (splitVu || artAlpha > 0.005f)
+                        ) {
+                            val density = LocalDensity.current
+                            val artAspect = albumBitmap.width.toFloat() / albumBitmap.height.toFloat().coerceAtLeast(1f)
+                            val centerRect = when (config.activeStyle) {
+                                VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(
+                                    width = constraints.maxWidth.toFloat(),
+                                    height = constraints.maxHeight.toFloat(),
+                                    artworkAspect = artAspect
+                                )
+                                VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(
+                                    width = constraints.maxWidth.toFloat(),
+                                    height = constraints.maxHeight.toFloat(),
+                                    artworkAspect = artAspect
+                                )
+                                VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(
+                                    width = constraints.maxWidth.toFloat(),
+                                    height = constraints.maxHeight.toFloat(),
+                                    artworkAspect = artAspect
+                                )
+                                VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(
+                                    width = constraints.maxWidth.toFloat(),
+                                    height = constraints.maxHeight.toFloat(),
+                                    artworkAspect = artAspect
+                                )
+                                VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(
+                                    width = constraints.maxWidth.toFloat(),
+                                    height = constraints.maxHeight.toFloat(),
+                                    artworkAspect = artAspect
+                                )
+                                else -> StereoTiltMath.computeTvCenterAlbumRect(
+                                    width = constraints.maxWidth.toFloat(),
+                                    height = constraints.maxHeight.toFloat(),
+                                    artworkAspect = artAspect
+                                )
+                            }
+                            val leftDp = with(density) { centerRect.left.toDp() }
+                            val topDp = with(density) { centerRect.top.toDp() }
+                            val widthDp = with(density) { centerRect.width.toDp() }
+                            val heightDp = with(density) { centerRect.height.toDp() }
+                            Image(
+                                bitmap = albumBitmap.asImageBitmap(),
+                                contentDescription = "Album artwork",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .offset(x = leftDp, y = topDp)
+                                    .size(width = widthDp, height = heightDp)
+                                    .alpha(if (splitVu) 1f else artAlpha)
+                            )
+                        }
                     }
                 }
             }

@@ -81,6 +81,7 @@ fun VisualizerCanvas(
     gravityX: Float = 0f,
     gravityY: Float = 0f,
     isTvHost: Boolean = false,
+    layerMode: Int = 0,
     modifier: Modifier = Modifier
 ) {
     if (config.activeStyle.isVideoBackground || config.activeStyle.isDepthFamily) {
@@ -90,6 +91,7 @@ fun VisualizerCanvas(
     val glow = config.glowBlur.coerceIn(0f, 1f)
     val albumImageBitmap = remember(albumBitmap) { albumBitmap?.asImageBitmap() }
     val stereoBallistics = remember { StereoMeterBallistics() }
+    val crtKickRings = remember { CrtKickRingState() }
     val frameDtHolder = remember { FloatArray(1) { 1f / 60f } }
     Box(modifier = modifier) {
         if (glow > 0.02f) {
@@ -113,6 +115,8 @@ fun VisualizerCanvas(
                     gravityY = gravityY,
                     dtSec = frameDtHolder[0],
                     stereoBallistics = stereoBallistics,
+                    crtKickRings = crtKickRings,
+                    layerMode = layerMode,
                     isTvHost = isTvHost
                 )
             }
@@ -133,8 +137,12 @@ fun VisualizerCanvas(
             if (dt != null) {
                 frameDtHolder[0] = dt
             }
+            val curFrame = frameProvider()
+            if (config.activeStyle == VisualizerStyle.CRT_PHOSPHOR) {
+                crtKickRings.step(curFrame.kick, curFrame.kickCount, frameDtHolder[0])
+            }
             renderVisualizerFrame(
-                frame = frameProvider(),
+                frame = curFrame,
                 config = config,
                 phase = phaseProvider(),
                 peaks = peaks,
@@ -146,6 +154,8 @@ fun VisualizerCanvas(
                 gravityY = gravityY,
                 dtSec = frameDtHolder[0],
                 stereoBallistics = stereoBallistics,
+                crtKickRings = crtKickRings,
+                layerMode = layerMode,
                 isTvHost = isTvHost
             )
         }
@@ -478,6 +488,8 @@ internal fun DrawScope.renderVisualizerFrame(
     gravityY: Float = 0f,
     dtSec: Float = 1f / 60f,
     stereoBallistics: StereoMeterBallistics? = null,
+    crtKickRings: CrtKickRingState? = null,
+    layerMode: Int = 0,
     isTvHost: Boolean = false
 ) {
     val rawPalette = resolveEffectiveVisualizerPalette(config, albumPrimary, albumSecondary)
@@ -545,10 +557,10 @@ internal fun DrawScope.renderVisualizerFrame(
         VisualizerStyle.LIQUID_CONTOUR -> drawLiquidContour(spec, palette, intensity, phase)
         VisualizerStyle.OSCILLOSCOPE -> drawOscilloscope(frame.waveform, palette, intensity, frame.beatIntensity)
         VisualizerStyle.RIBBON_FLOW -> drawRibbonFlow(spec, frame.waveform, palette, intensity, phase)
-        VisualizerStyle.PARTICLE_CONSTELLATION -> drawParticleConstellation(spec, palette, intensity, phase, frame.beatIntensity)
-        VisualizerStyle.PSYCHEDELIC_PLASMA -> drawPsychedelicPlasma(spec, palette, intensity, phase, frame.bass)
-        VisualizerStyle.WINAMP_PEAK -> drawWinampPeak(spec, peaks, palette, intensity)
-        VisualizerStyle.CRT_PHOSPHOR -> drawCrtPhosphor(frame.waveform, palette, intensity, phase, frame.kick)
+        VisualizerStyle.PARTICLE_CONSTELLATION -> drawParticleConstellation(spec, palette, intensity, phase, frame.beatIntensity, layerMode)
+        VisualizerStyle.PSYCHEDELIC_PLASMA -> drawPsychedelicPlasma(frame, palette, intensity, phase, layerMode)
+        VisualizerStyle.WINAMP_PEAK -> drawWinampPeak(spec, peaks, palette, intensity, glow)
+        VisualizerStyle.CRT_PHOSPHOR -> drawCrtPhosphor(frame.waveform, palette, intensity, phase, crtKickRings)
         VisualizerStyle.PIXEL_MATRIX -> drawPixelMatrix(spec, palette, intensity)
         VisualizerStyle.AUTO_MINIMAL -> drawAutoMinimal(frame, palette, intensity, phase)
         VisualizerStyle.STEREO_LED_VERTICAL -> drawStereoLedVertical(
@@ -923,31 +935,52 @@ private fun DrawScope.drawParticleConstellation(
     palette: VisualizerPalette,
     intensity: Float,
     phase: Float,
-    beat: Float
+    beat: Float,
+    layerMode: Int = 0
 ) {
-    val count = 28
+    val count = 20
     val pts = Array(count) { i ->
-        val mag = spec[(i * 2) % spec.size] * intensity
-        val rx = 0.5f + 0.42f * cos(phase * 0.4f + i * 1.37f)
-        val ry = 0.5f + 0.42f * sin(phase * 0.52f + i * 2.11f - mag * 0.6f)
+        val mag = spec[(i * 3) % spec.size] * intensity
+        val rx = 0.5f + 0.39f * cos(phase * 0.42f + i * 1.37f)
+        val ry = 0.5f + 0.37f * sin(phase * 0.54f + i * 2.11f - mag * 0.45f)
         Offset(rx * size.width, ry * size.height)
     }
-    val maxDist = min(size.width, size.height) * (0.28f + beat * 0.08f)
+    val nodeZ = FloatArray(count) { i ->
+        sin(phase * 0.48f + i * 1.73f + 0.35f * cos(i * 2.3f))
+    }
+    val maxDist = min(size.width, size.height) * (0.30f + beat * 0.08f)
     for (i in 0 until count) {
         for (j in i + 1 until count) {
+            val zMid = (nodeZ[i] + nodeZ[j]) * 0.5f
+            val lineInLayer = (layerMode == 0) ||
+                (layerMode == 1 && zMid < 0f) ||
+                (layerMode == 2 && zMid >= 0f)
+            if (!lineInLayer) continue
             val dx = pts[i].x - pts[j].x
             val dy = pts[i].y - pts[j].y
             val dist = kotlin.math.sqrt(dx * dx + dy * dy)
             if (dist < maxDist) {
-                val alpha = (1f - dist / maxDist) * 0.58f
+                val depthFade = 0.55f + 0.45f * (zMid * 0.5f + 0.5f)
+                val alpha = (1f - dist / maxDist) * 0.54f * depthFade
                 drawLine(palette.primary.copy(alpha = alpha), pts[i], pts[j], strokeWidth = 2f, cap = StrokeCap.Round)
             }
         }
-        val r = (5f + spec[(i * 2) % spec.size] * 12f * intensity).coerceAtLeast(3f)
+        val nz = nodeZ[i]
+        val inLayer = (layerMode == 0) ||
+            (layerMode == 1 && nz < 0f) ||
+            (layerMode == 2 && nz >= 0f)
+        if (!inLayer) continue
+        val depthScale = 0.72f + 0.38f * (nz * 0.5f + 0.5f)
+        val depthBright = 0.68f + 0.38f * (nz * 0.5f + 0.5f)
+        val r = ((5f + spec[(i * 3) % spec.size] * 12f * intensity) * depthScale).coerceAtLeast(3f)
         val nodeColor = lerp(palette.primary, palette.secondary, i.toFloat() / count)
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(palette.highlight.copy(alpha = 0.92f), nodeColor.copy(alpha = 0.55f), Color.Transparent),
+                listOf(
+                    palette.highlight.copy(alpha = (0.92f * depthBright).coerceIn(0f, 1f)),
+                    nodeColor.copy(alpha = (0.55f * depthBright).coerceIn(0f, 1f)),
+                    Color.Transparent
+                ),
                 center = pts[i],
                 radius = r * 1.45f
             ),

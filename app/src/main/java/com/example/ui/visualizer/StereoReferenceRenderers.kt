@@ -152,6 +152,172 @@ internal fun fitRectCenteredInBox(
     return androidx.compose.ui.geometry.Rect(left, top, left + drawW, top + drawH)
 }
 
+internal data class WinampPeakLayout(
+    val artLeft: Float,
+    val artTop: Float,
+    val artRight: Float,
+    val artBottom: Float,
+    val meterLeft: Float,
+    val meterTop: Float,
+    val meterRight: Float,
+    val meterBottom: Float,
+    val isPortrait: Boolean
+)
+
+/**
+ * Splits the stage cleanly so album artwork occupies 1/3 and the 2000s Peak Meter occupies
+ * the remaining 2/3 with an explicit gap so the two never collide.
+ */
+internal fun computeWinampPeakLayout(width: Float, height: Float): WinampPeakLayout {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val minDim = min(safeW, safeH)
+    val isPortrait = safeH > safeW
+    val pad = minDim * 0.03f
+    val gap = minDim * 0.03f
+    return if (isPortrait) {
+        val splitY = safeH / 3f
+        WinampPeakLayout(
+            artLeft = pad,
+            artTop = pad,
+            artRight = (safeW - pad).coerceAtLeast(pad + 1f),
+            artBottom = (splitY - gap * 0.5f).coerceAtLeast(pad + 1f),
+            meterLeft = pad,
+            meterTop = (splitY + gap * 0.5f).coerceAtMost(safeH - 2f),
+            meterRight = (safeW - pad).coerceAtLeast(pad + 1f),
+            meterBottom = (safeH * 0.94f).coerceAtLeast(splitY + gap * 0.5f + 1f),
+            isPortrait = true
+        )
+    } else {
+        val splitX = safeW / 3f
+        WinampPeakLayout(
+            artLeft = pad,
+            artTop = pad,
+            artRight = (splitX - gap * 0.5f).coerceAtLeast(pad + 1f),
+            artBottom = (safeH - pad).coerceAtLeast(pad + 1f),
+            meterLeft = (splitX + gap * 0.5f).coerceAtMost(safeW - 2f),
+            meterTop = safeH * 0.07f,
+            meterRight = (safeW - pad).coerceAtLeast(splitX + gap * 0.5f + 1f),
+            meterBottom = safeH * 0.93f,
+            isPortrait = false
+        )
+    }
+}
+
+internal fun computeWinampPeakArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val layout = computeWinampPeakLayout(width, height)
+    return fitRectCenteredInBox(
+        boxLeft = layout.artLeft,
+        boxTop = layout.artTop,
+        boxRight = layout.artRight,
+        boxBottom = layout.artBottom,
+        artworkAspect = artworkAspect
+    )
+}
+
+/**
+ * Centered artwork slot for 3D orbiting visualizers (Constellation & Chroma Plasma) where
+ * objects sweep both behind and in front of the album cover.
+ */
+internal fun computeOrbitCenterArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val isPortrait = safeH > safeW
+    val boxW = if (isPortrait) safeW * 0.56f else min(safeH * 0.52f, safeW * 0.34f)
+    val boxH = if (isPortrait) min(safeW * 0.56f, safeH * 0.42f) else safeH * 0.52f
+    val left = (safeW - boxW) * 0.5f
+    val top = (safeH - boxH) * 0.5f
+    return fitRectCenteredInBox(left, top, left + boxW, top + boxH, artworkAspect)
+}
+
+/**
+ * Tracks up to 3 overlapping expanding CRT kick explosion rings so each detected beat
+ * starts as a small ring and expands/explodes outward while fading out.
+ */
+internal class CrtKickRingState {
+    private val progress = FloatArray(3) { 1f }
+    private val strength = FloatArray(3) { 0f }
+    val radii = FloatArray(3) { 0f }
+    val alphas = FloatArray(3) { 0f }
+    private var nextSlot = 0
+    private var lastKickCount = -1
+    private var prevKick = 0f
+    private var sinceLastTriggerSec = 10f
+    private var lastStepNs = 0L
+
+    fun reset() {
+        for (i in 0..2) {
+            progress[i] = 1f
+            strength[i] = 0f
+            radii[i] = 0f
+            alphas[i] = 0f
+        }
+        nextSlot = 0
+        lastKickCount = -1
+        prevKick = 0f
+        sinceLastTriggerSec = 10f
+        lastStepNs = 0L
+    }
+
+    fun resolveCanvasDtSec(nowNs: Long): Float? {
+        if (lastStepNs == 0L) {
+            lastStepNs = nowNs
+            return 1f / 60f
+        }
+        val deltaNs = nowNs - lastStepNs
+        if (deltaNs in 0L until 2_000_000L) return null
+        lastStepNs = nowNs
+        return (deltaNs / 1_000_000_000f).coerceIn(0.002f, 0.08f)
+    }
+
+    fun step(kick: Float, kickCount: Int, dtSec: Float) {
+        val dt = dtSec.coerceIn(0.001f, 0.08f)
+        val clampedKick = kick.coerceIn(0f, 1f)
+        sinceLastTriggerSec += dt
+
+        val countTriggered = lastKickCount != -1 && kickCount != lastKickCount
+        val edgeTriggered = clampedKick >= 0.28f && prevKick < 0.28f && sinceLastTriggerSec >= 0.14f
+        if (countTriggered || edgeTriggered) {
+            progress[nextSlot] = 0f
+            strength[nextSlot] = clampedKick.coerceIn(0.65f, 1f)
+            nextSlot = (nextSlot + 1) % 3
+            sinceLastTriggerSec = 0f
+        }
+        lastKickCount = kickCount
+        prevKick = clampedKick
+
+        val durationSec = 0.44f
+        for (i in 0..2) {
+            val p = progress[i]
+            if (p < 1f) {
+                val np = (p + dt / durationSec).coerceIn(0f, 1f)
+                progress[i] = np
+                if (np >= 1f) {
+                    radii[i] = 0f
+                    alphas[i] = 0f
+                } else {
+                    val inv = 1f - np
+                    val eased = 1f - inv * inv
+                    // Start small (0.03) and expand/explode outward (0.57)
+                    radii[i] = 0.03f + eased * 0.54f
+                    alphas[i] = strength[i] * inv * (0.45f + 0.55f * inv)
+                }
+            } else {
+                radii[i] = 0f
+                alphas[i] = 0f
+            }
+        }
+    }
+}
+
 internal data class StereoVertLayout(
     val leftX: Float,
     val rightX: Float,
@@ -403,8 +569,10 @@ internal fun DrawScope.drawStereoNeonDots(
 
     val levels = floatArrayOf(stereo.left, stereo.right)
     val peakVals = floatArrayOf(stereo.leftPeak, stereo.rightPeak)
-    val activeColors = arrayOf(Color(0xFF1CEEA8), Color(0xFFFFAE2B))
-    val offColors = arrayOf(Color(0xFF0E4A39), Color(0xFF5A390C))
+    // 50% darker physical LED colors
+    val activeColors = arrayOf(Color(0xFF0E7754), Color(0xFF805716))
+    val offColors = arrayOf(Color(0xFF07251C), Color(0xFF2D1D06))
+    val bezelRimColors = arrayOf(Color(0xFF0B1C16), Color(0xFF211709))
     val colX = floatArrayOf(layout.leftCx, layout.rightCx)
 
     val parallaxX = if (stereo3dEnabled) gravityX.coerceIn(-1f, 1f) * minDim * 0.012f else 0f
@@ -414,6 +582,7 @@ internal fun DrawScope.drawStereoNeonDots(
         val cx = colX[ch] + parallaxX
         val activeCol = activeColors[ch]
         val offCol = offColors[ch]
+        val rimCol = bezelRimColors[ch]
 
         val litExact = levels[ch].coerceIn(0f, 1f) * dotCount
         val fullLit = floor(litExact).toInt().coerceIn(0, dotCount)
@@ -434,57 +603,96 @@ internal fun DrawScope.drawStereoNeonDots(
             }
             val pkBright = if (hasPk && i == pkIdx) ((pk - 0.015f) / 0.06f).coerceIn(0f, 1f) else 0f
             val bright = maxOf(fillBright, pkBright)
+            val center = Offset(cx, cy)
 
             if (isGlowPass) {
                 if (bright <= 0.04f) continue
-                val haloR = radius * (2.6f + glow * 0.8f)
+                // Tiny tight glow around each lit LED
+                val haloR = radius * (1.55f + glow * 0.35f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            activeCol.copy(alpha = (0.78f * bright).coerceIn(0f, 1f)),
-                            activeCol.copy(alpha = (0.28f * bright).coerceIn(0f, 0.7f)),
+                            activeCol.copy(alpha = (0.42f * bright).coerceIn(0f, 0.55f)),
+                            activeCol.copy(alpha = (0.14f * bright).coerceIn(0f, 0.28f)),
                             Color.Transparent
                         ),
-                        center = Offset(cx, cy),
+                        center = center,
                         radius = haloR
                     ),
                     radius = haloR,
-                    center = Offset(cx, cy)
+                    center = center
                 )
             } else {
+                // Dark outer recessed socket bezel giving each LED a physical 3D housing
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    radius = radius * 1.18f,
+                    center = Offset(cx + radius * 0.08f, cy + radius * 0.12f)
+                )
+                drawCircle(
+                    color = rimCol.copy(alpha = 0.92f),
+                    radius = radius * 1.10f,
+                    center = center
+                )
+
+                val highlightCenter = Offset(cx - radius * 0.30f, cy - radius * 0.32f)
                 if (bright > 0.04f) {
-                    val outerHaloR = radius * 2.15f
+                    // Subtle tight glow halo immediately around each lit LED bulb
+                    val outerHaloR = radius * (1.42f + glow * 0.25f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                activeCol.copy(alpha = (0.48f * bright).coerceIn(0f, 0.85f)),
-                                activeCol.copy(alpha = (0.14f * bright).coerceIn(0f, 0.4f)),
+                                activeCol.copy(alpha = (0.36f * bright).coerceIn(0f, 0.50f)),
+                                activeCol.copy(alpha = (0.09f * bright).coerceIn(0f, 0.20f)),
                                 Color.Transparent
                             ),
-                            center = Offset(cx, cy),
+                            center = center,
                             radius = outerHaloR
                         ),
                         radius = outerHaloR,
-                        center = Offset(cx, cy)
+                        center = center
                     )
+                    // 3D domed LED bulb body with offset upper-left specular highlight
+                    val bulbBase = lerp(offCol, activeCol, bright)
+                    val bulbShadow = bulbBase.copy(
+                        red = bulbBase.red * 0.36f,
+                        green = bulbBase.green * 0.36f,
+                        blue = bulbBase.blue * 0.36f,
+                        alpha = 1f
+                    )
+                    val bulbSpec = lerp(activeCol, Color.White, 0.68f * bright)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.96f * bright + 0.04f),
-                                lerp(offCol, activeCol, bright),
-                                activeCol.copy(alpha = 0.85f * bright)
-                            ),
-                            center = Offset(cx, cy),
-                            radius = radius
+                            colors = listOf(bulbSpec, bulbBase, bulbShadow),
+                            center = highlightCenter,
+                            radius = radius * 1.25f
                         ),
                         radius = radius,
-                        center = Offset(cx, cy)
+                        center = center
+                    )
+                    // Crisp tiny glossy dome highlight dot
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.55f * bright),
+                        radius = radius * 0.26f,
+                        center = highlightCenter
                     )
                 } else {
+                    // Unlit 3D concave/domed LED lens
+                    val offShadow = offCol.copy(
+                        red = offCol.red * 0.40f,
+                        green = offCol.green * 0.40f,
+                        blue = offCol.blue * 0.40f,
+                        alpha = 0.85f
+                    )
+                    val offSpec = lerp(offCol, Color.White, 0.16f).copy(alpha = 0.72f)
                     drawCircle(
-                        color = offCol.copy(alpha = 0.56f),
+                        brush = Brush.radialGradient(
+                            colors = listOf(offSpec, offCol.copy(alpha = 0.78f), offShadow),
+                            center = highlightCenter,
+                            radius = radius * 1.25f
+                        ),
                         radius = radius,
-                        center = Offset(cx, cy)
+                        center = center
                     )
                 }
             }

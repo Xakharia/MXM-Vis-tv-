@@ -19,33 +19,65 @@ import kotlin.math.min
 import kotlin.math.sin
 
 internal fun DrawScope.drawPsychedelicPlasma(
-    spec: FloatArray,
+    frame: AudioAnalysisFrame,
     palette: VisualizerPalette,
     intensity: Float,
     phase: Float,
-    bass: Float
+    layerMode: Int = 0
 ) {
-    val blobs = 6
-    val maxR = min(size.width, size.height) * 0.45f
-    for (i in 0 until blobs) {
-        val a = phase * (0.6f + i * 0.15f) + i * 1.1f
-        val cx = size.width * 0.5f + cos(a) * size.width * 0.22f
-        val cy = size.height * 0.5f + sin(a * 1.3f) * size.height * 0.22f
-        val mag = spec[(i * 9) % spec.size] * intensity
-        val r = maxR * (0.45f + mag * 0.5f + bass * 0.25f)
-        val c = when (i % 3) {
-            0 -> palette.primary
-            1 -> palette.secondary
-            else -> palette.tertiary
-        }
+    // 3 distinct drum plasmas: 0 = Kick, 1 = Snare, 2 = Hi-Hat, spaced 120 deg apart with clear gaps
+    val minDim = min(size.width, size.height)
+    val isPortrait = size.height > size.width
+    val orbitRx = size.width * (if (isPortrait) 0.31f else 0.30f)
+    val orbitRy = size.height * (if (isPortrait) 0.29f else 0.29f)
+    val centerX = size.width * 0.5f
+    val centerY = size.height * 0.5f
+    val drumLevels = floatArrayOf(
+        maxOf(frame.kick, frame.bass * 0.25f).coerceIn(0f, 1f),
+        maxOf(frame.snare, frame.mid * 0.20f).coerceIn(0f, 1f),
+        maxOf(frame.hat, frame.treble * 0.22f).coerceIn(0f, 1f)
+    )
+    val colors = arrayOf(palette.primary, palette.secondary, palette.tertiary)
+    val tau = (PI * 2.0).toFloat()
+
+    for (i in 0 until 3) {
+        val ang = phase * 0.50f + i * (tau / 3f)
+        val nz = sin(phase * 0.44f + i * (tau / 3f))
+        val inLayer = (layerMode == 0) ||
+            (layerMode == 1 && nz < 0f) ||
+            (layerMode == 2 && nz >= 0f)
+        if (!inLayer) continue
+
+        val drumE = drumLevels[i]
+        val cx = centerX + cos(ang) * orbitRx
+        val cy = centerY + sin(ang) * orbitRy
+        val depthScale = 0.78f + 0.30f * (nz * 0.5f + 0.5f)
+        val depthBright = 0.72f + 0.32f * (nz * 0.5f + 0.5f)
+        val r = minDim * (0.082f + drumE * 0.072f) * depthScale * (0.85f + 0.15f * intensity.coerceAtMost(1.5f))
+        val c = colors[i]
+        val energyAlpha = ((0.44f + drumE * 0.52f) * depthBright).coerceIn(0.20f, 0.96f)
+        val orbCenter = Offset(cx, cy)
+
+        // Compact distinct plasma orb with glowing core + wispy ring shell
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(c.copy(alpha = 0.55f), Color.Transparent),
-                center = Offset(cx, cy),
-                radius = r
+                colors = listOf(
+                    palette.highlight.copy(alpha = (energyAlpha * 0.78f).coerceIn(0f, 0.95f)),
+                    c.copy(alpha = energyAlpha),
+                    c.copy(alpha = energyAlpha * 0.28f),
+                    Color.Transparent
+                ),
+                center = orbCenter,
+                radius = r * 1.15f
             ),
-            radius = r,
-            center = Offset(cx, cy)
+            radius = r * 1.15f,
+            center = orbCenter
+        )
+        drawCircle(
+            color = c.copy(alpha = (0.24f + drumE * 0.46f) * depthBright),
+            radius = r * 0.86f,
+            center = orbCenter,
+            style = Stroke(width = (r * 0.12f).coerceAtLeast(1.8f))
         )
     }
 }
@@ -54,37 +86,108 @@ internal fun DrawScope.drawWinampPeak(
     spec: FloatArray,
     peaks: FloatArray,
     palette: VisualizerPalette,
-    intensity: Float
+    intensity: Float,
+    glow: Float = 0.35f
 ) {
-    val cols = 24
+    val layout = computeWinampPeakLayout(size.width, size.height)
+    val meterW = (layout.meterRight - layout.meterLeft).coerceAtLeast(16f)
+    val meterH = (layout.meterBottom - layout.meterTop).coerceAtLeast(16f)
+
+    // Subtle recessed dark rack panel backing for the 2/3 meter area
+    drawRoundRect(
+        color = Color(0xFF050706).copy(alpha = 0.42f),
+        topLeft = Offset(layout.meterLeft, layout.meterTop),
+        size = Size(meterW, meterH),
+        cornerRadius = CornerRadius(6f, 6f)
+    )
+
+    val cols = 22
     val segs = 16
-    val gapX = size.width * 0.01f
-    val colW = (size.width - gapX * (cols + 1)) / cols
-    val gapY = 3f
-    val totalH = size.height * 0.86f
-    val segH = (totalH - gapY * segs) / segs
-    val baseY = size.height * 0.93f
-    val pillRadius = CornerRadius(min(colW, segH) * 0.42f, min(colW, segH) * 0.42f)
+    val cellW = meterW / cols
+    val cellH = meterH / segs
+    val boxW = cellW * 0.78f
+    val boxH = cellH * 0.68f
+    val insetX = (cellW - boxW) * 0.5f
+    val insetY = (cellH - boxH) * 0.5f
+    val boxRadius = CornerRadius(min(boxW, boxH) * 0.16f, min(boxW, boxH) * 0.16f)
+
+    val darkGreen = Color(0xFF005C29)
+    val amber = Color(0xFFC28A05)
+    val red = Color(0xFFD62905)
 
     for (c in 0 until cols) {
         val bin = (c * spec.size) / cols
         val level = ((spec[bin] * intensity).coerceIn(0f, 1f) * segs).toInt()
-        val peakSeg = ((peaks[bin].coerceIn(0f, 1f)) * (segs - 1)).toInt()
-        val x = gapX + c * (colW + gapX)
+        val peakVal = peaks[bin].coerceIn(0f, 1f)
+        val peakSeg = (peakVal * (segs - 1)).toInt()
+        val x = layout.meterLeft + c * cellW + insetX
         for (s in 0 until segs) {
-            val y = baseY - (s + 1) * (segH + gapY)
+            val y = layout.meterBottom - (s + 1) * cellH + insetY
             val segColor = when {
-                s >= 13 -> Color(0xFFFF3D00)
-                s >= 9 -> Color(0xFFFFC400)
-                else -> Color(0xFF00E676)
+                s >= 13 -> red
+                s >= 9 -> amber
+                else -> darkGreen
             }
-            val active = s < level || s == peakSeg
-            drawRoundRect(
-                color = if (active) segColor else segColor.copy(alpha = 0.1f),
-                topLeft = Offset(x, y),
-                size = Size(colW, segH),
-                cornerRadius = pillRadius
-            )
+            val active = s < level || (peakVal > 0.02f && s == peakSeg)
+            if (active) {
+                // Subtle minimum glow right around each turned-on 3D LED box
+                val glowPad = min(boxW, boxH) * (0.28f + glow * 0.18f)
+                drawRoundRect(
+                    color = segColor.copy(alpha = (0.28f + glow * 0.16f).coerceIn(0.24f, 0.48f)),
+                    topLeft = Offset(x - glowPad * 0.5f, y - glowPad * 0.5f),
+                    size = Size(boxW + glowPad, boxH + glowPad),
+                    cornerRadius = CornerRadius(boxRadius.x + glowPad * 0.35f)
+                )
+                // 3D beveled LED box face
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            lerp(segColor, Color.White, 0.24f),
+                            segColor,
+                            segColor.copy(
+                                red = segColor.red * 0.52f,
+                                green = segColor.green * 0.52f,
+                                blue = segColor.blue * 0.52f
+                            )
+                        ),
+                        startY = y,
+                        endY = y + boxH
+                    ),
+                    topLeft = Offset(x, y),
+                    size = Size(boxW, boxH),
+                    cornerRadius = boxRadius
+                )
+                // Top-left crisp highlight lip
+                drawLine(
+                    color = Color.White.copy(alpha = 0.26f),
+                    start = Offset(x + 1.5f, y + 1.2f),
+                    end = Offset(x + boxW - 1.5f, y + 1.2f),
+                    strokeWidth = 1.2f
+                )
+                // Dark recessed 3D outer rim
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.46f),
+                    topLeft = Offset(x, y),
+                    size = Size(boxW, boxH),
+                    cornerRadius = boxRadius,
+                    style = Stroke(width = 1.1f)
+                )
+            } else {
+                // Unlit recessed 3D LED socket
+                drawRoundRect(
+                    color = segColor.copy(alpha = 0.12f),
+                    topLeft = Offset(x, y),
+                    size = Size(boxW, boxH),
+                    cornerRadius = boxRadius
+                )
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.34f),
+                    topLeft = Offset(x, y),
+                    size = Size(boxW, boxH),
+                    cornerRadius = boxRadius,
+                    style = Stroke(width = 1f)
+                )
+            }
         }
     }
 }
@@ -94,7 +197,7 @@ internal fun DrawScope.drawCrtPhosphor(
     palette: VisualizerPalette,
     intensity: Float,
     phase: Float,
-    kick: Float = 0f
+    kickRings: CrtKickRingState? = null
 ) {
     val center = Offset(size.width / 2f, size.height / 2f)
     val scale = min(size.width, size.height) * 0.42f * intensity
@@ -129,48 +232,52 @@ internal fun DrawScope.drawCrtPhosphor(
         style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 
-    // Matching red kick-only CRT phosphor beam sharing the same scanline look
-    val clampedKick = kick.coerceIn(0f, 1f)
-    val kickAmp = ((clampedKick - 0.02f) / 0.16f).coerceIn(0f, 1f)
-    if (kickAmp > 0.005f) {
-        val kickPath = Path()
-        val kickScale = min(size.width, size.height) * (0.14f + 0.25f * clampedKick) * intensity.coerceAtMost(1.35f)
+    // Red expanding kick explosion rings: start small & explode outward on each beat
+    if (kickRings != null) {
+        val minDim = min(size.width, size.height)
         val kRot = -phase * 0.55f
         val kcs = cos(kRot)
         val ksn = sin(kRot)
         val segs = 28
-        var kPrevX = 0f
-        var kPrevY = 0f
-        var kFirstX = 0f
-        var kFirstY = 0f
-        for (k in 0..segs) {
-            val ang = (k.toFloat() / segs) * (Math.PI * 2.0).toFloat()
-            val modR = kickScale * (1f + 0.18f * clampedKick * sin(ang * 3f + phase * 2.8f))
-            val rx = cos(ang) * modR
-            val ry = sin(ang) * modR * 0.92f
-            val px = center.x + (rx * kcs - ry * ksn)
-            val py = center.y + (rx * ksn + ry * kcs)
-            if (k == 0) {
-                kickPath.moveTo(px, py)
-                kFirstX = px
-                kFirstY = py
-            } else {
-                kickPath.quadraticTo(kPrevX, kPrevY, (kPrevX + px) * 0.5f, (kPrevY + py) * 0.5f)
+        for (r in 0..2) {
+            val ringR = kickRings.radii[r]
+            val ringA = kickRings.alphas[r]
+            if (ringA <= 0.005f || ringR <= 0.002f) continue
+            val kickPath = Path()
+            val baseR = minDim * ringR * intensity.coerceAtMost(1.35f)
+            var kPrevX = 0f
+            var kPrevY = 0f
+            var kFirstX = 0f
+            var kFirstY = 0f
+            for (k in 0..segs) {
+                val ang = (k.toFloat() / segs) * (Math.PI * 2.0).toFloat()
+                val modR = baseR * (1f + 0.12f * ringA * sin(ang * 3f + phase * 2.8f + r * 1.1f))
+                val rx = cos(ang) * modR
+                val ry = sin(ang) * modR * 0.92f
+                val px = center.x + (rx * kcs - ry * ksn)
+                val py = center.y + (rx * ksn + ry * kcs)
+                if (k == 0) {
+                    kickPath.moveTo(px, py)
+                    kFirstX = px
+                    kFirstY = py
+                } else {
+                    kickPath.quadraticTo(kPrevX, kPrevY, (kPrevX + px) * 0.5f, (kPrevY + py) * 0.5f)
+                }
+                kPrevX = px
+                kPrevY = py
             }
-            kPrevX = px
-            kPrevY = py
+            kickPath.quadraticTo(kPrevX, kPrevY, kFirstX, kFirstY)
+            drawPath(
+                kickPath,
+                color = Color(0xFFFF2414).copy(alpha = 0.38f * ringA),
+                style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                kickPath,
+                color = Color(0xFFFFB8AE).copy(alpha = ringA),
+                style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
         }
-        kickPath.quadraticTo(kPrevX, kPrevY, kFirstX, kFirstY)
-        drawPath(
-            kickPath,
-            color = Color(0xFFFF2414).copy(alpha = 0.38f * kickAmp),
-            style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        drawPath(
-            kickPath,
-            color = Color(0xFFFFB8AE).copy(alpha = kickAmp),
-            style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
     }
 
     // Soft scanline vignette over both phosphor beams
@@ -350,7 +457,8 @@ internal class StereoMeterBallistics {
         frame: AudioAnalysisFrame,
         intensity: Float,
         dtSec: Float,
-        advanceState: Boolean = true
+        advanceState: Boolean = true,
+        fastRelease: Boolean = false
     ): StereoLevels {
         if (!advanceState) {
             lastPeakLevels?.let { return it }
@@ -371,33 +479,38 @@ internal class StereoMeterBallistics {
             else -> (rightRaw * 48f - 48f).coerceIn(-60f, 0f)
         }
 
-        // Crisp hardware LED response: instant attack and very quick turn-off when volume drops
+        // Crisp hardware LED response; fastRelease snaps Stereo LED bars down even faster on volume drops
         val dt = dtSec.coerceIn(0.001f, 0.08f)
-        val atk = 1f - kotlin.math.exp(-36f * dt)
-        val rel = 1f - kotlin.math.exp(-36f * dt)
-        val dbAlpha = 1f - kotlin.math.exp(-22f * dt)
+        val atkRate = if (fastRelease) 42f else 36f
+        val relRate = if (fastRelease) 65f else 36f
+        val atk = 1f - kotlin.math.exp(-atkRate * dt)
+        val rel = 1f - kotlin.math.exp(-relRate * dt)
+        val dbAlpha = 1f - kotlin.math.exp(-(if (fastRelease) 30f else 22f) * dt)
+        val zeroThresh = if (fastRelease) 0.022f else 0.015f
+        val holdSec = if (fastRelease) 0.045f else 0.09f
+        val peakDropPerSec = if (fastRelease) 3.2f else 1.75f
 
         leftLed = (leftLed + (leftRaw - leftLed) * (if (leftRaw >= leftLed) atk else rel)).coerceIn(0f, 1f)
         rightLed = (rightLed + (rightRaw - rightLed) * (if (rightRaw >= rightLed) atk else rel)).coerceIn(0f, 1f)
-        if (leftRaw < leftLed && leftLed < 0.015f) leftLed = 0f
-        if (rightRaw < rightLed && rightLed < 0.015f) rightLed = 0f
+        if (leftRaw < leftLed && leftLed < zeroThresh) leftLed = 0f
+        if (rightRaw < rightLed && rightLed < zeroThresh) rightLed = 0f
 
         if (leftRaw >= leftPeakHold) {
             leftPeakHold = leftRaw
-            leftHoldTimerSec = 0.09f
+            leftHoldTimerSec = holdSec
         } else if (leftHoldTimerSec > 0f) {
             leftHoldTimerSec = (leftHoldTimerSec - dt).coerceAtLeast(0f)
         } else {
-            leftPeakHold = (leftPeakHold - 1.75f * dt).coerceAtLeast(leftLed).coerceIn(0f, 1f)
+            leftPeakHold = (leftPeakHold - peakDropPerSec * dt).coerceAtLeast(leftLed).coerceIn(0f, 1f)
         }
 
         if (rightRaw >= rightPeakHold) {
             rightPeakHold = rightRaw
-            rightHoldTimerSec = 0.09f
+            rightHoldTimerSec = holdSec
         } else if (rightHoldTimerSec > 0f) {
             rightHoldTimerSec = (rightHoldTimerSec - dt).coerceAtLeast(0f)
         } else {
-            rightPeakHold = (rightPeakHold - 1.75f * dt).coerceAtLeast(rightLed).coerceIn(0f, 1f)
+            rightPeakHold = (rightPeakHold - peakDropPerSec * dt).coerceAtLeast(rightLed).coerceIn(0f, 1f)
         }
 
         leftPeakDbSmooth = (leftPeakDbSmooth + (leftDbRaw - leftPeakDbSmooth) * dbAlpha).coerceIn(-60f, 0f)
@@ -542,10 +655,11 @@ internal fun updateStereoPeakState(
     intensity: Float,
     isGlowPass: Boolean,
     dtSec: Float = 1f / 60f,
-    ballistics: StereoMeterBallistics? = null
+    ballistics: StereoMeterBallistics? = null,
+    fastRelease: Boolean = false
 ): StereoLevels {
     if (ballistics != null) {
-        return ballistics.stepPeak(frame, intensity, dtSec, advanceState = !isGlowPass)
+        return ballistics.stepPeak(frame, intensity, dtSec, advanceState = !isGlowPass, fastRelease = fastRelease)
     }
     val scale = intensity.coerceIn(0.3f, 2.15f)
     val isUnity = kotlin.math.abs(scale - 1.0f) < 0.02f
@@ -589,10 +703,13 @@ internal fun updateStereoPeakState(
 
     val dt = dtSec.coerceIn(0.001f, 0.08f)
     if (!isGlowPass) {
-        peaks[64] = if (leftRaw >= peaks[64]) leftRaw else (peaks[64] - 1.75f * dt).coerceAtLeast(leftRaw)
-        peaks[65] = if (rightRaw >= peaks[65]) rightRaw else (peaks[65] - 1.75f * dt).coerceAtLeast(rightRaw)
-        val atk = 1f - kotlin.math.exp(-36f * dt)
-        val rel = 1f - kotlin.math.exp(-36f * dt)
+        val dropRate = if (fastRelease) 3.2f else 1.75f
+        val relRate = if (fastRelease) 65f else 36f
+        val atkRate = if (fastRelease) 42f else 36f
+        peaks[64] = if (leftRaw >= peaks[64]) leftRaw else (peaks[64] - dropRate * dt).coerceAtLeast(leftRaw)
+        peaks[65] = if (rightRaw >= peaks[65]) rightRaw else (peaks[65] - dropRate * dt).coerceAtLeast(rightRaw)
+        val atk = 1f - kotlin.math.exp(-atkRate * dt)
+        val rel = 1f - kotlin.math.exp(-relRate * dt)
         peaks[66] = (peaks[66] + (leftRaw - peaks[66]) * (if (leftRaw >= peaks[66]) atk else rel)).coerceIn(0f, 1f)
         peaks[67] = (peaks[67] + (rightRaw - peaks[67]) * (if (rightRaw >= peaks[67]) atk else rel)).coerceIn(0f, 1f)
     }
@@ -769,7 +886,7 @@ internal fun DrawScope.drawStereoLedVertical(
     dtSec: Float = 1f / 60f,
     ballistics: StereoMeterBallistics? = null
 ) {
-    val stereo = updateStereoPeakState(frame, peaks, intensity, isGlowPass, dtSec, ballistics)
+    val stereo = updateStereoPeakState(frame, peaks, intensity, isGlowPass, dtSec, ballistics, fastRelease = true)
     val segCount = 16
     val redLedStart = segCount - 2 // Top 2 LEDs in red (-6 dB .. 0 dB at 3 dB/LED)
 
@@ -797,9 +914,10 @@ internal fun DrawScope.drawStereoLedVertical(
     val dbs = floatArrayOf(stereo.leftDb, stereo.rightDb)
     val labels = arrayOf("L", "R")
 
-    val blueBright = Color(0xFF29B6F6)
-    val blueDeep = Color(0xFF0D6EFF)
-    val blueOff = Color(0xFF0D2345).copy(alpha = 0.34f)
+    // Blue LEDs 50% darker
+    val blueBright = Color(0xFF155B7B)
+    val blueDeep = Color(0xFF073780)
+    val blueOff = Color(0xFF071223).copy(alpha = 0.34f)
     val redBright = Color(0xFFFF2A4B)
     val redOff = Color(0xFF470C16).copy(alpha = 0.34f)
 
@@ -882,7 +1000,9 @@ internal fun DrawScope.drawStereoLedVertical(
                 ledBright = ledBright,
                 glow = glow,
                 isGlowPass = isGlowPass,
-                horizontalMesh = false
+                horizontalMesh = false,
+                coreWhiteBlend = if (isRedZone) 0.58f else 0.32f,
+                glowScale = if (isRedZone) 1f else 0.72f
             )
         }
 
@@ -918,7 +1038,7 @@ internal fun DrawScope.drawStereoLedHorizontal(
     dtSec: Float = 1f / 60f,
     ballistics: StereoMeterBallistics? = null
 ) {
-    val stereo = updateStereoPeakState(frame, peaks, intensity, isGlowPass, dtSec, ballistics)
+    val stereo = updateStereoPeakState(frame, peaks, intensity, isGlowPass, dtSec, ballistics, fastRelease = true)
     val segCount = 18
     val redLedStart = segCount - 2 // Top (rightmost) 2 LEDs in red
 
@@ -946,9 +1066,10 @@ internal fun DrawScope.drawStereoLedHorizontal(
     val dbs = floatArrayOf(stereo.leftDb, stereo.rightDb)
     val labels = arrayOf("L", "R")
 
-    val blueBright = Color(0xFF29B6F6)
-    val blueDeep = Color(0xFF0D6EFF)
-    val blueOff = Color(0xFF0D2345).copy(alpha = 0.34f)
+    // Blue LEDs 50% darker
+    val blueBright = Color(0xFF155B7B)
+    val blueDeep = Color(0xFF073780)
+    val blueOff = Color(0xFF071223).copy(alpha = 0.34f)
     val redBright = Color(0xFFFF2A4B)
     val redOff = Color(0xFF470C16).copy(alpha = 0.34f)
 
@@ -1031,7 +1152,9 @@ internal fun DrawScope.drawStereoLedHorizontal(
                 ledBright = ledBright,
                 glow = glow,
                 isGlowPass = isGlowPass,
-                horizontalMesh = true
+                horizontalMesh = true,
+                coreWhiteBlend = if (isRedZone) 0.58f else 0.32f,
+                glowScale = if (isRedZone) 1f else 0.72f
             )
         }
 
