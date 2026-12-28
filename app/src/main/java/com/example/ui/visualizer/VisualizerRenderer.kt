@@ -172,7 +172,7 @@ fun smoothAudioFrame(
     target: AudioAnalysisFrame,
     dtSec: Float
 ): AudioAnalysisFrame {
-    val dt = dtSec.coerceIn(0.001f, 0.06f)
+    val dt = dtSec.coerceIn(0.001f, 0.35f)
     val attackSpec = 1f - exp(-24f * dt)
     val releaseSpec = 1f - exp(-10.5f * dt)
     val waveRate = 1f - exp(-22f * dt)

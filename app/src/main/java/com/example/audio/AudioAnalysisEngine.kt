@@ -66,6 +66,27 @@ class AudioAnalysisEngine(private val context: Context) {
 
     fun hasPlaybackCapturePermission(): Boolean = mediaProjection != null && _hasActiveProjection.value
 
+    fun isSourceActivelyCapturing(source: AudioInputSource, externalSessionId: Int = 0): Boolean =
+        synchronized(captureLock) {
+            if (_activeSource.value != source) return false
+            when (source) {
+                AudioInputSource.PLAYBACK_CAPTURE -> {
+                    _hasActiveProjection.value &&
+                        captureJob?.isActive == true &&
+                        audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                }
+                AudioInputSource.MICROPHONE -> {
+                    captureJob?.isActive == true &&
+                        audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                }
+                AudioInputSource.EXTERNAL_SESSION -> {
+                    captureJob?.isActive == true && visualizer != null
+                }
+                AudioInputSource.LOCAL_FILE,
+                AudioInputSource.REMOTE_STREAM -> true
+            }
+        }
+
     fun submitInternalPcm(pcm: ShortArray, length: Int, channels: Int = 1) {
         if (_activeSource.value == AudioInputSource.LOCAL_FILE ||
             _activeSource.value == AudioInputSource.REMOTE_STREAM

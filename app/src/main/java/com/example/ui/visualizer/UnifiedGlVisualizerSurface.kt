@@ -612,7 +612,7 @@ private class UnifiedGlRenderThread(
                 if (!running) break
 
                 val frameStartNs = System.nanoTime()
-                val dtSec = ((frameStartNs - lastTickNs) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+                val dtSec = ((frameStartNs - lastTickNs) / 1_000_000_000f).coerceIn(0.001f, 0.35f)
                 lastTickNs = frameStartNs
 
                 val snap = snapshotProvider()

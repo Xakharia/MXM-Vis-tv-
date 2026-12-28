@@ -86,6 +86,7 @@ class PhoneRemoteClient(
     @Volatile private var activePingSentMs: Long = 0L
     @Volatile private var activeUploadJob: Job? = null
     @Volatile private var activeVideoUploadJob: Job? = null
+    @Volatile private var activeArtworkUploadJob: Job? = null
     @Volatile private var reconnectAttempt: Int = 0
     private var heartbeatJob: Job? = null
     private var reconnectJob: Job? = null
@@ -305,27 +306,52 @@ class PhoneRemoteClient(
     }
 
     // ---- HTTP Uploads (streaming & resumable) ----
-    fun uploadArtwork(trackId: String, bitmap: Bitmap) {
-        val host = currentHost ?: return
-        val token = currentToken ?: return
-        scope.launch {
-            val jpeg = encodeArtworkJpeg(bitmap) ?: return@launch
-            if (jpeg.size > RemoteConstants.MAX_ARTWORK_BYTES) return@launch
+    fun uploadArtwork(trackId: String, bitmap: Bitmap, onResult: (Boolean) -> Unit = {}) {
+        val host = currentHost ?: run {
+            onResult(false)
+            return
+        }
+        val token = currentToken ?: run {
+            onResult(false)
+            return
+        }
+        activeArtworkUploadJob?.cancel()
+        activeArtworkUploadJob = scope.launch {
+            val jpeg = encodeArtworkJpeg(bitmap)
+            if (jpeg == null || jpeg.size > RemoteConstants.MAX_ARTWORK_BYTES) {
+                Log.w(TAG, "Artwork encode failed or exceeded limit (${jpeg?.size ?: 0} bytes) for $trackId")
+                onResult(false)
+                return@launch
+            }
             val url = "http://$host:$currentPort/art/$trackId"
-            val body = object : RequestBody() {
-                override fun contentType() = "image/jpeg".toMediaType()
-                override fun contentLength() = jpeg.size.toLong()
-                override fun writeTo(sink: BufferedSink) {
-                    sink.write(jpeg)
+            var uploaded = false
+            for (attempt in 0..1) {
+                if (!isActive) return@launch
+                val body = object : RequestBody() {
+                    override fun contentType() = "image/jpeg".toMediaType()
+                    override fun contentLength() = jpeg.size.toLong()
+                    override fun writeTo(sink: BufferedSink) {
+                        sink.write(jpeg)
+                    }
+                }
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .put(body)
+                    .build()
+                val ok = runCatching {
+                    httpClient.newCall(req).execute().use { resp -> resp.isSuccessful }
+                }.getOrDefault(false)
+                if (ok) {
+                    uploaded = true
+                    break
+                }
+                if (attempt == 0) {
+                    delay(350L)
                 }
             }
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $token")
-                .put(body)
-                .build()
-            runCatching {
-                httpClient.newCall(req).execute().use { /* done */ }
+            if (isActive) {
+                onResult(uploaded)
             }
         }
     }
@@ -450,7 +476,7 @@ class PhoneRemoteClient(
     private fun encodeArtworkJpeg(bitmap: Bitmap): ByteArray? {
         return runCatching {
             val longest = max(bitmap.width, bitmap.height)
-            val scaled = if (longest > RemoteConstants.MAX_ARTWORK_DIM_PX && longest > 0) {
+            var scaled = if (longest > RemoteConstants.MAX_ARTWORK_DIM_PX && longest > 0) {
                 val ratio = RemoteConstants.MAX_ARTWORK_DIM_PX.toFloat() / longest.toFloat()
                 Bitmap.createScaledBitmap(
                     bitmap,
@@ -468,7 +494,20 @@ class PhoneRemoteClient(
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                 result = out.toByteArray()
                 quality -= 10
-            } while (result.size > RemoteConstants.TARGET_ARTWORK_BYTES && quality >= 45)
+            } while (result.size > RemoteConstants.TARGET_ARTWORK_BYTES && quality >= 25)
+            // Fallback downscale if still over the transfer limit
+            if (result.size > RemoteConstants.MAX_ARTWORK_BYTES && max(scaled.width, scaled.height) > 512) {
+                val ratio = 512f / max(scaled.width, scaled.height).toFloat()
+                scaled = Bitmap.createScaledBitmap(
+                    scaled,
+                    (scaled.width * ratio).roundToInt().coerceAtLeast(1),
+                    (scaled.height * ratio).roundToInt().coerceAtLeast(1),
+                    true
+                )
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                result = out.toByteArray()
+            }
             result
         }.getOrNull()
     }

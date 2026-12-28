@@ -104,10 +104,10 @@ fun TvCompactPlayerBar(
     modifier: Modifier = Modifier
 ) {
     val idleAlpha = if (fastFlatMode) {
-        if (isIdleFaded) 0.30f else 1.0f
+        if (isIdleFaded) 0f else 1.0f
     } else {
         val animated by animateFloatAsState(
-            targetValue = if (isIdleFaded) 0.30f else 1.0f,
+            targetValue = if (isIdleFaded) 0f else 1.0f,
             animationSpec = tween(durationMillis = if (isIdleFaded) 550 else 180),
             label = "tv_player_bar_idle_alpha"
         )
@@ -121,12 +121,12 @@ fun TvCompactPlayerBar(
         modifier = modifier.graphicsLayer { alpha = idleAlpha }
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(16.dp),
             color = if (fastFlatMode) Color(0xFF0B101B) else Color(0xA6080B12),
             border = BorderStroke(1.dp, if (fastFlatMode) Color(0xFF28344B) else Color.White.copy(alpha = 0.14f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(86.dp)
+                .height(44.dp)
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
                         onAnyKey()
@@ -144,15 +144,15 @@ fun TvCompactPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 52 dp Artwork
+                // 30 dp compact Artwork
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -166,49 +166,58 @@ fun TvCompactPlayerBar(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = "Album artwork",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(52.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                         } else {
-                            Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.GraphicEq,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                // Title & Artist + active visualizer subtitle
+                // Title / Artist / active visualizer compact row
                 val displayTitle = if (playback.title.isBlank() || playback.title == "No Track Playing") {
                     stringResource(R.string.tv_nothing_playing)
                 } else {
                     playback.title
                 }
+                val displayArtist = playback.artist.ifBlank { tvUi.connectedPhoneName ?: stringResource(R.string.tv_waiting_title) }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = displayTitle,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = playback.artist.ifBlank { tvUi.connectedPhoneName ?: stringResource(R.string.tv_waiting_title) },
-                        fontSize = 13.sp,
-                        color = Color.White.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = displayTitle,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = "• $displayArtist",
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     Text(
                         text = activeStyleTitle,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
+                        lineHeight = 11.sp,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -222,18 +231,23 @@ fun TvCompactPlayerBar(
                     containerColor = Color.White.copy(alpha = 0.10f),
                     focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(32.dp)
                         .focusRequester(settingsFocusRequester)
                         .testTag("tv_settings_button")
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
                 // Prev / Play-Pause / Next track
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TvFocusableSurface(
@@ -241,11 +255,16 @@ fun TvCompactPlayerBar(
                         shape = RoundedCornerShape(50),
                         containerColor = Color.White.copy(alpha = 0.08f),
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(32.dp)
                             .testTag("tv_prev_track_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous track", tint = Color.White)
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Default.SkipPrevious,
+                                contentDescription = "Previous track",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                     TvFocusableSurface(
@@ -254,16 +273,16 @@ fun TvCompactPlayerBar(
                         containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
                         focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(34.dp)
                             .focusRequester(playPauseFocusRequester)
                             .testTag("tv_play_pause_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp)) {
                             Icon(
                                 imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (playback.isPlaying) "Pause" else "Play",
                                 tint = Color.White,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -272,51 +291,58 @@ fun TvCompactPlayerBar(
                         shape = RoundedCornerShape(50),
                         containerColor = Color.White.copy(alpha = 0.08f),
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(32.dp)
                             .testTag("tv_next_track_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Next track", tint = Color.White)
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Default.SkipNext,
+                                contentDescription = "Next track",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
 
                 // Dedicated Prev / Next Visualizer buttons (avoids D-pad Left/Right conflict!)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TvFocusableSurface(
                         onClick = onPrevVisualizer,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         containerColor = Color.White.copy(alpha = 0.10f),
                         focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(32.dp)
                             .testTag("tv_prev_visualizer_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
                             Icon(
                                 Icons.Default.ChevronLeft,
                                 contentDescription = "Previous visualizer",
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                     TvFocusableSurface(
                         onClick = onNextVisualizer,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         containerColor = Color.White.copy(alpha = 0.10f),
                         focusedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(32.dp)
                             .testTag("tv_next_visualizer_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
                             Icon(
                                 Icons.Default.ChevronRight,
                                 contentDescription = "Next visualizer",
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -325,7 +351,7 @@ fun TvCompactPlayerBar(
                 // Volume indicator
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     val volIcon = when {
                         isVolumeMuted || volumePercent == 0 -> Icons.AutoMirrored.Filled.VolumeOff
@@ -336,12 +362,12 @@ fun TvCompactPlayerBar(
                         imageVector = volIcon,
                         contentDescription = "Volume",
                         tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = if (isVolumeMuted || volumePercent == 0) "Muted" else "$volumePercent%",
                         fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
+                        fontSize = 11.sp,
                         color = Color.White
                     )
                 }
@@ -349,7 +375,7 @@ fun TvCompactPlayerBar(
                 // Connection chip + transfer progress
                 val chipText = when {
                     tvUi.transferProgress != null -> "${(tvUi.transferProgress.fraction * 100f).toInt()}%"
-                    tvUi.isPhoneConnected -> "Phone: ${tvUi.connectedPhoneName ?: "Connected"}"
+                    tvUi.isPhoneConnected -> tvUi.connectedPhoneName ?: "Connected"
                     else -> stringResource(R.string.tv_waiting_title)
                 }
                 val dotColor = if (tvUi.isPhoneConnected) Color(0xFF00E676) else Color(0xFFFFB74D)
@@ -359,25 +385,25 @@ fun TvCompactPlayerBar(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
+                                    .size(6.dp)
                                     .background(dotColor, CircleShape)
                             )
                             Text(
                                 text = chipText,
-                                fontSize = 12.sp,
+                                fontSize = 10.sp,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.width(104.dp)
+                                modifier = Modifier.width(82.dp)
                             )
                         }
                         tvUi.transferProgress?.let { tp ->
@@ -386,9 +412,9 @@ fun TvCompactPlayerBar(
                                 color = MaterialTheme.colorScheme.primary,
                                 trackColor = Color.White.copy(alpha = 0.18f),
                                 modifier = Modifier
-                                    .width(106.dp)
-                                    .padding(top = 3.dp)
-                                    .height(3.dp)
+                                    .width(84.dp)
+                                    .padding(top = 2.dp)
+                                    .height(2.dp)
                             )
                         }
                     }

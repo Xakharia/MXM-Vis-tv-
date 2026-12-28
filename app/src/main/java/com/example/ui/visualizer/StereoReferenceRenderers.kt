@@ -275,11 +275,11 @@ internal class CrtKickRingState {
         val deltaNs = nowNs - lastStepNs
         if (deltaNs in 0L until 2_000_000L) return null
         lastStepNs = nowNs
-        return (deltaNs / 1_000_000_000f).coerceIn(0.002f, 0.08f)
+        return (deltaNs / 1_000_000_000f).coerceIn(0.002f, 0.35f)
     }
 
     fun step(kick: Float, kickCount: Int, dtSec: Float) {
-        val dt = dtSec.coerceIn(0.001f, 0.08f)
+        val dt = dtSec.coerceIn(0.001f, 0.35f)
         val clampedKick = kick.coerceIn(0f, 1f)
         sinceLastTriggerSec += dt
 

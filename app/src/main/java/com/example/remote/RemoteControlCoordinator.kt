@@ -100,6 +100,7 @@ class RemoteControlCoordinator(
     private var spectrumDrainJob: Job? = null
     @Volatile private var tvManualLocalInputActive: Boolean = false
     @Volatile private var lastRemoteTrackMeta: PlaybackMetadata? = null
+    @Volatile private var activeRemoteTrackId: String? = null
     private var lastSentTrackId: String? = null
     private var lastSentArtHash: Int = 0
     private var lastSentLyricsKey: String? = null
@@ -239,8 +240,8 @@ class RemoteControlCoordinator(
         }
         scope.launch {
             albumBitmap.collect { bmp ->
-                if (activeRole == DeviceRole.PHONE && _phoneUi.value.phase == ConnectionPhase.CONNECTED && bmp != null) {
-                    val hash = System.identityHashCode(bmp)
+                if (activeRole == DeviceRole.PHONE && _phoneUi.value.phase == ConnectionPhase.CONNECTED && bmp != null && !bmp.isRecycled) {
+                    val hash = computeArtworkHash(bmp)
                     val meta = currentPlayback.value
                     val shouldForward = _phoneUi.value.audioMode != AudioMode.TV_PLAYS ||
                         (meta.isPlaying && !_phoneUi.value.remoteIsPlaying)
@@ -778,11 +779,12 @@ class RemoteControlCoordinator(
             )
             _tvUi.value = _tvUi.value.copy(lyricsStatusNoLyrics = cachedLyrics == null)
         }
-        mediaCache.getArtworkFile(item.trackId)?.let { artFile ->
-            runCatching { BitmapFactory.decodeFile(artFile.absolutePath) }.getOrNull()?.let { bmp ->
-                onRemoteArtworkApplied(bmp)
-            }
+        activeRemoteTrackId = item.trackId
+        val queueArtFile = mediaCache.getArtworkFile(item.trackId)
+        val queueArtBmp = queueArtFile?.let { artFile ->
+            runCatching { BitmapFactory.decodeFile(artFile.absolutePath) }.getOrNull()
         }
+        onRemoteArtworkApplied(queueArtBmp)
 
         tvServer?.sendMessage(
             RemoteMessage.Track(
@@ -1034,6 +1036,7 @@ class RemoteControlCoordinator(
                 isPlaying = remotePosIsPlaying,
                 status = if (remotePosIsPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
             )
+            activeRemoteTrackId = msg.trackId
             lastRemoteTrackMeta = meta
             onRemoteTrackApplied(meta)
             // Restore cached lyrics/artwork immediately if already stored on TV
@@ -1049,17 +1052,13 @@ class RemoteControlCoordinator(
                 )
                 _tvUi.value = _tvUi.value.copy(lyricsStatusNoLyrics = cachedLyrics == null)
             }
-            if (!msg.hasArt) {
-                val cachedArt = mediaCache.getArtworkFile(msg.trackId)
-                if (cachedArt == null && msg.trackId != remotePosTrackId) {
-                    onRemoteArtworkApplied(null)
-                }
+            val cachedArtFile = mediaCache.getArtworkFile(msg.trackId)
+            if (cachedArtFile != null) {
+                val bmp = runCatching { BitmapFactory.decodeFile(cachedArtFile.absolutePath) }.getOrNull()
+                onRemoteArtworkApplied(bmp)
             } else {
-                mediaCache.getArtworkFile(msg.trackId)?.let { file ->
-                    runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { bmp ->
-                        onRemoteArtworkApplied(bmp)
-                    }
-                }
+                // Clear previous track's artwork immediately until the new upload arrives (if any)
+                onRemoteArtworkApplied(null)
             }
         }
 
@@ -1185,6 +1184,8 @@ class RemoteControlCoordinator(
         }
 
         override fun onArtworkReady(trackId: String, filePath: String) {
+            val active = activeRemoteTrackId
+            if (active != null && trackId != active) return
             runCatching { BitmapFactory.decodeFile(filePath) }.getOrNull()?.let { bmp ->
                 onRemoteArtworkApplied(bmp)
             }
@@ -1834,8 +1835,8 @@ class RemoteControlCoordinator(
             meta.title != "No Track Playing"
         if (!hasReal) return
         val trackId = RemoteMediaCache.trackIdForMetadata(meta.title, meta.artist, meta.durationMs)
-        val bmp = albumBitmap.value
-        val artHash = if (bmp != null) System.identityHashCode(bmp) else 0
+        val bmp = albumBitmap.value?.takeUnless { it.isRecycled }
+        val artHash = if (bmp != null) computeArtworkHash(bmp) else 0
         if (!forceResend && trackId == lastSentTrackId && artHash == lastSentArtHash) return
         lastSentTrackId = trackId
         lastSentArtHash = artHash
@@ -1850,9 +1851,21 @@ class RemoteControlCoordinator(
             )
         )
         if (bmp != null) {
-            phoneClient?.uploadArtwork(trackId, bmp)
+            phoneClient?.uploadArtwork(trackId, bmp) { uploaded ->
+                if (!uploaded && lastSentTrackId == trackId && lastSentArtHash == artHash) {
+                    lastSentArtHash = 0
+                }
+            }
         }
         lyricsState.value.lyrics?.let { sendLyricsToTv(trackId, it) }
+    }
+
+    private fun computeArtworkHash(bmp: Bitmap): Int {
+        var h = 17
+        h = 31 * h + bmp.width
+        h = 31 * h + bmp.height
+        h = 31 * h + bmp.generationId
+        return h
     }
 
     private fun sendLyricsToTv(trackId: String, lyrics: SyncedLyrics?) {

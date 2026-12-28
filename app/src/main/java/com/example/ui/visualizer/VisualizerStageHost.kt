@@ -494,7 +494,7 @@ fun StageLivePreviewBox(
                 if (lastNs == 0L) {
                     lastNs = nowNs
                 } else if (nowNs - lastNs >= minIntervalNs) {
-                    val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+                    val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.35f)
                     lastNs = nowNs
                     phaseState.floatValue += dt * config.animationSpeed
                 }

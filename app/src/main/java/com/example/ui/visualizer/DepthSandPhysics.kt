@@ -284,8 +284,11 @@ internal class SandPbdSimulation(
     ) {
         val speed = params.speed.coerceIn(0.0f, 2.0f)
         if (speed <= 0.001f) return
-        val subSteps = if (speed > 1.05f) 2 else 1
-        val subDt = (dtSec * speed / subSteps).coerceIn(0.002f, 0.025f)
+        val totalDt = (dtSec * speed).coerceIn(0.002f, 0.35f)
+        val neededSteps = kotlin.math.ceil(totalDt / 0.025f).toInt()
+        val minSteps = if (speed > 1.05f) 2 else 1
+        val subSteps = neededSteps.coerceIn(minSteps, 4)
+        val subDt = (totalDt / subSteps).coerceIn(0.002f, 0.025f)
         repeat(subSteps) {
             stepSingleSubstep(subDt, params, solverIterations)
         }

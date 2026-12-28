@@ -89,12 +89,12 @@ class PairingStore(context: Context) {
     }
 
     fun getAutoHideSeconds(): Int {
-        val v = prefs.getInt(KEY_AUTO_HIDE_SEC, 0)
-        return if (v in RemoteConstants.AUTO_HIDE_OPTIONS_SEC) v else 0
+        val v = prefs.getInt(KEY_AUTO_HIDE_SEC, 3)
+        return if (v in RemoteConstants.AUTO_HIDE_OPTIONS_SEC) v else 3
     }
 
     fun setAutoHideSeconds(seconds: Int) {
-        val valid = if (seconds in RemoteConstants.AUTO_HIDE_OPTIONS_SEC) seconds else 0
+        val valid = if (seconds in RemoteConstants.AUTO_HIDE_OPTIONS_SEC) seconds else 3
         prefs.edit().putInt(KEY_AUTO_HIDE_SEC, valid).apply()
     }
 

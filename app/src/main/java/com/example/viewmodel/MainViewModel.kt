@@ -354,6 +354,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val src = activeInputSource.value
         if (src != AudioInputSource.LOCAL_FILE) {
             val extSession = MediaSessionBridge.externalSessionId.value
+            if (container.analysisEngine.isSourceActivelyCapturing(src, extSession)) {
+                return
+            }
             viewModelScope.launch(Dispatchers.IO) {
                 container.analysisEngine.switchSource(src, externalSessionId = extSession)
             }

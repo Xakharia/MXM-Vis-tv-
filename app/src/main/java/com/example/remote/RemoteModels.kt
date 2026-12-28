@@ -21,7 +21,7 @@ object RemoteConstants {
     const val MAX_CACHED_TRACK_META = 20
     const val DEFAULT_CACHE_LIMIT_BYTES = 1024L * 1024L * 1024L
     val CACHE_LIMIT_OPTIONS_MB = listOf(256, 512, 1024, 2048)
-    val AUTO_HIDE_OPTIONS_SEC = listOf(0, 5, 10)
+    val AUTO_HIDE_OPTIONS_SEC = listOf(0, 3, 5, 10)
     val RECONNECT_BACKOFF_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
 }
 
@@ -230,7 +230,7 @@ data class TvHostUiState(
     val cachedMediaHashes: Set<String> = emptySet(),
     val cacheLimitMb: Int = 1024,
     val cacheUsedMb: Long = 0L,
-    val autoHideSeconds: Int = 0,
+    val autoHideSeconds: Int = 3,
     val remoteLatencyMs: Int = 0,
     val queue: List<RemoteQueueItem> = emptyList(),
     val currentQueueIndex: Int = -1,

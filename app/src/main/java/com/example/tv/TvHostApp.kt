@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -213,7 +214,7 @@ fun TvHostApp(
         while (isActive) {
             withFrameNanos { nowNs ->
                 if (lastNs == 0L || nowNs - lastNs >= minIntervalNs) {
-                    val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
+                    val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.35f)
                     lastNs = nowNs
                     phaseState.floatValue += dt * config.animationSpeed
                     if (useIdleSignal) {
@@ -670,62 +671,50 @@ fun TvHostApp(
             ) {
                 Column(
                     modifier = Modifier
-                        .width(176.dp)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .width(72.dp)
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = volIcon,
-                                contentDescription = "TV volume",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Volume",
-                                fontSize = 13.sp,
-                                color = Color.White.copy(alpha = 0.80f)
-                            )
-                        }
-                        Text(
-                            text = if (volumeHudMuted || volumeHudText == 0) "Muted" else "$volumeHudText%",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
+                    Icon(
+                        imageVector = volIcon,
+                        contentDescription = "TV volume",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
+                            .width(6.dp)
+                            .height(104.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.16f))
+                            .background(Color.White.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.BottomCenter
                     ) {
                         val frac = if (volumeHudMuted) 0f else (volumeHudText / 100f).coerceIn(0f, 1f)
                         if (frac > 0f) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(frac)
-                                    .height(5.dp)
+                                    .width(6.dp)
+                                    .fillMaxHeight(frac)
                                     .clip(RoundedCornerShape(50))
                                     .background(MaterialTheme.colorScheme.primary)
                             )
                         }
                     }
+                    Text(
+                        text = if (volumeHudMuted || volumeHudText == 0) "Mute" else "$volumeHudText%",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
                     if (isVolumeFixed) {
                         Text(
-                            text = "Fixed TV volume",
-                            fontSize = 10.sp,
-                            color = Color(0xFFFFB74D)
+                            text = "Fixed",
+                            fontSize = 9.sp,
+                            color = Color(0xFFFFB74D),
+                            maxLines = 1
                         )
                     }
                 }

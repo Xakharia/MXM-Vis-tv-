@@ -40,7 +40,7 @@ object LanAudioStreamConstants {
     const val PORT_OFFSET = 1
     const val HEADER_TIMEOUT_MS = 4_000
     const val STREAM_READ_TIMEOUT_MS = 10_000
-    const val MIN_TRACK_BUFFER_BYTES = 16_384
+    const val MIN_TRACK_BUFFER_BYTES = 32_768
 }
 
 /**
@@ -157,7 +157,7 @@ class TvAudioStreamServer(
             val channelMask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
             val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
                 .coerceAtLeast(4096)
-            val trackBufBytes = (minBuf * 4).coerceAtLeast(LanAudioStreamConstants.MIN_TRACK_BUFFER_BYTES)
+            val trackBufBytes = (minBuf * 6).coerceAtLeast(LanAudioStreamConstants.MIN_TRACK_BUFFER_BYTES)
             val audioTrack = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
