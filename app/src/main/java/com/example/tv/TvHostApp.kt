@@ -122,7 +122,6 @@ fun TvHostApp(
     val config by viewModel.visualizerConfig.collectAsStateWithLifecycle()
     val playback by viewModel.currentPlayback.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
-    val frame by viewModel.analysisFrame.collectAsStateWithLifecycle()
     val albumBitmap by viewModel.albumBitmap.collectAsStateWithLifecycle()
     val albumColors by viewModel.albumAccentColors.collectAsStateWithLifecycle()
     val tvUi by viewModel.tvHostUiState.collectAsStateWithLifecycle()
@@ -209,18 +208,28 @@ fun TvHostApp(
     val peaks = remember { FloatArray(68) }
 
     // Subtle built-in test signal when idle or remote stream has timed out (>3s)
-    val hasLiveInput = tvUi.hasActiveRemoteStream || tvUi.isReceivingPcmStream || (playback.isPlaying && frame.rms > 0.005f) || frame.rms > 0.015f
+    var hasAudioEnergy by remember { mutableStateOf(false) }
+    val hasLiveInput = tvUi.hasActiveRemoteStream || tvUi.isReceivingPcmStream || hasAudioEnergy
     val useIdleSignal = !tvUi.isPhoneConnected || !hasLiveInput
 
     val idleSpectrum = remember { FloatArray(64) }
     val idleWaveform = remember { FloatArray(128) }
     var idleFrameSnapshot by remember { mutableStateOf(AudioAnalysisFrame(spectrum = idleSpectrum, waveform = idleWaveform)) }
-    LaunchedEffect(config.animationSpeed, config.targetFps, tvUi.tvProfile.maxFps, useIdleSignal) {
+    LaunchedEffect(config.animationSpeed, config.targetFps, tvUi.tvProfile.maxFps, useIdleSignal, playback.isPlaying) {
         val fps = config.targetFps.coerceIn(24, tvUi.tvProfile.maxFps)
         val minIntervalNs = (1_000_000_000L / fps).coerceAtLeast(8_000_000L)
         var lastNs = 0L
+        var lastEnergyCheckNs = 0L
         while (isActive) {
             withFrameNanos { nowNs ->
+                if (nowNs - lastEnergyCheckNs >= 250_000_000L) {
+                    lastEnergyCheckNs = nowNs
+                    val curRms = viewModel.analysisFrame.value.rms
+                    val active = (playback.isPlaying && curRms > 0.004f) || curRms > 0.012f
+                    if (active != hasAudioEnergy) {
+                        hasAudioEnergy = active
+                    }
+                }
                 if (lastNs == 0L || nowNs - lastNs >= minIntervalNs) {
                     val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.35f)
                     lastNs = nowNs
@@ -389,7 +398,7 @@ fun TvHostApp(
     }
 
     val activeFrameProvider: () -> AudioAnalysisFrame = {
-        if (useIdleSignal) idleFrameSnapshot else frame
+        if (useIdleSignal) idleFrameSnapshot else viewModel.analysisFrame.value
     }
     val stageConfig = remember(config, tvUi.tvProfile) {
         tvUi.tvProfile.applyToConfig(config, enableWhenNotSlow = false)
@@ -595,6 +604,19 @@ fun TvHostApp(
                                     playback = playback,
                                     syncOffsetMs = lyricsState.syncOffsetMs,
                                     isSyncedLyrics = lyricsState.lyrics?.isSynced ?: true,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                else -> com.example.ui.lyrics.presets.LyricPresetHost(
+                                    style = engineStyle,
+                                    lyricsState = lyricsState,
+                                    playback = playback,
+                                    frame = activeFrameProvider(),
+                                    presetConfig = config.lyricPresetConfig,
+                                    fontFamilyChoice = config.lyricFontFamily,
+                                    albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                                    albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                                    compact = false,
+                                    showBackground = config.lyricPresetConfig.backgroundType != com.example.model.LyricBackgroundType.TRANSPARENT,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

@@ -726,6 +726,20 @@ fun StageLivePreviewBox(
                                 isSyncedLyrics = true,
                                 modifier = Modifier.fillMaxSize()
                             )
+                            else -> com.example.ui.lyrics.presets.LyricPresetHost(
+                                style = engineStyle,
+                                lyricsState = resolvedPreviewLyrics,
+                                playback = effectivePlayback,
+                                frame = frameProvider(),
+                                presetConfig = config.lyricPresetConfig,
+                                fontFamilyChoice = config.lyricFontFamily,
+                                albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                                albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                                compact = true,
+                                showBackground = false,
+                                showAdaptiveBadge = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
                 }

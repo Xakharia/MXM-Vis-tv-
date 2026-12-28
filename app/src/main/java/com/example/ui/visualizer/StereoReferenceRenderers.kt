@@ -342,8 +342,8 @@ internal data class StereoVertLayout(
 
 /**
  * Shared height-relative layout for Stereo LED Vertical (style 11) so GL, Canvas, centered
- * artwork, and smoke obstacles match identically with symmetrical 4-bar clusters
- * ([L, K, S, H] | Album Art | [H, S, K, R]) flanking the album image at half column width.
+ * artwork, and smoke obstacles match identically with symmetrical 3-bar clusters
+ * ([L, K, S] | Album Art | [S, K, R]) flanking the album image at half column width.
  */
 internal fun computeStereoVertLayout(width: Float, height: Float): StereoVertLayout {
     val safeW = width.coerceAtLeast(1f)
@@ -355,7 +355,7 @@ internal fun computeStereoVertLayout(width: Float, height: Float): StereoVertLay
     val halfH = if (isPortrait) 0.31f else 0.34f
     val colW = if (isPortrait) aspect * 0.044f else minDimH * 0.0425f
     val barGap = colW * 0.28f
-    val clusterW = colW * 4f + barGap * 3f
+    val clusterW = colW * 3f + barGap * 2f
     val bezelPad = colW * 0.36f
     val clusterHalfW = clusterW * 0.5f + bezelPad
     val innerGap = minDimH * 0.028f
@@ -390,8 +390,8 @@ internal fun computeStereoVertLayout(width: Float, height: Float): StereoVertLay
     val leftClusterStart = leftClusterCenterX - clusterWidthPx * 0.5f
     val rightClusterStart = rightClusterCenterX - clusterWidthPx * 0.5f
     val step = colWidthPx + barGapPx
-    val leftBarXs = FloatArray(4) { i -> leftClusterStart + i * step }
-    val rightBarXs = FloatArray(4) { i -> rightClusterStart + i * step }
+    val leftBarXs = FloatArray(3) { i -> leftClusterStart + i * step }
+    val rightBarXs = FloatArray(3) { i -> rightClusterStart + i * step }
     val artHalfWPx = artHalfW * safeH
     val leftOuterBezelX = leftClusterStart - bezelPadPx
     val rightOuterBezelX = rightClusterStart + clusterWidthPx + bezelPadPx
@@ -399,7 +399,7 @@ internal fun computeStereoVertLayout(width: Float, height: Float): StereoVertLay
     val rightLabelX = ((rightOuterBezelX + safeW) * 0.5f).coerceAtMost(safeW * 0.975f)
     return StereoVertLayout(
         leftX = leftBarXs[0],
-        rightX = rightBarXs[3],
+        rightX = rightBarXs[2],
         leftBarXs = leftBarXs,
         rightBarXs = rightBarXs,
         barGap = barGapPx,

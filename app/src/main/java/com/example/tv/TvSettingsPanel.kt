@@ -275,12 +275,14 @@ fun TvSettingsPanel(
                                     onClick = { page = TvSettingsPage.TUNING }
                                 )
                             }
-                            item {
-                                TvNavRow(
-                                    title = "Depth & 3D Physics",
-                                    subtitle = config.depthMaterial.label,
-                                    onClick = { page = TvSettingsPage.DEPTH }
-                                )
+                            if (tvUi.tvProfile.depth3dEnabled) {
+                                item {
+                                    TvNavRow(
+                                        title = "Depth & 3D Physics",
+                                        subtitle = config.depthMaterial.label,
+                                        onClick = { page = TvSettingsPage.DEPTH }
+                                    )
+                                }
                             }
                             item {
                                 TvNavRow(
@@ -333,6 +335,13 @@ fun TvSettingsPanel(
                             fontSize = 14.sp,
                             color = Color.White.copy(alpha = 0.65f)
                         )
+                        val visibleStyles = remember(tvUi.tvProfile.depth3dEnabled) {
+                            if (tvUi.tvProfile.depth3dEnabled) {
+                                VisualizerStyle.entries
+                            } else {
+                                VisualizerStyle.entries.filterNot { it == VisualizerStyle.DEPTH_STAGE || it == VisualizerStyle.GAUSSIAN_3D_SPLAT }
+                            }
+                        }
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -340,7 +349,7 @@ fun TvSettingsPanel(
                             contentPadding = PaddingValues(bottom = 16.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            items(VisualizerStyle.entries, key = { it.index }) { style ->
+                            items(visibleStyles, key = { it.index }) { style ->
                                 val selected = config.styleIndex == style.index
                                 val fav = style.index in config.favoriteStyleIndices
                                 TvFocusableSurface(
@@ -594,15 +603,17 @@ fun TvSettingsPanel(
                                     onChange = { v -> onUpdateConfig { it.copy(animationSpeed = v) } }
                                 )
                             }
-                            item {
-                                TvSliderRow(
-                                    title = "Glow / Blur",
-                                    value = config.glowBlur,
-                                    valueRange = 0f..1f,
-                                    step = 0.05f,
-                                    valueText = "${(config.glowBlur * 100).toInt()}%",
-                                    onChange = { v -> onUpdateConfig { it.copy(glowBlur = v) } }
-                                )
+                            if (tvUi.tvProfile.bloomPasses > 0 || tvUi.tvProfile.blurEnabled) {
+                                item {
+                                    TvSliderRow(
+                                        title = "Glow / Blur",
+                                        value = config.glowBlur,
+                                        valueRange = 0f..1f,
+                                        step = 0.05f,
+                                        valueText = "${(config.glowBlur * 100).toInt()}%",
+                                        onChange = { v -> onUpdateConfig { it.copy(glowBlur = v) } }
+                                    )
+                                }
                             }
                             item {
                                 TvSliderRow(
@@ -839,13 +850,15 @@ fun TvSettingsPanel(
                                     onNext = { onUpdateConfig { it.copy(bigLyricColor = it.bigLyricColor.next()) } }
                                 )
                             }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Visual Effect",
-                                    valueLabel = config.lyricVisualEffect.label,
-                                    onPrev = { onUpdateConfig { it.copy(lyricVisualEffect = it.lyricVisualEffect.next()) } },
-                                    onNext = { onUpdateConfig { it.copy(lyricVisualEffect = it.lyricVisualEffect.next()) } }
-                                )
+                            if (tvUi.tvProfile.smokeEnabled) {
+                                item {
+                                    TvOptionCycleRow(
+                                        title = "Visual Effect",
+                                        valueLabel = config.lyricVisualEffect.label,
+                                        onPrev = { onUpdateConfig { it.copy(lyricVisualEffect = it.lyricVisualEffect.next()) } },
+                                        onNext = { onUpdateConfig { it.copy(lyricVisualEffect = it.lyricVisualEffect.next()) } }
+                                    )
+                                }
                             }
                             item {
                                 TvOptionCycleRow(
@@ -855,21 +868,25 @@ fun TvSettingsPanel(
                                     onNext = { onUpdateConfig { it.copy(cinemaColorMode = it.cinemaColorMode.next()) } }
                                 )
                             }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Neon Style",
-                                    valueLabel = config.modernLyricNeonStyle.label,
-                                    onPrev = { onUpdateConfig { it.copy(modernLyricNeonStyle = it.modernLyricNeonStyle.next()) } },
-                                    onNext = { onUpdateConfig { it.copy(modernLyricNeonStyle = it.modernLyricNeonStyle.next()) } }
-                                )
+                            if (tvUi.tvProfile.bloomPasses > 0) {
+                                item {
+                                    TvOptionCycleRow(
+                                        title = "Neon Style",
+                                        valueLabel = config.modernLyricNeonStyle.label,
+                                        onPrev = { onUpdateConfig { it.copy(modernLyricNeonStyle = it.modernLyricNeonStyle.next()) } },
+                                        onNext = { onUpdateConfig { it.copy(modernLyricNeonStyle = it.modernLyricNeonStyle.next()) } }
+                                    )
+                                }
                             }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Transition",
-                                    valueLabel = config.lyricTransitionEffect.label,
-                                    onPrev = { onUpdateConfig { it.copy(lyricTransitionEffect = it.lyricTransitionEffect.next()) } },
-                                    onNext = { onUpdateConfig { it.copy(lyricTransitionEffect = it.lyricTransitionEffect.next()) } }
-                                )
+                            if (tvUi.tvProfile.animationsEnabled) {
+                                item {
+                                    TvOptionCycleRow(
+                                        title = "Transition",
+                                        valueLabel = config.lyricTransitionEffect.label,
+                                        onPrev = { onUpdateConfig { it.copy(lyricTransitionEffect = it.lyricTransitionEffect.next()) } },
+                                        onNext = { onUpdateConfig { it.copy(lyricTransitionEffect = it.lyricTransitionEffect.next()) } }
+                                    )
+                                }
                             }
                             item {
                                 TvSliderRow(

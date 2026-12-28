@@ -92,6 +92,7 @@ fun VisualizerCanvas(
     val albumImageBitmap = remember(albumBitmap) { albumBitmap?.asImageBitmap() }
     val stereoBallistics = remember { StereoMeterBallistics() }
     val crtKickRings = remember { CrtKickRingState() }
+    val kickReactor = remember { KickReactorState() }
     val frameDtHolder = remember { FloatArray(1) { 1f / 60f } }
     Box(modifier = modifier) {
         if (glow > 0.02f) {
@@ -116,22 +117,14 @@ fun VisualizerCanvas(
                     dtSec = frameDtHolder[0],
                     stereoBallistics = stereoBallistics,
                     crtKickRings = crtKickRings,
+                    kickReactor = kickReactor,
                     layerMode = layerMode,
                     isTvHost = isTvHost
                 )
             }
         }
-        val useCrispForeground = config.activeStyle.isStereoMeter
-        val mainCanvasModifier = if (useCrispForeground) {
-            Modifier.fillMaxSize()
-        } else {
-            val crispSoftBlur = (0.8f + glow * 1.1f).dp
-            Modifier
-                .fillMaxSize()
-                .blur(radius = crispSoftBlur, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-        }
         Canvas(
-            modifier = mainCanvasModifier
+            modifier = Modifier.fillMaxSize()
         ) {
             val nowNs = System.nanoTime()
             StageFpsMeter.recordFrame(nowNs)
@@ -142,6 +135,9 @@ fun VisualizerCanvas(
             val curFrame = frameProvider()
             if (config.activeStyle == VisualizerStyle.CRT_PHOSPHOR) {
                 crtKickRings.step(curFrame.kick, curFrame.kickCount, frameDtHolder[0])
+            }
+            if (config.activeStyle.index in 23..27) {
+                kickReactor.step(curFrame.kick, curFrame.kickCount, frameDtHolder[0])
             }
             renderVisualizerFrame(
                 frame = curFrame,
@@ -157,6 +153,7 @@ fun VisualizerCanvas(
                 dtSec = frameDtHolder[0],
                 stereoBallistics = stereoBallistics,
                 crtKickRings = crtKickRings,
+                kickReactor = kickReactor,
                 layerMode = layerMode,
                 isTvHost = isTvHost
             )
@@ -491,6 +488,7 @@ internal fun DrawScope.renderVisualizerFrame(
     dtSec: Float = 1f / 60f,
     stereoBallistics: StereoMeterBallistics? = null,
     crtKickRings: CrtKickRingState? = null,
+    kickReactor: KickReactorState? = null,
     layerMode: Int = 0,
     isTvHost: Boolean = false
 ) {
@@ -652,6 +650,36 @@ internal fun DrawScope.renderVisualizerFrame(
             palette = palette,
             intensity = intensity,
             phase = phase
+        )
+        VisualizerStyle.BLUE_SHIFT_CAPSULES -> drawBlueShiftCapsules(
+            frame = frame,
+            phase = phase,
+            intensity = intensity,
+            reactor = kickReactor ?: KickReactorState()
+        )
+        VisualizerStyle.ELECTRIC_PLANET -> drawElectricPlanet(
+            frame = frame,
+            phase = phase,
+            intensity = intensity,
+            reactor = kickReactor ?: KickReactorState()
+        )
+        VisualizerStyle.CYBER_SANTA -> drawCyberSanta(
+            frame = frame,
+            phase = phase,
+            intensity = intensity,
+            reactor = kickReactor ?: KickReactorState()
+        )
+        VisualizerStyle.STAR_TUNNEL -> drawStarTunnel(
+            frame = frame,
+            phase = phase,
+            intensity = intensity,
+            reactor = kickReactor ?: KickReactorState()
+        )
+        VisualizerStyle.CRIMSON_STORM -> drawCrimsonStorm(
+            frame = frame,
+            phase = phase,
+            intensity = intensity,
+            reactor = kickReactor ?: KickReactorState()
         )
         VisualizerStyle.VIDEO_BACKGROUND -> Unit
         VisualizerStyle.DEPTH_STAGE -> Unit

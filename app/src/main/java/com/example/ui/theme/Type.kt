@@ -84,6 +84,10 @@ fun LyricFontFamily.toComposeFontFamily(): FontFamily = when (this) {
     LyricFontFamily.MODERN_ANTIQUA -> ModernAntiquaFontFamily
     LyricFontFamily.OUTFIT -> OutfitFontFamily
     LyricFontFamily.PIXEL -> PixelifySansFontFamily
+    LyricFontFamily.SPACE_GROTESK -> SpaceGroteskFontFamily
+    LyricFontFamily.BARLOW_CONDENSED -> BarlowCondensedFontFamily
+    LyricFontFamily.PLUS_JAKARTA_SANS -> PlusJakartaFontFamily
+    LyricFontFamily.JETBRAINS_MONO -> JetBrainsMonoFontFamily
 }
 
 val AppTypography = Typography(

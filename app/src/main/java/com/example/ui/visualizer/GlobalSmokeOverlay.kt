@@ -70,7 +70,7 @@ private class GlobalSmokeWorker(
     val width: Int,
     val height: Int
 ) {
-    private val stepper = FixedTimestepStepper(1f / 30f, maxSubStepsPerTick = 2)
+    private val stepper = FixedTimestepStepper(1f / 40f, maxSubStepsPerTick = 1)
     private val lock = ReentrantLock()
     private val wake = lock.newCondition()
 
@@ -147,16 +147,21 @@ private class GlobalSmokeWorker(
     }
 
     fun copyLatestInto(backDst: Bitmap, frontDst: Bitmap): Long {
+        val bCopy: IntArray
+        val fCopy: IntArray
+        val ver: Long
         synchronized(snapLock) {
             val idx = frontIdx
-            val ver = snapshotVersion
+            ver = snapshotVersion
             val bBufs = backBufs ?: return 0L
             val fBufs = frontBufs ?: return 0L
             if (ver == 0L) return 0L
-            backDst.setPixels(bBufs[idx], 0, width, 0, 0, width, height)
-            frontDst.setPixels(fBufs[idx], 0, width, 0, 0, width, height)
-            return ver
+            bCopy = bBufs[idx]
+            fCopy = fBufs[idx]
         }
+        backDst.setPixels(bCopy, 0, width, 0, 0, width, height)
+        frontDst.setPixels(fCopy, 0, width, 0, 0, width, height)
+        return ver
     }
 
     private fun loop() {
@@ -216,7 +221,7 @@ private class GlobalSmokeWorker(
 
             if (!running) break
             val elapsedNs = System.nanoTime() - nowNs
-            val targetNs = 33_000_000L // ~30 Hz smooth mist, low CPU on phones & TV
+            val targetNs = 25_000_000L // ~40 Hz silky mist, very light CPU on phones & TV
             val sleepNs = targetNs - elapsedNs
             if (sleepNs > 1_000_000L) {
                 runCatching { Thread.sleep(sleepNs / 1_000_000L, (sleepNs % 1_000_000L).toInt()) }
@@ -254,8 +259,8 @@ class GlobalSmokeController internal constructor() {
         get() = worker != null
 
     internal fun ensureGrid(isLandscape: Boolean) {
-        val targetW = if (isLandscape) 160 else 96
-        val targetH = if (isLandscape) 96 else 160
+        val targetW = if (isLandscape) 96 else 60
+        val targetH = if (isLandscape) 60 else 96
         if (worker != null && currentW == targetW && currentH == targetH) return
         release()
         currentW = targetW
@@ -503,34 +508,29 @@ fun rememberGlobalSmokeController(
         )
         controller.updateParams(params, smokeCfg.opacity)
 
+        var activeParams = params
         while (isActive) {
             withFrameNanos {
-                val curArt = computeArtworkSolverUvRect(
-                    style = config.activeStyle,
-                    stageWidth = stageW,
-                    stageHeight = stageH,
-                    albumBitmap = albumBitmap,
-                    artVisibility = config.effectiveAlbumArtVisibility
-                )
                 val curTiltX = DepthTiltController.userTiltX
                 val curTiltY = DepthTiltController.userTiltY
-                val tvx = ((curTiltX - lastTiltX) * 6f).coerceIn(-1.5f, 1.5f)
-                val tvy = ((curTiltY - lastTiltY) * 6f).coerceIn(-1.5f, 1.5f)
-                lastTiltX = curTiltX
-                lastTiltY = curTiltY
-                controller.updateParams(
-                    params.copy(
+                if (kotlin.math.abs(curTiltX - lastTiltX) > 0.002f ||
+                    kotlin.math.abs(curTiltY - lastTiltY) > 0.002f
+                ) {
+                    val tvx = ((curTiltX - lastTiltX) * 6f).coerceIn(-1.5f, 1.5f)
+                    val tvy = ((curTiltY - lastTiltY) * 6f).coerceIn(-1.5f, 1.5f)
+                    lastTiltX = curTiltX
+                    lastTiltY = curTiltY
+                    activeParams = activeParams.copy(
                         gravityX = curTiltX * 0.45f,
                         gravityY = -curTiltY * 0.45f,
                         tiltVelX = tvx,
-                        tiltVelY = tvy,
-                        artRectUMin = curArt[0],
-                        artRectVMin = curArt[1],
-                        artRectUMax = curArt[2],
-                        artRectVMax = curArt[3]
-                    ),
-                    smokeCfg.opacity
-                )
+                        tiltVelY = tvy
+                    )
+                    controller.updateParams(activeParams, smokeCfg.opacity)
+                } else if (activeParams.tiltVelX != 0f || activeParams.tiltVelY != 0f) {
+                    activeParams = activeParams.copy(tiltVelX = 0f, tiltVelY = 0f)
+                    controller.updateParams(activeParams, smokeCfg.opacity)
+                }
                 controller.pullLatestFrameIfNeeded()
             }
         }
@@ -582,7 +582,7 @@ fun GlobalSmokeCanvasLayer(
             image = img,
             dstOffset = IntOffset.Zero,
             dstSize = IntSize(dstW, dstH),
-            filterQuality = FilterQuality.Medium
+            filterQuality = FilterQuality.Low // Hardware bilinear filtering; avoids expensive mipmap rebuilds per frame
         )
     }
 }

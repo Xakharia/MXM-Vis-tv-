@@ -36,7 +36,12 @@ object GlEngineRouting {
         VisualizerStyle.GAUSSIAN_3D_SPLAT,
         VisualizerStyle.STEREO_NEON_DOTS,
         VisualizerStyle.STEREO_VFD_TAPE,
-        VisualizerStyle.SAPPHIRE_WISP
+        VisualizerStyle.SAPPHIRE_WISP,
+        VisualizerStyle.BLUE_SHIFT_CAPSULES,
+        VisualizerStyle.ELECTRIC_PLANET,
+        VisualizerStyle.CYBER_SANTA,
+        VisualizerStyle.STAR_TUNNEL,
+        VisualizerStyle.CRIMSON_STORM
     )
 
     private val portedStyles: MutableSet<VisualizerStyle> =

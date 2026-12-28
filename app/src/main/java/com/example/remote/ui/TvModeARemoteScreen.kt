@@ -866,10 +866,10 @@ fun TvModeARemoteScreen(
                         )
                     }
                     GlidingPillTabBar(
-                        items = LyricEngineStyle.entries,
-                        selected = config.lyricEngineStyle,
+                        items = LyricEngineStyle.coreStyles,
+                        selected = if (config.lyricEngineStyle in LyricEngineStyle.coreStyles) config.lyricEngineStyle else LyricEngineStyle.MODERN,
                         onSelect = { eng -> onUpdateConfig { it.copy(lyricEngineStyle = eng) } },
-                        label = { it.label }
+                        label = { it.shortLabel }
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

@@ -15,6 +15,29 @@ internal object UnifiedGlShaders {
     val UNIFIED_STAGE_FRAGMENT_SHADER_ES3: String = buildUnifiedFragmentShader(isEs3 = true)
     val UNIFIED_STAGE_FRAGMENT_SHADER_ES2: String = buildUnifiedFragmentShader(isEs3 = false)
 
+    private val parsedStageShader: ParsedStageShader by lazy {
+        parseStageBranches(buildStageBody())
+    }
+
+    val availableStyleShaderIndices: Set<Int>
+        get() = parsedStageShader.branches.keys
+
+    /**
+     * Builds a lean fragment shader containing only the requested [styleIndex] branch
+     * (with zero `uStyleIndex ==` branching), reducing compile time and GPU register pressure.
+     * Falls back to the full unified shader if [styleIndex] is not present.
+     */
+    fun buildStyleFragmentShader(isEs3: Boolean, styleIndex: Int): String {
+        val parsed = parsedStageShader
+        val branch = parsed.branches[styleIndex] ?: return if (isEs3) {
+            UNIFIED_STAGE_FRAGMENT_SHADER_ES3
+        } else {
+            UNIFIED_STAGE_FRAGMENT_SHADER_ES2
+        }
+        val header = buildStageHeader(isEs3)
+        return header.trimIndent() + "\n" + parsed.prefix + "\n" + branch + "\n" + parsed.suffix
+    }
+
     val STEREO_3D_QUAD_VERTEX_SHADER_ES3 = """#version 300 es
         uniform mat4 uMvp;
         uniform float uZOffset;
@@ -301,24 +324,28 @@ internal object UnifiedGlShaders {
         }
     """.trimIndent()
 
-    private fun buildUnifiedFragmentShader(isEs3: Boolean): String {
-        val header = if (isEs3) {
-            """#version 300 es
-            precision highp float;
-            in vec2 vUv;
-            out vec4 fragColor;
-            #define SAMPLE_TEX(t, uv) texture(t, uv)
-            #define FRAG_OUT fragColor
-            """
-        } else {
-            """
-            precision highp float;
-            varying vec2 vUv;
-            #define SAMPLE_TEX(t, uv) texture2D(t, uv)
-            #define FRAG_OUT gl_FragColor
-            """
-        }
+    private fun buildStageHeader(isEs3: Boolean): String = if (isEs3) {
+        """#version 300 es
+        precision highp float;
+        in vec2 vUv;
+        out vec4 fragColor;
+        #define SAMPLE_TEX(t, uv) texture(t, uv)
+        #define FRAG_OUT fragColor
+        """
+    } else {
+        """
+        precision highp float;
+        varying vec2 vUv;
+        #define SAMPLE_TEX(t, uv) texture2D(t, uv)
+        #define FRAG_OUT gl_FragColor
+        """
+    }
 
+    private fun buildUnifiedFragmentShader(isEs3: Boolean): String {
+        return buildStageHeader(isEs3).trimIndent() + "\n" + buildStageBody()
+    }
+
+    private fun buildStageBody(): String {
         val body = """
             uniform sampler2D uAudioTex;
             uniform int uStyleIndex;
@@ -351,6 +378,7 @@ internal object UnifiedGlShaders {
             uniform vec3 uRightDrums; // x = right kick, y = right snare, z = right hat
             uniform vec3 uKickRingR;  // 3 expanding CRT kick ring radii
             uniform vec3 uKickRingA;  // 3 expanding CRT kick ring alphas
+            uniform vec4 uKickReact;  // x = kickPulse, y = kickShift (0..1), z = kickStep, w = warpOffset
 
             const float PI = 3.14159265;
             const float TAU = 6.28318530;
@@ -859,7 +887,7 @@ internal object UnifiedGlShaders {
                     col = mix(uPrimary, uSecondary, uv.x) * line + uPrimary * orb;
                     alpha = clamp(line + orb, 0.0, 1.0);
                 } else if (uStyleIndex == 11) {
-                    // 11: Stereo LED Vertical — symmetrical half-width 4-bar clusters [L, K, S, H] | art | [H, S, K, R]
+                    // 11: Stereo LED Vertical — symmetrical half-width 3-bar clusters [L, K, S] | art | [S, K, R]
                     vec2 shift = (uv - 0.5) + uStereoTilt * 0.03 * uStereo3d;
                     vec2 p = shift * vec2(aspect, 1.0);
                     float minDimH = min(aspect, 1.0);
@@ -867,7 +895,7 @@ internal object UnifiedGlShaders {
                     float halfH = isPortrait ? 0.31 : 0.34;
                     float colW = isPortrait ? (aspect * 0.044) : (minDimH * 0.0425);
                     float barGap = colW * 0.28;
-                    float clusterW = colW * 4.0 + barGap * 3.0;
+                    float clusterW = colW * 3.0 + barGap * 2.0;
                     float bezelPad = colW * 0.36;
                     float clusterHalfW = clusterW * 0.5 + bezelPad;
                     float innerGap = minDimH * 0.028;
@@ -888,9 +916,6 @@ internal object UnifiedGlShaders {
                     vec3 snareDeep = vec3(0.04, 0.35, 0.29);
                     vec3 snareBright = vec3(0.08, 0.56, 0.45);
                     vec3 snareOff = vec3(0.015, 0.09, 0.075);
-                    vec3 hatDeep = vec3(0.24, 0.125, 0.43);
-                    vec3 hatBright = vec3(0.42, 0.22, 0.70);
-                    vec3 hatOff = vec3(0.065, 0.035, 0.115);
                     vec3 redBright = vec3(1.0, 0.16, 0.29);
                     vec3 redOff = vec3(0.28, 0.05, 0.09);
 
@@ -913,13 +938,13 @@ internal object UnifiedGlShaders {
                                 float relX = bp.x + clusterW * 0.5;
                                 float slotF = floor(relX / max(0.0001, slotStep));
                                 float lx = relX - slotF * slotStep;
-                                if (slotF >= 0.0 && slotF < 4.0 && lx >= 0.0 && lx < colW) {
-                                    // Map slot -> barType (0 = main, 1 = kick, 2 = snare, 3 = hat)
-                                    int barType = ch == 0 ? int(slotF + 0.5) : (3 - int(slotF + 0.5));
+                                if (slotF >= 0.0 && slotF < 3.0 && lx >= 0.0 && lx < colW) {
+                                    // Map slot -> barType (0 = main, 1 = kick, 2 = snare)
+                                    int barType = ch == 0 ? int(slotF + 0.5) : (2 - int(slotF + 0.5));
                                     vec3 drums = ch == 0 ? uLeftDrums : uRightDrums;
                                     float lvl = (barType == 0)
                                         ? (ch == 0 ? uLeftLevel : uRightLevel)
-                                        : (barType == 1 ? drums.x : (barType == 2 ? drums.y : drums.z));
+                                        : (barType == 1 ? drums.x : drums.y);
                                     float pk = (barType == 0) ? (ch == 0 ? uLeftPeak : uRightPeak) : 0.0;
 
                                     float normY = (bp.y + halfH) / (2.0 * halfH);
@@ -942,9 +967,9 @@ internal object UnifiedGlShaders {
                                             litWeight = max(litWeight, pkFade);
                                         }
                                         bool isRed = sid >= 14.0;
-                                        vec3 deepCol = barType == 1 ? kickDeep : (barType == 2 ? snareDeep : (barType == 3 ? hatDeep : blueDeep));
-                                        vec3 brightCol = barType == 1 ? kickBright : (barType == 2 ? snareBright : (barType == 3 ? hatBright : blueBright));
-                                        vec3 offBase = barType == 1 ? kickOff : (barType == 2 ? snareOff : (barType == 3 ? hatOff : blueOff));
+                                        vec3 deepCol = barType == 1 ? kickDeep : (barType == 2 ? snareDeep : blueDeep);
+                                        vec3 brightCol = barType == 1 ? kickBright : (barType == 2 ? snareBright : blueBright);
+                                        vec3 offBase = barType == 1 ? kickOff : (barType == 2 ? snareOff : blueOff);
                                         vec3 ac = isRed ? redBright : mix(deepCol, brightCol, sid / 14.0);
                                         vec3 dimCol = (isRed ? redOff : offBase) * 0.55;
                                         float cellLocalX = (lx - colW * 0.5) / max(0.0005, colW * 0.5);
@@ -1303,12 +1328,340 @@ internal object UnifiedGlShaders {
 
                     float totalAlpha = (coronaGlow + brightFilaments + bassCoreDarkened * 0.95) * vignette * glowScale;
                     alpha = clamp(totalAlpha, 0.0, 1.0);
+                } else if (uStyleIndex == 23) {
+                    // 23: Blue Shift Gradients / Displacement VIII (76 translucent frosted glass capsules)
+                    // Kicks toggle the entire cluster between violet-magenta and electric blue + rim flares.
+                    float kickP = clamp(uKickReact.x, 0.0, 1.5);
+                    float kickShift = clamp(uKickReact.y, 0.0, 1.0);
+                    float kickStep = uKickReact.z;
+                    float vocalBlue = smoothstep(0.38, 0.78, uStemLevels.w * 0.75 + uMid * 0.45);
+                    float blueMix = clamp(kickShift * 0.85 + vocalBlue * 0.35, 0.0, 1.0);
+                    float inten = clamp(uIntensity, 0.4, 1.9);
+
+                    vec2 scaleP = vec2(max(0.35, min(aspect * 0.85, 0.56)), 0.84);
+                    vec2 p = centered / scaleP;
+                    float env = smoothstep(1.38, 0.15, length(p * vec2(1.02, 0.95)));
+
+                    vec3 vioCore = vec3(0.42, 0.14, 0.98);
+                    vec3 magRim = vec3(1.0, 0.28, 0.72);
+                    vec3 bluCore = vec3(0.08, 0.38, 1.0);
+                    vec3 cynRim = vec3(0.28, 0.88, 1.0);
+                    vec3 coreCol = mix(vioCore, bluCore, blueMix);
+                    vec3 rimCol = mix(magRim, cynRim, blueMix);
+
+                    // Procedural vertical overlapping glass pills across 3 depth layers
+                    vec3 acc = vec3(0.0);
+                    float layerMask = 0.0;
+                    for (int L = 0; L < 3; L++) {
+                        float fl = float(L);
+                        vec2 lp = p * vec2(3.8 + fl * 1.15, 1.75 + fl * 0.55);
+                        lp.y += sin(lp.x * 1.8 + uPhase * (0.55 + fl * 0.22) + kickStep * 0.65) * (0.28 + kickP * 0.30);
+                        vec2 cell = floor(lp);
+                        vec2 local = fract(lp) - 0.5;
+                        float h = hash21(cell + vec2(fl * 19.3, 7.1));
+                        float h2 = hash21(cell * 1.37 + vec2(3.9, fl * 11.7));
+
+                        // Oval cluster pruning (concentrated vertically like the video)
+                        float cellDist = length(vec2((cell.x + 0.5) / (3.8 + fl * 1.15), (cell.y + 0.5) / (1.75 + fl * 0.55)));
+                        float inOval = smoothstep(1.18, 0.42, cellDist + (h - 0.5) * 0.22);
+
+                        float band = sampleSpec(clamp(h, 0.02, 0.98));
+                        float capsuleW = 0.34 + 0.16 * h2;
+                        float capsuleH = 0.48 + 0.36 * h + band * 0.20 + kickP * 0.14;
+                        float sd = sdBox(local - vec2(0.0, (h2 - 0.5) * 0.28), vec2(capsuleW, capsuleH), capsuleW * 0.92);
+
+                        float inside = smoothstep(0.04, -0.04, sd) * inOval;
+                        float rim = exp(-abs(sd) * (46.0 - uGlow * 14.0)) * inOval;
+                        float vertGrad = smoothstep(-capsuleH, capsuleH, local.y);
+                        float flare = smoothstep(0.68, 0.99, sin(uPhase * (1.2 + h * 1.8) + h2 * 14.0 + kickStep * 2.3))
+                            + kickP * smoothstep(0.75, 0.98, h) * 0.9;
+
+                        vec3 pillFill = mix(coreCol, rimCol, h * 0.65 + vertGrad * 0.35) * (0.12 + band * 0.36 * inten + flare * 0.32);
+                        vec3 pillRim = mix(rimCol, vec3(0.95, 0.97, 1.0), clamp(flare * 0.65 + kickP * 0.35, 0.0, 1.0));
+                        float rimStrength = (0.34 + band * 0.55 * inten + flare * 0.95) * (0.68 + fl * 0.16);
+
+                        acc += pillFill * inside * (0.35 + vertGrad * 0.65) + pillRim * rim * rimStrength;
+                        layerMask = max(layerMask, inside * 0.45 + rim * 0.9);
+                    }
+
+                    // Soft vertical bloom glow centered behind the oval sculpture
+                    float coreAura = exp(-dot(p * vec2(1.4, 0.9), p * vec2(1.4, 0.9)) * 2.6) * (0.16 + kickP * 0.22);
+                    col = (acc + mix(coreCol, rimCol, 0.5) * coreAura) * env * (0.88 + uGlow * 0.36);
+                    alpha = clamp((layerMask + coreAura) * env * 1.05, 0.0, 1.0);
+                } else if (uStyleIndex == 24) {
+                    // 24: Electric Planet (Space) — giant obsidian planet limb etched with electric-blue lightning fissures
+                    float kickP = clamp(uKickReact.x, 0.0, 1.5);
+                    float kickStep = uKickReact.z;
+                    float warp = uKickReact.w;
+                    float inten = clamp(uIntensity, 0.4, 1.9);
+
+                    // Subtle twinkling starfield
+                    vec2 starCell = floor(uv * vec2(62.0 * aspect, 62.0));
+                    float starH = hash21(starCell);
+                    vec2 starLocal = fract(uv * vec2(62.0 * aspect, 62.0)) - 0.5;
+                    float star = smoothstep(0.08, 0.01, length(starLocal)) * smoothstep(0.96, 1.0, starH) *
+                        (0.45 + 0.55 * sin(uPhase * 2.1 + starH * 40.0));
+                    col = vec3(0.75, 0.93, 1.0) * star * 0.85;
+
+                    // Offset curved planet center so limb sweeps cleanly across screen
+                    vec2 pCenter = vec2(aspect * 0.66, 0.0);
+                    vec2 dp = centered - pCenter;
+                    float pRad = 0.94 + kickP * 0.032 * inten;
+                    float dist = length(dp);
+                    float normR = dist / pRad;
+
+                    // Cyan-blue atmospheric outer glow & limb horizon
+                    float rimDist = normR - 1.0;
+                    float outerAtmo = exp(-max(0.0, rimDist) * (11.5 - kickP * 3.0)) * smoothstep(0.32, 0.0, rimDist);
+                    float horizonLine = exp(-abs(rimDist) * 85.0);
+                    vec3 atmoCol = vec3(0.08, 0.45, 1.0) * outerAtmo * (0.72 + kickP * 0.55) +
+                        vec3(0.46, 0.90, 1.0) * horizonLine * (0.95 + kickP * 0.65);
+
+                    if (normR < 1.0) {
+                        float z = sqrt(max(0.0, 1.0 - normR * normR));
+                        vec3 n = vec3(dp / pRad, z);
+                        // Slow spherical rotation + subtle kick tremble
+                        float rot = uPhase * 0.085 + kickStep * 0.025;
+                        vec2 sphUv = vec2(atan(n.x, n.z) + rot, asin(clamp(n.y, -1.0, 1.0)));
+
+                        // Layered tectonic ridges & glowing lightning fissure veins
+                        float terrain = fbm3(sphUv * 5.2 + vec2(0.4, -0.2));
+                        float crack1 = abs(fbm3(sphUv * 7.8 + vec2(terrain * 1.4, uPhase * 0.06)) - 0.5);
+                        float crack2 = abs(fbm3(sphUv * 15.5 + vec2(-terrain * 1.6, kickStep * 0.7)) - 0.5);
+                        float vein = smoothstep(0.062, 0.008, crack1) + 0.55 * smoothstep(0.048, 0.006, crack2);
+
+                        // Expanding kick shockwave racing across hemisphere
+                        float waveR = fract(warp * 0.28);
+                        float waveBand = exp(-((normR - waveR) * 14.0) * ((normR - waveR) * 14.0)) * (0.35 + kickP * 1.25);
+
+                        float energy = vein * (0.55 + uBass * 0.75 * inten + kickP * 1.15 + waveBand * 1.1);
+                        float rimShade = pow(clamp(1.0 - z, 0.0, 1.0), 2.8);
+                        vec3 obsidian = vec3(0.015, 0.025, 0.06) + vec3(0.02, 0.08, 0.24) * terrain * (0.5 + rimShade * 0.9);
+                        vec3 lightning = vec3(0.10, 0.48, 1.0) * energy * 0.95 +
+                            vec3(0.55, 0.92, 1.0) * smoothstep(0.55, 1.65, energy) * (0.75 + kickP * 0.45);
+                        vec3 innerRim = vec3(0.22, 0.76, 1.0) * pow(rimShade, 1.6) * (0.75 + kickP * 0.45);
+                        col = obsidian + lightning + innerRim + vec3(0.85, 0.97, 1.0) * horizonLine * 0.9;
+                    } else {
+                        col += atmoCol;
+                    }
+                    alpha = 1.0;
+                } else if (uStyleIndex == 25) {
+                    // 25: Glowing Neon Cyberpunk Santa Claus — segmented armor bust + neon conduit wires + kick strobe modes
+                    float kickP = clamp(uKickReact.x, 0.0, 1.5);
+                    float mode = mod(floor(uKickReact.z + 0.5), 4.0);
+                    float inten = clamp(uIntensity, 0.4, 1.9);
+
+                    float yaw = sin(uPhase * 0.85 + uKickReact.z * 0.55) * 0.28;
+                    vec2 p = centered / (0.44 * (1.0 + kickP * 0.045 * inten));
+                    p.y += 0.04;
+                    float sx = p.x - yaw * 0.38;
+
+                    // Kick-alternating lighting sweep: 0=Full Lit, 1=Neon Silhouette, 2=Left Strobe, 3=Right Strobe
+                    float armorLit = (mode < 0.5) ? 1.0 : ((mode < 1.5) ? 0.14 : ((mode < 2.5) ? smoothstep(-0.5, 0.5, -p.x) * 0.85 + 0.12 : smoothstep(-0.5, 0.5, p.x) * 0.85 + 0.12));
+
+                    // Lower chassis / armored chin
+                    float dChassis = sdBox(vec2(sx, p.y + 0.30), vec2(0.46, 0.34), 0.22);
+                    float chassisMask = smoothstep(0.03, -0.02, dChassis);
+                    float seam = smoothstep(0.015, 0.0, abs(fract(p.y * 9.0) - 0.5)) * 0.25;
+                    vec3 chassisCol = mix(vec3(0.46, 0.04, 0.04), vec3(0.85, 0.14, 0.10), smoothstep(0.3, -0.3, abs(sx))) * (1.0 - seam) * armorLit;
+
+                    // Hat cone + white fur rim + pom-pom
+                    vec2 hp = vec2(sx - p.y * 0.14, p.y - 0.46);
+                    float hatHalfW = clamp(0.62 - max(0.0, hp.y + 0.22) * 0.72, 0.02, 0.62);
+                    float dHat = max(abs(hp.x) - hatHalfW, max(-hp.y - 0.22, hp.y - 0.58));
+                    float hatMask = smoothstep(0.03, -0.02, dHat);
+                    vec3 hatCol = mix(vec3(0.32, 0.02, 0.03), vec3(0.88, 0.10, 0.12), smoothstep(hatHalfW, 0.0, abs(hp.x))) * (1.0 - seam) * armorLit;
+
+                    float dFur = sdBox(vec2(sx, p.y - 0.26), vec2(0.58, 0.09), 0.08);
+                    float furMask = smoothstep(0.02, -0.02, dFur);
+                    float dPom = length(vec2(sx - 0.44, p.y - 0.66)) - 0.14;
+                    float pomMask = smoothstep(0.02, -0.02, dPom);
+
+                    // Chrome sculpted mustache + metallic buckle mouthplate
+                    float stacheCurve = abs(p.y - (0.04 - 0.16 * abs(sx) + 0.22 * sx * sx));
+                    float dStache = max(stacheCurve - 0.085, abs(sx) - 0.64);
+                    float stacheMask = smoothstep(0.025, -0.02, dStache);
+                    float dBuckle = abs(sdBox(vec2(sx, p.y + 0.30), vec2(0.24, 0.14), 0.06)) - 0.035;
+                    float buckleMask = smoothstep(0.015, -0.01, dBuckle);
+
+                    // Glowing red-orange visor eyes (always intense!)
+                    float dEyeL = length(vec2(sx + 0.21, p.y - 0.06));
+                    float dEyeR = length(vec2(sx - 0.21, p.y - 0.06));
+                    float eyeGlow = (exp(-dEyeL * dEyeL * 95.0) + exp(-dEyeR * dEyeR * 95.0)) * (0.95 + kickP * 0.9);
+
+                    // Orbiting glowing orange-red neon fiber-optic cable arcs
+                    float neonWires = 0.0;
+                    for (int i = 0; i < 4; i++) {
+                        float fi = float(i);
+                        float wy = -0.18 - fi * 0.12 + sin(sx * 4.5 + uPhase * (1.8 + fi * 0.35) + uKickReact.z * 0.9) * 0.14;
+                        float dWire = abs(p.y - wy);
+                        float wWindow = smoothstep(0.66, 0.18, abs(sx));
+                        neonWires += exp(-dWire * dWire * (1600.0 - kickP * 500.0)) * wWindow * (0.65 + kickP * 0.75);
+                    }
+
+                    // Back rim strobe aura
+                    float aura = exp(-dot(p, p) * 2.2) * (0.18 + kickP * 0.32);
+                    col = vec3(0.95, 0.16, 0.06) * aura;
+                    col = mix(col, chassisCol, chassisMask);
+                    col = mix(col, hatCol, hatMask);
+                    col = mix(col, vec3(0.90, 0.92, 0.96) * max(0.32, armorLit), max(furMask, pomMask));
+                    col = mix(col, vec3(0.84, 0.88, 0.94) * max(0.22, armorLit), stacheMask);
+                    col = mix(col, vec3(0.88, 0.90, 0.92) * max(0.25, armorLit), buckleMask);
+                    col += vec3(1.0, 0.24, 0.08) * eyeGlow + vec3(1.0, 0.95, 0.88) * pow(eyeGlow, 2.2) * 0.7;
+                    col += vec3(1.0, 0.22, 0.08) * neonWires * 0.85 + vec3(1.0, 0.72, 0.28) * pow(neonWires, 1.8) * 0.55;
+                    alpha = 1.0;
+                } else if (uStyleIndex == 26) {
+                    // 26: Dark Red Neon Cyberpunk Star Tunnel — endless 5-point metallic corridor + laser core
+                    float kickP = clamp(uKickReact.x, 0.0, 1.5);
+                    float twistDir = (mod(floor(uKickReact.z + 0.5), 2.0) < 0.5) ? 1.0 : -1.0;
+                    float warp = uKickReact.w;
+                    float inten = clamp(uIntensity, 0.4, 1.9);
+
+                    float r = max(0.015, length(centered));
+                    float ang = atan(centered.y, centered.x);
+                    float twist = uPhase * 0.18 + twistDir * kickP * 0.14 + r * 0.18;
+                    // 5-pointed star radial profile
+                    float starMod = 1.0 + 0.34 * cos((ang + twist) * 5.0);
+                    float z = (0.58 * starMod) / r;
+                    float scrollZ = z + warp * 2.25;
+
+                    // Metallic crimson paneled corridor walls
+                    float panelZ = smoothstep(0.04, 0.18, abs(fract(scrollZ * 0.55) - 0.5));
+                    float panelA = smoothstep(0.03, 0.14, abs(fract((ang + twist) * 5.0 / TAU) - 0.5));
+                    float metalNoise = vnoise2(vec2((ang + twist) * 6.0, scrollZ * 1.6));
+                    float depthShade = clamp(1.0 - exp(-r * 2.6), 0.0, 1.0);
+
+                    vec3 wallCol = vec3(0.24, 0.015, 0.035) * (0.45 + 0.55 * metalNoise) * panelZ * panelA * depthShade;
+
+                    // Scrolling red neon rectangular wall light strips
+                    float stripCellZ = fract(scrollZ * 0.36);
+                    float stripCellA = fract((ang + twist) * 5.0 / TAU);
+                    float stripId = hash21(vec2(floor(scrollZ * 0.36), floor((ang + twist) * 5.0 / TAU)));
+                    float isStrip = step(0.62, stripId) *
+                        smoothstep(0.14, 0.08, abs(stripCellZ - 0.5)) *
+                        smoothstep(0.08, 0.02, abs(stripCellA - 0.5));
+
+                    // Whipping curved neon laser cable arcs
+                    float arcWave = abs(fract((ang + twist) * 2.5 / TAU + scrollZ * 0.14) - 0.5);
+                    float neonArc = exp(-arcWave * arcWave * (900.0 - kickP * 320.0)) * smoothstep(0.08, 0.45, r);
+
+                    // Blazing white-pink star vanishing core
+                    float starCoreR = r / (0.10 + 0.035 * cos((ang + twist) * 5.0) + kickP * 0.055 * inten);
+                    float coreGlow = exp(-starCoreR * starCoreR * 1.85);
+                    float coreHot = exp(-starCoreR * starCoreR * 11.0);
+
+                    vec3 neonRed = vec3(1.0, 0.09, 0.24);
+                    vec3 hotPink = vec3(1.0, 0.78, 0.88);
+                    col = wallCol +
+                        neonRed * (isStrip * (1.2 + kickP * 0.9) + neonArc * (0.72 + kickP * 0.85)) +
+                        neonRed * coreGlow * (0.95 + kickP * 0.45) +
+                        hotPink * coreHot * 1.1 +
+                        vec3(1.0) * pow(coreHot, 1.8);
+                    alpha = 1.0;
+                } else if (uStyleIndex == 27) {
+                    // 27: Feel the Thunderstorm (Crimson Storm) — volumetric crimson clouds + branching golden lightning on kicks
+                    float kickP = clamp(uKickReact.x, 0.0, 1.5);
+                    float kickStep = uKickReact.z;
+                    float inten = clamp(uIntensity, 0.4, 1.9);
+
+                    float drift = uPhase * 0.08;
+                    float boltX = (hash21(vec2(kickStep, 17.3)) - 0.5) * aspect * 0.55;
+
+                    // Multi-octave billowing crimson-burgundy cloud turbulence
+                    vec2 q = vec2(centered.x * 2.35, centered.y * 2.35 - drift * 0.6);
+                    float n1 = fbm3(q);
+                    float n2 = fbm3(q * 2.1 + vec2(n1 * 1.7 + drift * 0.4, -n1 * 1.2));
+                    float cloudDensity = clamp(n2 * 1.25 - 0.15, 0.0, 1.0);
+
+                    // Jagged golden-white lightning fissure down the canyon center
+                    float jitter = (fbm3(vec2(centered.y * 9.5 + kickStep * 3.1, kickStep * 1.7)) - 0.5) * 0.34;
+                    float dBolt = abs(centered.x - boltX - jitter);
+                    float branchJitter = (fbm3(vec2(centered.y * 14.0 - kickStep * 2.3, kickStep * 5.9)) - 0.5) * 0.58;
+                    float dBranch = abs(centered.x - boltX - branchJitter * smoothstep(-0.1, 0.5, abs(centered.y)));
+
+                    float boltFlash = (0.32 + kickP * 1.15 * inten);
+                    float boltCore = (exp(-dBolt * dBolt * 2200.0) + 0.55 * exp(-dBranch * dBranch * 1500.0)) * boltFlash;
+                    float boltAura = (exp(-dBolt * dBolt * 24.0) + 0.45 * exp(-dBranch * dBranch * 16.0)) * boltFlash;
+
+                    // Subsurface cloud scattering lit from behind by lightning
+                    vec3 deepPlum = vec3(0.14, 0.02, 0.08);
+                    vec3 crimsonMid = vec3(0.56, 0.12, 0.25);
+                    vec3 roseRim = vec3(0.88, 0.34, 0.46);
+                    vec3 cloudCol = mix(deepPlum, crimsonMid, smoothstep(0.18, 0.68, cloudDensity));
+                    cloudCol = mix(cloudCol, roseRim, smoothstep(0.55, 0.96, cloudDensity));
+
+                    float canyonLight = exp(-dBolt * dBolt * 4.5) * (0.38 + kickP * 0.95);
+                    vec3 litCloud = cloudCol * (0.62 + canyonLight * 1.35) +
+                        vec3(1.0, 0.56, 0.24) * boltAura * (0.48 + (1.0 - cloudDensity) * 0.85) +
+                        vec3(1.0, 0.96, 0.84) * boltCore * 1.45;
+
+                    col = litCloud;
+                    alpha = 1.0;
                 }
 
                 FRAG_OUT = vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
             }
         """.trimIndent()
 
-        return header.trimIndent() + "\n" + body
+        return body
+    }
+
+    private data class ParsedStageShader(
+        val prefix: String,
+        val branches: Map<Int, String>,
+        val suffix: String
+    )
+
+    private fun parseStageBranches(body: String): ParsedStageShader {
+        val startRegex = Regex("""(?m)^\s*if\s*\(\s*uStyleIndex\s*==\s*(\d+)\s*\)\s*\{""")
+        val firstMatch = startRegex.find(body)
+            ?: return ParsedStageShader(prefix = body, branches = emptyMap(), suffix = "")
+
+        val prefix = body.substring(0, firstMatch.range.first)
+        val branches = LinkedHashMap<Int, String>()
+        val elseIfRegex = Regex("""\G\s*else\s+if\s*\(\s*uStyleIndex\s*==\s*(\d+)\s*\)\s*\{""")
+
+        var styleIdx = firstMatch.groupValues[1].toInt()
+        var openBracePos = firstMatch.range.last
+        var pos = 0
+
+        while (true) {
+            val closeBracePos = findMatchingBrace(body, openBracePos)
+            if (closeBracePos < 0) {
+                return ParsedStageShader(prefix = body, branches = emptyMap(), suffix = "")
+            }
+            branches[styleIdx] = body.substring(openBracePos + 1, closeBracePos)
+            pos = closeBracePos + 1
+
+            val nextMatch = elseIfRegex.find(body, pos) ?: break
+            styleIdx = nextMatch.groupValues[1].toInt()
+            openBracePos = nextMatch.range.last
+        }
+
+        val suffix = body.substring(pos)
+        return ParsedStageShader(prefix = prefix, branches = branches, suffix = suffix)
+    }
+
+    private fun findMatchingBrace(source: String, openBraceIndex: Int): Int {
+        var depth = 0
+        var i = openBraceIndex
+        val len = source.length
+        while (i < len) {
+            val c = source[i]
+            if (c == '/' && i + 1 < len && source[i + 1] == '/') {
+                // Skip single-line GLSL comment
+                i += 2
+                while (i < len && source[i] != '\n') i++
+                continue
+            }
+            if (c == '{') {
+                depth++
+            } else if (c == '}') {
+                depth--
+                if (depth == 0) return i
+            }
+            i++
+        }
+        return -1
     }
 }

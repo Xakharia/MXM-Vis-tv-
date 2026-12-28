@@ -435,11 +435,11 @@ internal class StableFluidSolver2D(
     private fun initContinuousSmokeEmitter() {
         smokePerimeterPos = smokeRng.nextFloat() * 4f
         smokePerimeterDir = if (smokeRng.nextBoolean()) 1f else -1f
-        smokePerimeterSpeed = 0.28f + smokeRng.nextFloat() * 0.22f
+        smokePerimeterSpeed = 0.17f + smokeRng.nextFloat() * 0.08f
         smokeTargetSpeed = smokePerimeterSpeed
-        smokeWanderRetargetTimer = 1.6f + smokeRng.nextFloat() * 1.4f
-        smokeGoalTargetU = 0.34f + smokeRng.nextFloat() * 0.32f
-        smokeGoalTargetV = 0.34f + smokeRng.nextFloat() * 0.32f
+        smokeWanderRetargetTimer = 2.4f + smokeRng.nextFloat() * 2.0f
+        smokeGoalTargetU = 0.30f + smokeRng.nextFloat() * 0.40f
+        smokeGoalTargetV = 0.22f + smokeRng.nextFloat() * 0.34f
         smokeTargetU = smokeGoalTargetU
         smokeTargetV = smokeGoalTargetV
         smokeEntranceSpread = 0.12f + smokeRng.nextFloat() * 0.03f
@@ -490,21 +490,21 @@ internal class StableFluidSolver2D(
         val prevSeg = ((((smokePerimeterPos % 4f) + 4f) % 4f).toInt()).coerceIn(0, 3)
         smokeWanderRetargetTimer -= dt
         if (smokeWanderRetargetTimer <= 0f) {
-            smokeWanderRetargetTimer = 1.4f + smokeRng.nextFloat() * 1.9f
-            smokeTargetSpeed = 0.24f + smokeRng.nextFloat() * 0.34f
-            if (smokeRng.nextFloat() < 0.28f) {
+            smokeWanderRetargetTimer = 2.2f + smokeRng.nextFloat() * 2.6f
+            smokeTargetSpeed = 0.16f + smokeRng.nextFloat() * 0.11f
+            if (smokeRng.nextFloat() < 0.26f) {
                 smokePerimeterDir = -smokePerimeterDir
             }
-            smokeGoalTargetU = 0.28f + smokeRng.nextFloat() * 0.44f
-            smokeGoalTargetV = 0.28f + smokeRng.nextFloat() * 0.44f
-            smokeEntranceSpread = 0.11f + smokeRng.nextFloat() * 0.04f
+            smokeGoalTargetU = 0.24f + smokeRng.nextFloat() * 0.52f
+            smokeGoalTargetV = 0.18f + smokeRng.nextFloat() * 0.40f
+            smokeEntranceSpread = 0.13f + smokeRng.nextFloat() * 0.04f
         }
-        val blend = (dt * 1.4f).coerceIn(0f, 1f)
+        val blend = (dt * 0.9f).coerceIn(0f, 1f)
         smokePerimeterSpeed += (smokeTargetSpeed - smokePerimeterSpeed) * blend
-        smokeTargetU += (smokeGoalTargetU - smokeTargetU) * (dt * 0.85f).coerceIn(0f, 1f)
-        smokeTargetV += (smokeGoalTargetV - smokeTargetV) * (dt * 0.85f).coerceIn(0f, 1f)
+        smokeTargetU += (smokeGoalTargetU - smokeTargetU) * (dt * 0.55f).coerceIn(0f, 1f)
+        smokeTargetV += (smokeGoalTargetV - smokeTargetV) * (dt * 0.55f).coerceIn(0f, 1f)
 
-        val wobble = sin(simTimeSec * 0.9f) * 0.08f
+        val wobble = sin(simTimeSec * 0.45f) * 0.035f
         smokePerimeterPos = (((smokePerimeterPos + (smokePerimeterSpeed + wobble) * smokePerimeterDir * dt) % 4f) + 4f) % 4f
         val nextSeg = smokePerimeterPos.toInt().coerceIn(0, 3)
         if (nextSeg != prevSeg) {
@@ -707,22 +707,23 @@ internal class StableFluidSolver2D(
         // Viscous damping controlled by thickness (heavy gas retains sluggish inertia)
         val velDamp = if (params.mode == FluidSolverMode.SMOKE) {
             if (params.sideOutflowOnly) {
-                (1f - (0.018f * thickness)).coerceIn(0.90f, 0.992f)
+                (1f - (0.022f * thickness)).coerceIn(0.90f, 0.992f)
             } else {
-                // FPS-independent drag so smoke crosses the image lazily over ~3 seconds
-                (1f - (1.25f * thickness) * dt).coerceIn(0.88f, 0.985f)
+                // Heavier viscous inertia so mist drifts lazily and feels dense
+                (1f - (1.85f * thickness) * dt).coerceIn(0.84f, 0.985f)
             }
         } else {
             (1f - (0.014f * thickness)).coerceIn(0.92f, 0.996f)
         }
         val clampSmokeVel = params.mode == FluidSolverMode.SMOKE && !params.sideOutflowOnly
+        val maxVelSq = 1.40f * 1.40f
         for (i in 0 until size) {
             var vx = velX[i] * velDamp
             var vy = velY[i] * velDamp
             if (clampSmokeVel) {
                 val spdSq = vx * vx + vy * vy
-                if (spdSq > 9.0f) {
-                    val s = 3.0f / sqrt(spdSq)
+                if (spdSq > maxVelSq) {
+                    val s = 1.40f / sqrt(spdSq)
                     vx *= s
                     vy *= s
                 }
@@ -732,36 +733,41 @@ internal class StableFluidSolver2D(
         }
 
         val openBordersForSmoke = params.mode == FluidSolverMode.SMOKE && !params.sideOutflowOnly
-        projectVelocity(iterations = 10, keepClosedVertical = params.mode == FluidSolverMode.SMOKE && !openBordersForSmoke)
+        val projIter1 = if (params.mode == FluidSolverMode.SMOKE) 6 else 10
+        val projIter2 = if (params.mode == FluidSolverMode.SMOKE) 4 else 8
+        projectVelocity(iterations = projIter1, keepClosedVertical = params.mode == FluidSolverMode.SMOKE && !openBordersForSmoke)
         advectVelocities(dt, keepClosedVertical = params.mode == FluidSolverMode.SMOKE && !openBordersForSmoke)
-        projectVelocity(iterations = 8, keepClosedVertical = params.mode == FluidSolverMode.SMOKE && !openBordersForSmoke)
+        projectVelocity(iterations = projIter2, keepClosedVertical = params.mode == FluidSolverMode.SMOKE && !openBordersForSmoke)
 
         // Scalar advection + natural cooling / dissipation
         val primaryDecay = if (params.mode == FluidSolverMode.FIRE) {
             (1f - dt * (1.15f + 0.30f / amount.coerceAtLeast(0.25f))).coerceIn(0.84f, 0.99f)
         } else if (params.sideOutflowOnly) {
-            (1f - dt * 0.18f).coerceIn(0.97f, 0.999f)
+            (1f - dt * 0.16f).coerceIn(0.97f, 0.999f)
         } else {
-            // Plumes linger longer in wide landscape viewports so mist crosses the whole screen
-            val decayRate = if (width > height) 0.20f else 0.30f
-            (1f - dt * decayRate).coerceIn(0.96f, 0.998f)
+            // Plumes linger longer so heavy smoke can drift down and pool at the bottom
+            val decayRate = if (width > height) 0.13f else 0.19f
+            (1f - dt * decayRate).coerceIn(0.96f, 0.999f)
         }
         val secondaryDecay = if (params.mode == FluidSolverMode.FIRE) {
             (1f - dt * 1.28f).coerceIn(0.82f, 0.985f)
         } else {
-            (1f - dt * 0.44f).coerceIn(0.94f, 0.996f)
+            (1f - dt * 0.34f).coerceIn(0.94f, 0.998f)
         }
-        val auxADecay = (1f - dt * 1.8f).coerceIn(0.78f, 0.98f)
-        val auxBDecay = (1f - dt * 1.8f).coerceIn(0.78f, 0.98f)
 
         advectScalar(primaryField, primaryField0, dt, primaryDecay)
         swapPrimary()
         advectScalar(secondaryField, secondaryField0, dt, secondaryDecay)
         swapSecondary()
-        advectScalar(auxFieldA, auxFieldA0, dt, auxADecay)
-        swapAuxA()
-        advectScalar(auxFieldB, auxFieldB0, dt, auxBDecay)
-        swapAuxB()
+        // Skip unused auxA/auxB fields in SMOKE mode for nearly 2x faster advection on phones
+        if (params.mode != FluidSolverMode.SMOKE) {
+            val auxADecay = (1f - dt * 1.8f).coerceIn(0.78f, 0.98f)
+            val auxBDecay = (1f - dt * 1.8f).coerceIn(0.78f, 0.98f)
+            advectScalar(auxFieldA, auxFieldA0, dt, auxADecay)
+            swapAuxA()
+            advectScalar(auxFieldB, auxFieldB0, dt, auxBDecay)
+            swapAuxB()
+        }
 
         if (params.mode == FluidSolverMode.SMOKE) {
             if (params.sideOutflowOnly) {
@@ -915,8 +921,8 @@ internal class StableFluidSolver2D(
         val maxY = ((emitterV + spread) * (height - 1)).toInt().coerceIn(minY, height - 3)
 
         val cap = (1.05f + 0.55f * amount).coerceIn(0.55f, 1.90f)
-        val emitRate = (1.85f + amount * 1.65f) * (0.45f + refill * 0.55f) * pulseEnv * dt * 2.4f
-        val jetSpeed = (3.8f + 1.8f * weight) * pulseEnv
+        val emitRate = (1.85f + amount * 1.65f) * (0.45f + refill * 0.55f) * pulseEnv * dt * 2.15f
+        val jetSpeed = (1.50f + 0.70f * weight) * pulseEnv
 
         for (y in minY..maxY) {
             val v = y / (height - 1f)
@@ -928,18 +934,24 @@ internal class StableFluidSolver2D(
                 val dist = sqrt(dx * dx + dy * dy)
                 if (dist >= spread) continue
                 val falloff = (1f - dist / spread).coerceIn(0f, 1f)
-                val billow = 0.68f + 0.32f * sin(simTimeSec * 4.0f + dist * 34f + (x + y) * 0.25f)
+                val billow = 0.70f + 0.30f * sin(simTimeSec * 2.2f + dist * 30f + (x + y) * 0.22f)
                 val w = falloff * falloff * billow
                 val idx = row + x
                 if (primaryField[idx] < cap) {
                     primaryField[idx] = min(cap, primaryField[idx] + emitRate * w)
                 }
                 secondaryField[idx] = min(1.35f, secondaryField[idx] + emitRate * 0.62f * w)
-                val fan = cos(dist * 14f) * 0.28f
-                velX[idx] += (smokeAimDirX * jetSpeed + perpX * sin(simTimeSec * 2.8f + y * 0.14f) * 1.2f + perpX * fan) * falloff * dt
-                velY[idx] += (smokeAimDirY * jetSpeed + perpY * sin(simTimeSec * 2.5f + x * 0.14f) * 1.2f + perpY * fan) * falloff * dt
+                val fan = cos(dist * 14f) * 0.24f
+                velX[idx] += (smokeAimDirX * jetSpeed + perpX * sin(simTimeSec * 1.5f + y * 0.14f) * 0.65f + perpX * fan) * falloff * dt
+                velY[idx] += (smokeAimDirY * jetSpeed + perpY * sin(simTimeSec * 1.3f + x * 0.14f) * 0.65f + perpY * fan) * falloff * dt
             }
         }
+    }
+
+    private fun currentBottomPoolWave(): Float {
+        // Gentle ~26s heavy-gas wave: smoke drifts freely sometimes and settles/gathers at bottom other times
+        val raw = 0.5f + 0.5f * sin(simTimeSec * 0.24f - 0.8f)
+        return (raw * raw * (3f - 2f * raw)).coerceIn(0f, 1f)
     }
 
     private fun applySmokeCrossFlowAndObstacleMorph(
@@ -951,28 +963,49 @@ internal class StableFluidSolver2D(
         thickness: Float,
         dt: Float
     ) {
-        val swipePushX = tiltVelX * 9.0f
-        val swipePushY = -tiltVelY * 9.0f
-        val ambientDrift = 1.45f + 0.70f * weight
+        val swipePushX = tiltVelX * 7.5f
+        val swipePushY = -tiltVelY * 7.5f
+        val ambientDrift = 0.52f + 0.25f * weight
+        val poolWave = currentBottomPoolWave()
+        val baseGravityY = -0.68f * weight
+        val poolingGravityY = -1.65f * weight * poolWave
+        val invH = 1f / (height - 1f)
 
         for (y in 1 until height - 1) {
-            val ny = y / (height - 1f) * 2f - 1f
+            val v = y * invH
+            val ny = v * 2f - 1f
             val row = y * width
+            val nearFloor = (1f - v / 0.24f).coerceIn(0f, 1f)
             for (x in 1 until width - 1) {
                 val nx = x / (width - 1f) * 2f - 1f
                 val idx = row + x
                 val d = primaryField[idx]
-                if (d <= 0.008f && abs(velX[idx]) < 0.05f && abs(velY[idx]) < 0.05f) continue
+                if (d <= 0.008f && abs(velX[idx]) < 0.03f && abs(velY[idx]) < 0.03f) continue
 
-                val swirlX = sin(ny * 5.0f + simTimeSec * 1.15f) * 0.95f
-                val swirlY = cos(nx * 5.0f - simTimeSec * 0.95f) * 0.95f
+                val swirlX = sin(ny * 4.4f + simTimeSec * 0.58f) * 0.52f
+                val swirlY = cos(nx * 4.6f - simTimeSec * 0.50f) * 0.45f
+                val sinkMass = 0.35f + d.coerceIn(0f, 1.3f) * 0.95f
 
-                // Steady directional carry from entrance across the image + gentle tilt influence
-                var vx = velX[idx] + (smokeAimDirX * ambientDrift + gx * 3.2f * weight + swipePushX + swirlX) * dt
-                var vy = velY[idx] + (smokeAimDirY * ambientDrift + gy * 3.2f * weight + swipePushY + swirlY) * dt
+                // Slow directional drift + heavier mass-coupled sinking toward bottom (v = 0)
+                var vx = velX[idx] + (smokeAimDirX * ambientDrift + gx * 2.6f * weight * sinkMass + swipePushX + swirlX) * dt
+                var vy = velY[idx] + (
+                    smokeAimDirY * ambientDrift * (1f - 0.55f * poolWave) +
+                        (gy * 2.6f * weight + baseGravityY + poolingGravityY) * sinkMass +
+                        swipePushY +
+                        swirlY
+                    ) * dt
 
-                // When hitting image border, raised artwork contours, or live lyric word boxes,
-                // bend tangentially & curl so plumes visibly split and morph around obstacles.
+                // Soft bottom cushion: arrest downward fall and spread heavy fog laterally along floor
+                if (nearFloor > 0f && poolWave > 0.20f) {
+                    if (vy < 0f) {
+                        vy *= (1f - nearFloor * poolWave * 0.85f * dt * 12f).coerceIn(0.25f, 1f)
+                    }
+                    val spreadSign = if (nx >= 0f) 1f else -1f
+                    vx += spreadSign * (0.28f + 0.42f * d.coerceIn(0f, 1f)) * nearFloor * poolWave * dt
+                    vy += nearFloor * nearFloor * 0.42f * poolWave * dt
+                }
+
+                // Deflect tangentially & curl around artwork contours and live lyric word boxes
                 val artEdge = obsEdge[idx]
                 val txtEdge = if (hasLyricObstacles) lyricEdge[idx] else 0f
                 val useLyric = txtEdge >= artEdge
@@ -981,22 +1014,19 @@ internal class StableFluidSolver2D(
                     val ox = if (useLyric) lyricGradX[idx] else obsGradX[idx]
                     val oy = if (useLyric) lyricGradY[idx] else obsGradY[idx]
                     val vDotN = vx * ox + vy * oy
-                    // Deflect incoming flow hitting a raised slope/contour or word boundary
                     if (vDotN > 0f) {
                         val deflectStrength = if (useLyric) 0.70f + 0.26f * edge else 0.58f + 0.34f * edge
                         val deflect = deflectStrength.coerceIn(0f, 0.96f)
                         vx -= ox * vDotN * deflect
                         vy -= oy * vDotN * deflect
-                        // Peel around the contour tangentially + inject billowing curl so the plume splits & morphs
-                        val speed = sqrt(vx * vx + vy * vy).coerceAtLeast(0.5f)
+                        val speed = sqrt(vx * vx + vy * vy).coerceAtLeast(0.35f)
                         val tangSign = if (vx * (-oy) + vy * ox >= 0f) 1f else -1f
-                        val curlGain = if (useLyric) 2.6f else 1.8f
-                        val curlBoost = (speed * 0.80f + curlGain) * edge * dt * (1.25f / thickness.coerceAtLeast(0.5f))
+                        val curlGain = if (useLyric) 1.55f else 1.15f
+                        val curlBoost = (speed * 0.65f + curlGain) * edge * dt * (1.15f / thickness.coerceAtLeast(0.5f))
                         vx += -oy * tangSign * curlBoost
                         vy += ox * tangSign * curlBoost
                     }
-                    // Extra subtle turbulent breakup along detailed edges & words
-                    val flutter = sin(nx * 14f + ny * 11f + simTimeSec * 3.2f) * edge * (if (useLyric) 2.1f else 1.6f) * dt
+                    val flutter = sin(nx * 12f + ny * 10f + simTimeSec * 1.9f) * edge * (if (useLyric) 1.15f else 0.85f) * dt
                     vx += -oy * flutter
                     vy += ox * flutter
                 }
@@ -1008,24 +1038,28 @@ internal class StableFluidSolver2D(
     }
 
     private fun fadeSmokeAtOuterExitMargins(dt: Float) {
-        val fadeRate = (1f - dt * 1.85f).coerceIn(0.84f, 0.985f)
+        val fadeRate = (1f - dt * 1.65f).coerceIn(0.84f, 0.985f)
+        val poolWave = currentBottomPoolWave()
+        val bottomFadeRate = (1f - dt * (0.28f + (1f - poolWave) * 1.15f)).coerceIn(0.86f, 0.996f)
+        val (emitU, emitV) = getSmokeEmitterUv()
+        val nearRadSq = (smokeEntranceSpread * 1.85f).let { it * it }
         for (y in 0 until height) {
             val v = y / (height - 1f)
             val edgeY = min(v, 1f - v)
+            val isBottomStrip = v < 0.095f
+            val rowFade = if (isBottomStrip) bottomFadeRate else fadeRate
             val row = y * width
             for (x in 0 until width) {
                 val u = x / (width - 1f)
                 val edgeX = min(u, 1f - u)
                 val marginDist = min(edgeX, edgeY)
                 if (marginDist < 0.065f) {
-                    val (emitU, emitV) = getSmokeEmitterUv()
                     val du = u - emitU
                     val dv = v - emitV
-                    val nearRad = smokeEntranceSpread * 1.85f
-                    if (du * du + dv * dv > nearRad * nearRad) {
+                    if (du * du + dv * dv > nearRadSq) {
                         val idx = row + x
-                        primaryField[idx] *= fadeRate
-                        secondaryField[idx] *= fadeRate
+                        primaryField[idx] *= rowFade
+                        secondaryField[idx] *= rowFade
                     }
                 }
             }

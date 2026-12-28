@@ -169,6 +169,10 @@ class RemoteControlCoordinator(
         }
         scope.launch {
             currentConfig.collect { cfg ->
+                if (activeRole == DeviceRole.TV_HOST) {
+                    analysisEngine.stereoDrumsEnabled =
+                        cfg.styleIndex == com.example.model.VisualizerStyle.STEREO_LED_VERTICAL.index
+                }
                 if (!suppressOutgoingPatch) {
                     scheduleConfigDiff(
                         cfg.toSyncedConfig(
@@ -360,7 +364,7 @@ class RemoteControlCoordinator(
         val resolvedEngine = if (pairingStore.hasUserSetTvRenderEngine()) {
             pairingStore.getTvRenderEngineMode()
         } else {
-            com.example.model.RenderEngineMode.STANDARD
+            com.example.model.RenderEngineMode.OPENGL
         }
         scope.launch {
             suppressOutgoingPatch = true
@@ -728,7 +732,7 @@ class RemoteControlCoordinator(
                     (lastPcmReceivedElapsedMs > 0L && now - lastPcmReceivedElapsedMs <= RemoteConstants.REMOTE_IDLE_TIMEOUT_MS)
                 val shouldDrainSpectrum = (!tvUsesLocalPcmFft || !pcmActive) && (
                     _tvUi.value.audioMode == AudioMode.PHONE_PLAYS ||
-                        (_tvUi.value.audioMode == AudioMode.STREAM_PCM && !tvUsesLocalPcmFft) ||
+                        _tvUi.value.audioMode == AudioMode.STREAM_PCM ||
                         (_tvUi.value.audioMode == AudioMode.TV_PLAYS && !builtinPlayer.playbackState.value.isPlaying)
                     )
                 if (shouldDrainSpectrum && !tvManualLocalInputActive) {
@@ -890,11 +894,11 @@ class RemoteControlCoordinator(
             } else {
                 false
             }
-            // Keep Standard Canvas as default on TV until explicitly changed on TV
+            // Keep OpenGL ES hardware as default on TV until explicitly changed on TV
             val resolvedEngine = if (pairingStore.hasUserSetTvRenderEngine()) {
                 pairingStore.getTvRenderEngineMode().name
             } else {
-                com.example.model.RenderEngineMode.STANDARD.name
+                com.example.model.RenderEngineMode.OPENGL.name
             }
             val isSlowProfile = activeProfile == TvPerformanceProfile.SLOW
             val adjusted = msg.config.copy(
@@ -1175,11 +1179,14 @@ class RemoteControlCoordinator(
         }
 
         override fun onSpectrumFrame(frame: AudioAnalysisFrame) {
-            // In Phone -> TV PCM tunnel mode, TV analyzes the received audio itself rather than trusting phone spectrum
-            if (_tvUi.value.audioMode == AudioMode.STREAM_PCM || _tvUi.value.isReceivingPcmStream) {
+            val now = SystemClock.elapsedRealtime()
+            val pcmActive = _tvUi.value.isReceivingPcmStream ||
+                (lastPcmReceivedElapsedMs > 0L && now - lastPcmReceivedElapsedMs <= RemoteConstants.REMOTE_IDLE_TIMEOUT_MS)
+            // Only ignore phone FFT frames when TV is actively running local FFT on incoming raw PCM
+            if (_tvUi.value.tvAnalysisMode == TvAnalysisMode.TV_PCM && pcmActive) {
                 return
             }
-            spectrumBuffer.push(frame, SystemClock.elapsedRealtime())
+            spectrumBuffer.push(frame, now)
         }
 
         override fun onMediaReady(sha256: String, isVideo: Boolean) {
@@ -1514,8 +1521,11 @@ class RemoteControlCoordinator(
 
     private fun applyTvAnalysisModeInternal(mode: TvAnalysisMode, sendToPhone: Boolean) {
         pairingStore.setTvAnalysisMode(mode)
+        tvManualLocalInputActive = false
         if (mode == TvAnalysisMode.TV_PCM) {
             spectrumBuffer.clear()
+        } else if (_tvUi.value.audioMode != AudioMode.TV_PLAYS) {
+            analysisEngine.switchSource(AudioInputSource.REMOTE_STREAM)
         }
         _tvUi.value = _tvUi.value.copy(tvAnalysisMode = mode)
         if (sendToPhone) {

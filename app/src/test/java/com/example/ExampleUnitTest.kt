@@ -119,8 +119,8 @@ class ExampleUnitTest {
     @Test
     fun visualizerCollectionHas21UniqueStylesAndFavoritesFilteringWorks() {
         val styles = VisualizerStyle.entries
-        assertEquals(21, styles.size)
-        assertEquals(21, styles.map { it.index }.distinct().size)
+        assertEquals(26, styles.size)
+        assertEquals(26, styles.map { it.index }.distinct().size)
         assertEquals(VisualizerStyle.STEREO_LED_VERTICAL, styles[11])
         assertEquals(VisualizerStyle.STEREO_LED_HORIZONTAL, styles[12])
         assertEquals(VisualizerStyle.VFD_STEREO_VU, styles[13])
@@ -131,7 +131,17 @@ class ExampleUnitTest {
         assertEquals(VisualizerStyle.STEREO_NEON_DOTS, styles[18])
         assertEquals(VisualizerStyle.STEREO_VFD_TAPE, styles[19])
         assertEquals(VisualizerStyle.SAPPHIRE_WISP, styles[20])
+        assertEquals(VisualizerStyle.BLUE_SHIFT_CAPSULES, styles[21])
+        assertEquals(VisualizerStyle.ELECTRIC_PLANET, styles[22])
+        assertEquals(VisualizerStyle.CYBER_SANTA, styles[23])
+        assertEquals(VisualizerStyle.STAR_TUNNEL, styles[24])
+        assertEquals(VisualizerStyle.CRIMSON_STORM, styles[25])
         assertEquals(22, VisualizerStyle.SAPPHIRE_WISP.index)
+        assertEquals(23, VisualizerStyle.BLUE_SHIFT_CAPSULES.index)
+        assertEquals(24, VisualizerStyle.ELECTRIC_PLANET.index)
+        assertEquals(25, VisualizerStyle.CYBER_SANTA.index)
+        assertEquals(26, VisualizerStyle.STAR_TUNNEL.index)
+        assertEquals(27, VisualizerStyle.CRIMSON_STORM.index)
         assertEquals(VisualizerStyle.CLASSIC_BARS, VisualizerConfig(styleIndex = 21).activeStyle)
         assertEquals(VisualizerStyle.SAPPHIRE_WISP, VisualizerConfig(styleIndex = 22).activeStyle)
         assertEquals(VisualizerStyle.CLASSIC_BARS, VisualizerConfig(styleIndex = 20).activeStyle)
@@ -171,13 +181,13 @@ class ExampleUnitTest {
         assertTrue(styles.none { it.name in removedNames })
 
         val cfgAll = VisualizerConfig(favoriteStyleIndices = setOf(2, 5, 14, 16, 20), favoritesOnlyMode = false)
-        assertEquals(21, cfgAll.displayableStyles().size)
+        assertEquals(26, cfgAll.displayableStyles().size)
 
         val cfgFavOnly = cfgAll.copy(favoritesOnlyMode = true)
         assertEquals(listOf(2, 5, 14, 16), cfgFavOnly.displayableStyles().map { it.index })
 
         val cfgEmptyFavFallback = VisualizerConfig(favoriteStyleIndices = emptySet(), favoritesOnlyMode = true)
-        assertEquals(21, cfgEmptyFavFallback.displayableStyles().size)
+        assertEquals(26, cfgEmptyFavFallback.displayableStyles().size)
     }
 
     @Test
@@ -513,7 +523,11 @@ class ExampleUnitTest {
                 LyricFontFamily.ROBOTO,
                 LyricFontFamily.MODERN_ANTIQUA,
                 LyricFontFamily.OUTFIT,
-                LyricFontFamily.PIXEL
+                LyricFontFamily.PIXEL,
+                LyricFontFamily.SPACE_GROTESK,
+                LyricFontFamily.BARLOW_CONDENSED,
+                LyricFontFamily.PLUS_JAKARTA_SANS,
+                LyricFontFamily.JETBRAINS_MONO
             ),
             LyricFontFamily.entries
         )
@@ -523,7 +537,11 @@ class ExampleUnitTest {
         assertEquals(LyricFontFamily.MODERN_ANTIQUA, LyricFontFamily.ROBOTO.next())
         assertEquals(LyricFontFamily.OUTFIT, LyricFontFamily.MODERN_ANTIQUA.next())
         assertEquals(LyricFontFamily.PIXEL, LyricFontFamily.OUTFIT.next())
-        assertEquals(LyricFontFamily.DEFAULT, LyricFontFamily.PIXEL.next())
+        assertEquals(LyricFontFamily.SPACE_GROTESK, LyricFontFamily.PIXEL.next())
+        assertEquals(LyricFontFamily.BARLOW_CONDENSED, LyricFontFamily.SPACE_GROTESK.next())
+        assertEquals(LyricFontFamily.PLUS_JAKARTA_SANS, LyricFontFamily.BARLOW_CONDENSED.next())
+        assertEquals(LyricFontFamily.JETBRAINS_MONO, LyricFontFamily.PLUS_JAKARTA_SANS.next())
+        assertEquals(LyricFontFamily.DEFAULT, LyricFontFamily.JETBRAINS_MONO.next())
     }
 
     @Test
@@ -812,7 +830,23 @@ class ExampleUnitTest {
     @Test
     fun cinemaKineticEnginePresetsAndTimestampTransformsWorkDeterministically() {
         val cfg = VisualizerConfig()
-        assertEquals(listOf(LyricEngineStyle.MODERN, LyricEngineStyle.CLASSIC, LyricEngineStyle.KINETIC), LyricEngineStyle.entries)
+        assertEquals(
+            listOf(
+                LyricEngineStyle.MODERN,
+                LyricEngineStyle.CLASSIC,
+                LyricEngineStyle.KINETIC,
+                LyricEngineStyle.KARAOKE_FLOW,
+                LyricEngineStyle.KINETIC_CINEMA,
+                LyricEngineStyle.CINEMATIC_ATMOSPHERE,
+                LyricEngineStyle.DUAL_VOCAL_DUET,
+                LyricEngineStyle.WAVEFORM_LYRICS,
+                LyricEngineStyle.TYPOGRAPHY_3D,
+                LyricEngineStyle.EDITORIAL_MAGAZINE,
+                LyricEngineStyle.PARTICLE_LIGHT,
+                LyricEngineStyle.RETRO_FILM_VHS
+            ),
+            LyricEngineStyle.entries
+        )
         assertEquals("Kinetic", LyricEngineStyle.KINETIC.label)
         assertEquals(1.0f, cfg.cinemaIntensity, 0.001f)
         assertEquals(1.0f, cfg.cinemaSpeed, 0.001f)
@@ -2104,8 +2138,8 @@ class ExampleUnitTest {
         for ((w, h) in viewports) {
             val vert = computeStereoVertLayout(w, h)
             val vertArt = computeStereoVertArtRect(w, h, 1f)
-            assertEquals(4, vert.leftBarXs.size)
-            assertEquals(4, vert.rightBarXs.size)
+            assertEquals(3, vert.leftBarXs.size)
+            assertEquals(3, vert.rightBarXs.size)
             assertTrue("Vert L bezel left of art on ${w}x$h", vert.leftX + vert.colWidth + vert.bezelPad < vertArt.left)
             assertTrue("Vert L cluster bezel left of art on ${w}x$h", vert.clusterLeftEdge + vert.clusterWidth + vert.bezelPad < vertArt.left)
             assertTrue("Vert R bezel right of art on ${w}x$h", vert.rightX - vert.bezelPad > vertArt.right)
@@ -2642,4 +2676,86 @@ class ExampleUnitTest {
         val clampedHigh = base.applySyncedConfig(decoded.copy(glassOpacity = 2.0f))
         assertEquals(0.95f, clampedHigh.glassOpacity, 0.001f)
     }
+
+    @Test
+    fun videoMimicVisualizersReactToKicksAndArePortedToOpenGl() {
+        val newStyles = listOf(
+            VisualizerStyle.BLUE_SHIFT_CAPSULES,
+            VisualizerStyle.ELECTRIC_PLANET,
+            VisualizerStyle.CYBER_SANTA,
+            VisualizerStyle.STAR_TUNNEL,
+            VisualizerStyle.CRIMSON_STORM
+        )
+        newStyles.forEach { style ->
+            assertTrue("Expected $style ported to OpenGL ES", com.example.ui.visualizer.GlEngineRouting.isStylePortedToOpenGl(style))
+            assertEquals(style, VisualizerConfig(styleIndex = style.index).activeStyle)
+        }
+
+        val reactor = com.example.ui.visualizer.KickReactorState()
+        reactor.step(kickStrength = 0f, rawKickCount = 0, dtSec = 0.016f)
+        assertEquals(0, reactor.kickStep)
+        assertEquals(0, reactor.lightingMode)
+        val warpBefore = reactor.warpOffset
+
+        // Kick 1 triggers step 1, flips shift toward 1.0, spikes kickPulse, surges warpOffset
+        reactor.step(kickStrength = 0.92f, rawKickCount = 1, dtSec = 0.016f)
+        assertEquals(1, reactor.kickStep)
+        assertEquals(1, reactor.lightingMode)
+        assertTrue(reactor.kickPulse > 0.8f)
+        assertTrue(reactor.kickShift > 0f)
+        assertTrue(reactor.warpOffset > warpBefore + 0.3f)
+
+        // Kicks 2..4 cycle lightingMode through 2, 3, and back to 0
+        reactor.step(kickStrength = 0.88f, rawKickCount = 2, dtSec = 0.016f)
+        assertEquals(2, reactor.lightingMode)
+        reactor.step(kickStrength = 0.90f, rawKickCount = 3, dtSec = 0.016f)
+        assertEquals(3, reactor.lightingMode)
+        reactor.step(kickStrength = 0.95f, rawKickCount = 4, dtSec = 0.016f)
+        assertEquals(0, reactor.lightingMode)
+    }
+
+    @Test
+    fun perStyleGlShadersAndMorphModesAreValid() {
+        val expectedIndices = setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 19, 22, 23, 24, 25, 26, 27)
+        val extracted = com.example.ui.visualizer.UnifiedGlShaders.availableStyleShaderIndices
+        expectedIndices.forEach { idx ->
+            assertTrue("Expected style index $idx extracted from UnifiedGlShaders", idx in extracted)
+            val es3 = com.example.ui.visualizer.UnifiedGlShaders.buildStyleFragmentShader(isEs3 = true, styleIndex = idx)
+            val es2 = com.example.ui.visualizer.UnifiedGlShaders.buildStyleFragmentShader(isEs3 = false, styleIndex = idx)
+            assertTrue("ES3 shader for style $idx must not contain uStyleIndex branch", !es3.contains("uStyleIndex =="))
+            assertTrue("ES2 shader for style $idx must not contain uStyleIndex branch", !es2.contains("uStyleIndex =="))
+            assertTrue("ES3 shader for style $idx should be far smaller than uber-shader",
+                es3.length < com.example.ui.visualizer.UnifiedGlShaders.UNIFIED_STAGE_FRAGMENT_SHADER_ES3.length / 2)
+            assertTrue("ES3 shader for style $idx must write FRAG_OUT", es3.contains("FRAG_OUT ="))
+            assertTrue("ES2 shader for style $idx must write FRAG_OUT", es2.contains("FRAG_OUT ="))
+        }
+
+        // Morph shaders must declare uMorphMode and include all 5 non-default modes
+        val morphEs3 = com.example.ui.visualizer.GlUtils.MORPH_BLOOM_FRAGMENT_SHADER_ES3
+        val morphEs2 = com.example.ui.visualizer.GlUtils.MORPH_BLOOM_FRAGMENT_SHADER
+        assertTrue(morphEs3.contains("uniform int uMorphMode;"))
+        assertTrue(morphEs2.contains("uniform int uMorphMode;"))
+        for (m in 1..5) {
+            assertTrue("ES3 morph shader missing mode $m", morphEs3.contains("uMorphMode == $m"))
+            assertTrue("ES2 morph shader missing mode $m", morphEs2.contains("uMorphMode == $m"))
+        }
+    }
+
+    @Test
+    fun fftRingBufferAvoidsConsecutiveAliasing() {
+        val processor = FftProcessor(fftSize = 1024, sampleRate = 44100)
+        val pcmQuiet = ShortArray(2048) { 0 }
+        val pcmLoud = ShortArray(2048) { i ->
+            (sin(i * 0.12) * 20000.0).toInt().toShort()
+        }
+        val f1 = processor.processInterleavedPcm16(pcmQuiet, pcmQuiet.size, channels = 2, nowMs = 100L)
+        val f2 = processor.processInterleavedPcm16(pcmLoud, pcmLoud.size, channels = 2, nowMs = 120L)
+        val f3 = processor.processInterleavedPcm16(pcmQuiet, pcmQuiet.size, channels = 2, nowMs = 140L)
+        val f4 = processor.processInterleavedPcm16(pcmLoud, pcmLoud.size, channels = 2, nowMs = 160L)
+        assertTrue(f1.spectrum !== f2.spectrum && f2.spectrum !== f3.spectrum && f3.spectrum !== f4.spectrum)
+        assertTrue(f1.waveform !== f2.waveform && f2.waveform !== f3.waveform && f3.waveform !== f4.waveform)
+        assertTrue("Quiet frame 1 waveform should stay zeroed after frame 2", f1.waveform.all { it == 0f })
+        assertTrue("Loud frame 2 waveform should stay non-zero after frame 3", f2.waveform.any { it != 0f })
+    }
 }
+

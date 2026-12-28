@@ -39,7 +39,12 @@ import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
 import com.example.model.WordZoomLevel
+import com.example.model.LyricBackgroundType
+import com.example.model.LyricPresetConfig
+import com.example.model.SavedLyricConfiguration
+import com.example.model.decodeSavedLyricConfigurations
 import com.example.model.decodeUserVideoItems
+import com.example.model.encodeSavedLyricConfigurations
 import com.example.model.encodeUserVideoItems
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -150,6 +155,14 @@ class UserPreferencesRepository(private val context: Context) {
         val WORD_ZOOM_LEVEL = stringPreferencesKey("word_zoom_level")
         val WORD_GAP_SCALE = floatPreferencesKey("word_gap_scale")
         val LYRIC_CHAR_PRE_ZOOM_ENABLED = booleanPreferencesKey("lyric_char_pre_zoom_enabled")
+        val LYRIC_PRESET_ADAPTIVE_MODE = booleanPreferencesKey("lyric_preset_adaptive_mode")
+        val LYRIC_PRESET_INTENSITY = floatPreferencesKey("lyric_preset_intensity")
+        val LYRIC_PRESET_SPEED = floatPreferencesKey("lyric_preset_speed")
+        val LYRIC_PRESET_BACKGROUND = stringPreferencesKey("lyric_preset_background")
+        val LYRIC_PRESET_TYPE_SCALE = floatPreferencesKey("lyric_preset_type_scale")
+        val LYRIC_PRESET_LETTER_SPACING = floatPreferencesKey("lyric_preset_letter_spacing")
+        val LYRIC_PRESET_AUDIO_REACTIVE = booleanPreferencesKey("lyric_preset_audio_reactive")
+        val SAVED_LYRIC_CONFIGS = stringPreferencesKey("saved_lyric_configs_json")
         val VIDEO_BRIGHTNESS = floatPreferencesKey("video_brightness")
         val VIDEO_BASS_BOOST_ENABLED = booleanPreferencesKey("video_bass_boost_enabled")
         val VIDEO_BASS_BOOST_INTENSITY = floatPreferencesKey("video_bass_boost_intensity")
@@ -376,7 +389,19 @@ class UserPreferencesRepository(private val context: Context) {
             reactiveColorMode = prefs[Keys.REACTIVE_COLOR_MODE]?.let {
                 runCatching { ReactiveVisualizerColorMode.valueOf(it) }.getOrNull()
             } ?: ReactiveVisualizerColorMode.ALBUM_ART,
-            reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF
+            reactiveManualColorHex = prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] ?: 0xFF38F2FF,
+            lyricPresetConfig = LyricPresetConfig(
+                adaptiveModeEnabled = prefs[Keys.LYRIC_PRESET_ADAPTIVE_MODE] ?: false,
+                animationIntensity = (prefs[Keys.LYRIC_PRESET_INTENSITY] ?: 1.0f).coerceIn(0.2f, 1.8f),
+                transitionSpeed = (prefs[Keys.LYRIC_PRESET_SPEED] ?: 1.0f).coerceIn(0.4f, 2.0f),
+                backgroundType = prefs[Keys.LYRIC_PRESET_BACKGROUND]?.let { saved ->
+                    runCatching { LyricBackgroundType.valueOf(saved) }.getOrNull()
+                } ?: LyricBackgroundType.ARTWORK_GLOW,
+                typographyScale = (prefs[Keys.LYRIC_PRESET_TYPE_SCALE] ?: 1.0f).coerceIn(0.7f, 1.6f),
+                letterSpacingSp = (prefs[Keys.LYRIC_PRESET_LETTER_SPACING] ?: 0.0f).coerceIn(-0.5f, 6.0f),
+                audioReactiveEnabled = prefs[Keys.LYRIC_PRESET_AUDIO_REACTIVE] ?: true
+            ),
+            savedLyricConfigs = decodeSavedLyricConfigurations(prefs[Keys.SAVED_LYRIC_CONFIGS])
         )
     }
 
@@ -493,6 +518,15 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.REACTIVE_VOCALS_ENABLED] = updated.reactiveVocalsEnabled
             prefs[Keys.REACTIVE_COLOR_MODE] = updated.reactiveColorMode.name
             prefs[Keys.REACTIVE_MANUAL_COLOR_HEX] = updated.reactiveManualColorHex
+            val pc = updated.lyricPresetConfig.clamped()
+            prefs[Keys.LYRIC_PRESET_ADAPTIVE_MODE] = pc.adaptiveModeEnabled
+            prefs[Keys.LYRIC_PRESET_INTENSITY] = pc.animationIntensity
+            prefs[Keys.LYRIC_PRESET_SPEED] = pc.transitionSpeed
+            prefs[Keys.LYRIC_PRESET_BACKGROUND] = pc.backgroundType.name
+            prefs[Keys.LYRIC_PRESET_TYPE_SCALE] = pc.typographyScale
+            prefs[Keys.LYRIC_PRESET_LETTER_SPACING] = pc.letterSpacingSp
+            prefs[Keys.LYRIC_PRESET_AUDIO_REACTIVE] = pc.audioReactiveEnabled
+            prefs[Keys.SAVED_LYRIC_CONFIGS] = encodeSavedLyricConfigurations(updated.savedLyricConfigs)
         }
     }
 

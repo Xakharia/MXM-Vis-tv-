@@ -67,35 +67,123 @@ internal object GlUtils {
         uniform float uGlowStrength;
         uniform float uBrightness;
         uniform float uMorphProgress;
+        uniform int uMorphMode;
+
+        vec3 sampleCurr(vec2 uv) {
+            vec2 cUv = clamp(uv, 0.0, 1.0);
+            vec3 rgb = texture(uSceneTex, cUv).rgb;
+            if (uGlowStrength > 0.001) {
+                rgb += texture(uBloomTex, cUv).rgb * uGlowStrength;
+            }
+            return rgb;
+        }
+
         void main() {
             float t = clamp(uMorphProgress, 0.0, 1.0);
             float e = t * t * (3.0 - 2.0 * t);
+            float bell = sin(t * 3.14159265);
             vec2 p = vUv - vec2(0.5);
             float r = length(p);
             vec2 dir = p / max(r, 0.0001);
-            float wave = sin(r * 18.0 - t * 9.0) * sin(t * 3.14159265);
-            float swirl = (sin(p.x * 6.5 + t * 5.0) + cos(p.y * 6.5 - t * 4.5)) * 0.5;
-            vec2 tang = vec2(-p.y, p.x);
+            vec3 prevRgb;
+            vec3 currRgb;
+            float blendMask;
+            float frontier = 0.0;
+            vec3 frontierTint = vec3(0.08, 0.10, 0.14);
 
-            vec2 uvPrev = clamp(vec2(0.5) + p * (1.0 - 0.14 * e) + dir * (0.042 * wave * e) + tang * (0.13 * e * swirl), 0.0, 1.0);
-            vec2 uvCurr = clamp(vec2(0.5) + p * (1.0 + 0.13 * (1.0 - e)) - dir * (0.038 * wave * (1.0 - e)) - tang * (0.10 * (1.0 - e) * swirl), 0.0, 1.0);
-
-            vec4 prevCol = texture(uPrevTex, uvPrev);
-            vec4 currScene = texture(uSceneTex, uvCurr);
-            vec3 currRgb = currScene.rgb;
-            if (uGlowStrength > 0.001) {
-                currRgb += texture(uBloomTex, uvCurr).rgb * uGlowStrength;
+            if (uMorphMode == 1) {
+                // 1: Radial Zoom Dissolve
+                vec2 uvPrev = vec2(0.5) + p * max(0.28, 1.0 - 0.52 * e);
+                vec2 uvCurr = vec2(0.5) + p * (1.0 + 0.50 * (1.0 - e));
+                float ca = bell * 0.012;
+                prevRgb = vec3(
+                    texture(uPrevTex, clamp(uvPrev + dir * ca, 0.0, 1.0)).r,
+                    texture(uPrevTex, clamp(uvPrev, 0.0, 1.0)).g,
+                    texture(uPrevTex, clamp(uvPrev - dir * ca, 0.0, 1.0)).b
+                );
+                currRgb = vec3(
+                    sampleCurr(uvCurr + dir * ca * 0.7).r,
+                    sampleCurr(uvCurr).g,
+                    sampleCurr(uvCurr - dir * ca * 0.7).b
+                );
+                float mask = smoothstep(e * 1.4 - 0.2, e * 1.4 - 0.55, r);
+                blendMask = clamp(mix(e, mask, 0.55), 0.0, 1.0);
+                frontier = exp(-pow((r - e * 0.75) / 0.16, 2.0)) * bell * 0.18;
+            } else if (uMorphMode == 2) {
+                // 2: Horizontal Glitch Slice
+                float band = floor(vUv.y * 18.0);
+                float h = fract(sin(band * 127.1 + 31.7) * 43758.5453);
+                float shiftDir = h > 0.5 ? 1.0 : -1.0;
+                float sliceOff = shiftDir * bell * (0.04 + h * 0.12);
+                vec2 uvPrev = vec2(vUv.x + sliceOff * e, vUv.y);
+                vec2 uvCurr = vec2(vUv.x - sliceOff * (1.0 - e), vUv.y);
+                float split = bell * 0.008 * shiftDir;
+                prevRgb = vec3(
+                    texture(uPrevTex, clamp(uvPrev + vec2(split, 0.0), 0.0, 1.0)).r,
+                    texture(uPrevTex, clamp(uvPrev, 0.0, 1.0)).g,
+                    texture(uPrevTex, clamp(uvPrev - vec2(split, 0.0), 0.0, 1.0)).b
+                );
+                currRgb = vec3(
+                    sampleCurr(uvCurr + vec2(split, 0.0)).r,
+                    sampleCurr(uvCurr).g,
+                    sampleCurr(uvCurr - vec2(split, 0.0)).b
+                );
+                float thresh = h * 0.68;
+                blendMask = smoothstep(thresh, thresh + 0.34, e * 1.02);
+                frontier = (1.0 - abs(blendMask * 2.0 - 1.0)) * bell * 0.18;
+                frontierTint = vec3(0.06, 0.16, 0.22);
+            } else if (uMorphMode == 3) {
+                // 3: Concentric Water Ripple
+                float ring = e * 0.92;
+                float wave = sin((r - ring) * 34.0) * exp(-pow((r - ring) / 0.22, 2.0)) * bell;
+                vec2 uvPrev = clamp(vUv + dir * wave * 0.055, 0.0, 1.0);
+                vec2 uvCurr = clamp(vUv - dir * wave * 0.042, 0.0, 1.0);
+                prevRgb = texture(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                blendMask = smoothstep(ring + 0.14, ring - 0.14, r);
+                frontier = exp(-pow((r - ring) / 0.08, 2.0)) * bell * 0.24;
+                frontierTint = vec3(0.10, 0.14, 0.20);
+            } else if (uMorphMode == 4) {
+                // 4: Diagonal Curtain Wipe
+                float diag = (vUv.x * 0.65 + vUv.y * 0.35);
+                float edge = e * 1.38 - 0.19;
+                vec2 uvPrev = clamp(vUv + vec2(0.035, -0.020) * e, 0.0, 1.0);
+                vec2 uvCurr = clamp(vUv - vec2(0.035, -0.020) * (1.0 - e), 0.0, 1.0);
+                prevRgb = texture(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                blendMask = smoothstep(edge + 0.16, edge - 0.16, diag);
+                frontier = exp(-pow((diag - edge) / 0.075, 2.0)) * bell * 0.24;
+                frontierTint = vec3(0.14, 0.12, 0.20);
+            } else if (uMorphMode == 5) {
+                // 5: Spiral Twist Crossfade
+                float anglePrev = e * 2.4 * (1.0 - clamp(r * 1.15, 0.0, 1.0));
+                float angleCurr = -(1.0 - e) * 2.4 * (1.0 - clamp(r * 1.15, 0.0, 1.0));
+                float cp = cos(anglePrev), sp = sin(anglePrev);
+                float cc = cos(angleCurr), sc = sin(angleCurr);
+                vec2 uvPrev = clamp(vec2(0.5) + vec2(p.x * cp - p.y * sp, p.x * sp + p.y * cp) * (1.0 - 0.12 * e), 0.0, 1.0);
+                vec2 uvCurr = clamp(vec2(0.5) + vec2(p.x * cc - p.y * sc, p.x * sc + p.y * cc) * (1.0 + 0.12 * (1.0 - e)), 0.0, 1.0);
+                prevRgb = texture(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                blendMask = smoothstep(0.0, 1.0, e);
+                frontier = exp(-pow((r - 0.28) / 0.32, 2.0)) * bell * 0.14;
+            } else {
+                // 0: Liquid Swirl (default)
+                float wave = sin(r * 18.0 - t * 9.0) * bell;
+                float swirl = (sin(p.x * 6.5 + t * 5.0) + cos(p.y * 6.5 - t * 4.5)) * 0.5;
+                vec2 tang = vec2(-p.y, p.x);
+                vec2 uvPrev = clamp(vec2(0.5) + p * (1.0 - 0.14 * e) + dir * (0.042 * wave * e) + tang * (0.13 * e * swirl), 0.0, 1.0);
+                vec2 uvCurr = clamp(vec2(0.5) + p * (1.0 + 0.13 * (1.0 - e)) - dir * (0.038 * wave * (1.0 - e)) - tang * (0.10 * (1.0 - e) * swirl), 0.0, 1.0);
+                prevRgb = texture(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                float edge = e * 1.48 - 0.24;
+                float mask = smoothstep(edge + 0.22, edge - 0.22, r + swirl * 0.09);
+                blendMask = clamp(mix(mask, e, 0.30), 0.0, 1.0);
+                float dEdge = (r + swirl * 0.06 - edge) / 0.13;
+                frontier = exp(-dEdge * dEdge) * bell * 0.20;
             }
 
-            float edge = e * 1.48 - 0.24;
-            float mask = smoothstep(edge + 0.22, edge - 0.22, r + swirl * 0.09);
-            float blendMask = clamp(mix(mask, e, 0.30), 0.0, 1.0);
-
-            float dEdge = (r + swirl * 0.06 - edge) / 0.13;
-            float frontier = exp(-dEdge * dEdge) * sin(t * 3.14159265) * 0.20;
-            vec3 waveTint = mix(prevCol.rgb, currRgb, 0.5) * 1.2 + vec3(0.08, 0.10, 0.14);
-
-            vec3 outRgb = mix(prevCol.rgb, currRgb, blendMask) + waveTint * frontier;
+            vec3 waveTint = mix(prevRgb, currRgb, 0.5) * 1.2 + frontierTint;
+            vec3 outRgb = mix(prevRgb, currRgb, blendMask) + waveTint * frontier;
             outRgb *= uBrightness;
             fragColor = vec4(clamp(outRgb, 0.0, 1.0), 1.0);
         }
@@ -180,35 +268,117 @@ internal object GlUtils {
         uniform float uGlowStrength;
         uniform float uBrightness;
         uniform float uMorphProgress;
+        uniform int uMorphMode;
+
+        vec3 sampleCurr(vec2 uv) {
+            vec2 cUv = clamp(uv, 0.0, 1.0);
+            vec3 rgb = texture2D(uSceneTex, cUv).rgb;
+            if (uGlowStrength > 0.001) {
+                rgb += texture2D(uBloomTex, cUv).rgb * uGlowStrength;
+            }
+            return rgb;
+        }
+
         void main() {
             float t = clamp(uMorphProgress, 0.0, 1.0);
             float e = t * t * (3.0 - 2.0 * t);
+            float bell = sin(t * 3.14159265);
             vec2 p = vUv - vec2(0.5);
             float r = length(p);
             vec2 dir = p / max(r, 0.0001);
-            float wave = sin(r * 18.0 - t * 9.0) * sin(t * 3.14159265);
-            float swirl = (sin(p.x * 6.5 + t * 5.0) + cos(p.y * 6.5 - t * 4.5)) * 0.5;
-            vec2 tang = vec2(-p.y, p.x);
+            vec3 prevRgb;
+            vec3 currRgb;
+            float blendMask;
+            float frontier = 0.0;
+            vec3 frontierTint = vec3(0.08, 0.10, 0.14);
 
-            vec2 uvPrev = clamp(vec2(0.5) + p * (1.0 - 0.14 * e) + dir * (0.042 * wave * e) + tang * (0.13 * e * swirl), 0.0, 1.0);
-            vec2 uvCurr = clamp(vec2(0.5) + p * (1.0 + 0.13 * (1.0 - e)) - dir * (0.038 * wave * (1.0 - e)) - tang * (0.10 * (1.0 - e) * swirl), 0.0, 1.0);
-
-            vec4 prevCol = texture2D(uPrevTex, uvPrev);
-            vec4 currScene = texture2D(uSceneTex, uvCurr);
-            vec3 currRgb = currScene.rgb;
-            if (uGlowStrength > 0.001) {
-                currRgb += texture2D(uBloomTex, uvCurr).rgb * uGlowStrength;
+            if (uMorphMode == 1) {
+                vec2 uvPrev = vec2(0.5) + p * max(0.28, 1.0 - 0.52 * e);
+                vec2 uvCurr = vec2(0.5) + p * (1.0 + 0.50 * (1.0 - e));
+                float ca = bell * 0.012;
+                prevRgb = vec3(
+                    texture2D(uPrevTex, clamp(uvPrev + dir * ca, 0.0, 1.0)).r,
+                    texture2D(uPrevTex, clamp(uvPrev, 0.0, 1.0)).g,
+                    texture2D(uPrevTex, clamp(uvPrev - dir * ca, 0.0, 1.0)).b
+                );
+                currRgb = vec3(
+                    sampleCurr(uvCurr + dir * ca * 0.7).r,
+                    sampleCurr(uvCurr).g,
+                    sampleCurr(uvCurr - dir * ca * 0.7).b
+                );
+                float mask = smoothstep(e * 1.4 - 0.2, e * 1.4 - 0.55, r);
+                blendMask = clamp(mix(e, mask, 0.55), 0.0, 1.0);
+                frontier = exp(-pow((r - e * 0.75) / 0.16, 2.0)) * bell * 0.18;
+            } else if (uMorphMode == 2) {
+                float band = floor(vUv.y * 18.0);
+                float h = fract(sin(band * 127.1 + 31.7) * 43758.5453);
+                float shiftDir = h > 0.5 ? 1.0 : -1.0;
+                float sliceOff = shiftDir * bell * (0.04 + h * 0.12);
+                vec2 uvPrev = vec2(vUv.x + sliceOff * e, vUv.y);
+                vec2 uvCurr = vec2(vUv.x - sliceOff * (1.0 - e), vUv.y);
+                float split = bell * 0.008 * shiftDir;
+                prevRgb = vec3(
+                    texture2D(uPrevTex, clamp(uvPrev + vec2(split, 0.0), 0.0, 1.0)).r,
+                    texture2D(uPrevTex, clamp(uvPrev, 0.0, 1.0)).g,
+                    texture2D(uPrevTex, clamp(uvPrev - vec2(split, 0.0), 0.0, 1.0)).b
+                );
+                currRgb = vec3(
+                    sampleCurr(uvCurr + vec2(split, 0.0)).r,
+                    sampleCurr(uvCurr).g,
+                    sampleCurr(uvCurr - vec2(split, 0.0)).b
+                );
+                float thresh = h * 0.68;
+                blendMask = smoothstep(thresh, thresh + 0.34, e * 1.02);
+                frontier = (1.0 - abs(blendMask * 2.0 - 1.0)) * bell * 0.18;
+                frontierTint = vec3(0.06, 0.16, 0.22);
+            } else if (uMorphMode == 3) {
+                float ring = e * 0.92;
+                float wave = sin((r - ring) * 34.0) * exp(-pow((r - ring) / 0.22, 2.0)) * bell;
+                vec2 uvPrev = clamp(vUv + dir * wave * 0.055, 0.0, 1.0);
+                vec2 uvCurr = clamp(vUv - dir * wave * 0.042, 0.0, 1.0);
+                prevRgb = texture2D(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                blendMask = smoothstep(ring + 0.14, ring - 0.14, r);
+                frontier = exp(-pow((r - ring) / 0.08, 2.0)) * bell * 0.24;
+                frontierTint = vec3(0.10, 0.14, 0.20);
+            } else if (uMorphMode == 4) {
+                float diag = (vUv.x * 0.65 + vUv.y * 0.35);
+                float edge = e * 1.38 - 0.19;
+                vec2 uvPrev = clamp(vUv + vec2(0.035, -0.020) * e, 0.0, 1.0);
+                vec2 uvCurr = clamp(vUv - vec2(0.035, -0.020) * (1.0 - e), 0.0, 1.0);
+                prevRgb = texture2D(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                blendMask = smoothstep(edge + 0.16, edge - 0.16, diag);
+                frontier = exp(-pow((diag - edge) / 0.075, 2.0)) * bell * 0.24;
+                frontierTint = vec3(0.14, 0.12, 0.20);
+            } else if (uMorphMode == 5) {
+                float anglePrev = e * 2.4 * (1.0 - clamp(r * 1.15, 0.0, 1.0));
+                float angleCurr = -(1.0 - e) * 2.4 * (1.0 - clamp(r * 1.15, 0.0, 1.0));
+                float cp = cos(anglePrev), sp = sin(anglePrev);
+                float cc = cos(angleCurr), sc = sin(angleCurr);
+                vec2 uvPrev = clamp(vec2(0.5) + vec2(p.x * cp - p.y * sp, p.x * sp + p.y * cp) * (1.0 - 0.12 * e), 0.0, 1.0);
+                vec2 uvCurr = clamp(vec2(0.5) + vec2(p.x * cc - p.y * sc, p.x * sc + p.y * cc) * (1.0 + 0.12 * (1.0 - e)), 0.0, 1.0);
+                prevRgb = texture2D(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                blendMask = smoothstep(0.0, 1.0, e);
+                frontier = exp(-pow((r - 0.28) / 0.32, 2.0)) * bell * 0.14;
+            } else {
+                float wave = sin(r * 18.0 - t * 9.0) * bell;
+                float swirl = (sin(p.x * 6.5 + t * 5.0) + cos(p.y * 6.5 - t * 4.5)) * 0.5;
+                vec2 tang = vec2(-p.y, p.x);
+                vec2 uvPrev = clamp(vec2(0.5) + p * (1.0 - 0.14 * e) + dir * (0.042 * wave * e) + tang * (0.13 * e * swirl), 0.0, 1.0);
+                vec2 uvCurr = clamp(vec2(0.5) + p * (1.0 + 0.13 * (1.0 - e)) - dir * (0.038 * wave * (1.0 - e)) - tang * (0.10 * (1.0 - e) * swirl), 0.0, 1.0);
+                prevRgb = texture2D(uPrevTex, uvPrev).rgb;
+                currRgb = sampleCurr(uvCurr);
+                float edge = e * 1.48 - 0.24;
+                float mask = smoothstep(edge + 0.22, edge - 0.22, r + swirl * 0.09);
+                blendMask = clamp(mix(mask, e, 0.30), 0.0, 1.0);
+                float dEdge = (r + swirl * 0.06 - edge) / 0.13;
+                frontier = exp(-dEdge * dEdge) * bell * 0.20;
             }
 
-            float edge = e * 1.48 - 0.24;
-            float mask = smoothstep(edge + 0.22, edge - 0.22, r + swirl * 0.09);
-            float blendMask = clamp(mix(mask, e, 0.30), 0.0, 1.0);
-
-            float dEdge = (r + swirl * 0.06 - edge) / 0.13;
-            float frontier = exp(-dEdge * dEdge) * sin(t * 3.14159265) * 0.20;
-            vec3 waveTint = mix(prevCol.rgb, currRgb, 0.5) * 1.2 + vec3(0.08, 0.10, 0.14);
-
-            vec3 outRgb = mix(prevCol.rgb, currRgb, blendMask) + waveTint * frontier;
+            vec3 waveTint = mix(prevRgb, currRgb, 0.5) * 1.2 + frontierTint;
+            vec3 outRgb = mix(prevRgb, currRgb, blendMask) + waveTint * frontier;
             outRgb *= uBrightness;
             gl_FragColor = vec4(clamp(outRgb, 0.0, 1.0), 1.0);
         }
@@ -549,6 +719,7 @@ internal class GlBloomPipeline {
     private var morphGlowLoc = -1
     private var morphBrightLoc = -1
     private var morphProgressLoc = -1
+    private var morphModeLoc = -1
 
     fun ensurePrograms(isEs3: Boolean = true) {
         if (blurProgram == 0) {
@@ -607,6 +778,7 @@ internal class GlBloomPipeline {
                 morphGlowLoc = GLES20.glGetUniformLocation(morphProgram, "uGlowStrength")
                 morphBrightLoc = GLES20.glGetUniformLocation(morphProgram, "uBrightness")
                 morphProgressLoc = GLES20.glGetUniformLocation(morphProgram, "uMorphProgress")
+                morphModeLoc = GLES20.glGetUniformLocation(morphProgram, "uMorphMode")
             }
         }
     }
@@ -706,7 +878,8 @@ internal class GlBloomPipeline {
         quadVaoId: Int = 0,
         screenWidth: Int = width,
         screenHeight: Int = height,
-        morphProgress: Float = 1f
+        morphProgress: Float = 1f,
+        morphMode: Int = 0
     ) {
         if (blurProgram == 0 || compositeProgram == 0 || sceneTex == 0) {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -772,6 +945,9 @@ internal class GlBloomPipeline {
             GLES20.glUniform1f(morphGlowLoc, activeGlow)
             GLES20.glUniform1f(morphBrightLoc, brightness)
             GLES20.glUniform1f(morphProgressLoc, morphProgress.coerceIn(0f, 1f))
+            if (morphModeLoc >= 0) {
+                GLES20.glUniform1i(morphModeLoc, morphMode.coerceIn(0, MORPH_MODE_COUNT - 1))
+            }
             GlUtils.drawTexturedQuad(quadVboId, morphPosLoc, quadVaoId)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
@@ -836,6 +1012,8 @@ internal class GlBloomPipeline {
     }
 
     companion object {
+        const val MORPH_MODE_COUNT = 6
+
         fun computeBloomDimensions(viewW: Int, viewH: Int): Pair<Int, Int> {
             val bw = (viewW / 4).coerceIn(32, 480)
             val bh = (viewH / 4).coerceIn(32, 480)

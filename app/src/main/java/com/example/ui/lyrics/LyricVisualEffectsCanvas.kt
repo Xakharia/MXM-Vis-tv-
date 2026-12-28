@@ -113,20 +113,25 @@ fun LyricCastShadowText(
     appearance: LyricEffectAppearance,
     maxLines: Int,
     modifier: Modifier = Modifier,
-    alphaMultiplier: Float = 1f
+    alphaMultiplier: Float = 1f,
+    animate: Boolean = true
 ) {
     if (effect == LyricVisualEffect.NONE || alphaMultiplier <= 0.01f) return
 
-    val infinite = rememberInfiniteTransition(label = "lyricCastShadow")
-    val phaseState = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "castPhase"
-    )
+    val phaseState = if (animate) {
+        val infinite = rememberInfiniteTransition(label = "lyricCastShadow")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "castPhase"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
 
     val (baseDx1, baseDy1, a1, blur1) = when (effect) {
         LyricVisualEffect.FIRE -> Quad(2.5f, 7f, 0.82f, 26f)
@@ -227,20 +232,26 @@ fun LyricTextEffectAura(
     lineKey: String,
     modifier: Modifier = Modifier,
     textBaselineFractionY: Float = 0.62f,
-    compact: Boolean = false
+    compact: Boolean = false,
+    animate: Boolean = true
 ) {
     if (effect == LyricVisualEffect.NONE) return
 
-    val infinite = rememberInfiniteTransition(label = "lyricTextAuraLoop")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (compact) 2800 else 3400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "lyricTextAuraPhase"
-    )
+    val phase = if (animate) {
+        val infinite = rememberInfiniteTransition(label = "lyricTextAuraLoop")
+        val animated by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (compact) 2800 else 3400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "lyricTextAuraPhase"
+        )
+        animated
+    } else {
+        0f
+    }
 
     val linePulse = remember { Animatable(0f) }
     val prevTrail = remember { Animatable(1f) }

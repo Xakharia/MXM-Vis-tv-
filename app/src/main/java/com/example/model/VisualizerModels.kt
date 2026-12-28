@@ -42,7 +42,12 @@ enum class VisualizerStyle(
     GAUSSIAN_3D_SPLAT(17, "Gaussian 3D Splat", VisualizerCategory.DEPTH, "OpenGL 3D volumetric Gaussian splatting from album art depth"),
     STEREO_NEON_DOTS(18, "Neon Dots Stereo", VisualizerCategory.RETRO, "Vertical tapered neon dot bars (Cyan Left, Amber Right)"),
     STEREO_VFD_TAPE(19, "Tape Deck VFD", VisualizerCategory.RETRO, "Fluorescent ice-cyan & red -40 to +10 dB twin horizontal peak meter"),
-    SAPPHIRE_WISP(22, "Sapphire Wisp", VisualizerCategory.RADIAL, "Symmetrical sapphire wisp energy portal reacting to bass, snare, hi-hat & vocals");
+    SAPPHIRE_WISP(22, "Sapphire Wisp", VisualizerCategory.RADIAL, "Symmetrical sapphire wisp energy portal reacting to bass, snare, hi-hat & vocals"),
+    BLUE_SHIFT_CAPSULES(23, "Blue Shift Pills", VisualizerCategory.PSYCHEDELIC, "76 overlapping frosted glass pills shifting violet-pink to electric blue on kicks"),
+    ELECTRIC_PLANET(24, "Volt Planet", VisualizerCategory.RADIAL, "Dark obsidian planet limb etched with pulsing electric-blue lightning fissures"),
+    CYBER_SANTA(25, "Cyber Santa", VisualizerCategory.PSYCHEDELIC, "Rotating neon-wired cyberpunk Santa bust with kick-triggered strobe sweeps"),
+    STAR_TUNNEL(26, "Crimson Star Tunnel", VisualizerCategory.RADIAL, "Endless 5-point metallic red neon star tunnel surging forward on every kick"),
+    CRIMSON_STORM(27, "Crimson Storm", VisualizerCategory.PSYCHEDELIC, "Billowing crimson storm clouds lit by branching golden lightning on kicks");
 
     val isStereoMeter: Boolean
         get() = this == STEREO_LED_VERTICAL ||
@@ -175,7 +180,11 @@ enum class LyricFontFamily(val label: String) {
     ROBOTO("Roboto"),
     MODERN_ANTIQUA("Modern Antiqua"),
     OUTFIT("Outfit"),
-    PIXEL("Pixel");
+    PIXEL("Pixel"),
+    SPACE_GROTESK("Space Grotesk"),
+    BARLOW_CONDENSED("Barlow Condensed"),
+    PLUS_JAKARTA_SANS("Plus Jakarta"),
+    JETBRAINS_MONO("JetBrains Mono");
 
     fun next(): LyricFontFamily = entries[(ordinal + 1) % entries.size]
 }
@@ -237,12 +246,91 @@ enum class LyricVisualEffect(val label: String) {
     fun next(): LyricVisualEffect = entries[(ordinal + 1) % entries.size]
 }
 
-enum class LyricEngineStyle(val label: String) {
-    MODERN("Modern"),
-    CLASSIC("Classic"),
-    KINETIC("Kinetic");
+enum class LyricEngineStyle(
+    val label: String,
+    val shortLabel: String = label,
+    val description: String = "",
+    val isExtendedPreset: Boolean = false
+) {
+    MODERN(
+        label = "Modern",
+        shortLabel = "Modern",
+        description = "Cinematic 3D depth, word-by-word neon focus, and audio-reactive typography.",
+        isExtendedPreset = false
+    ),
+    CLASSIC(
+        label = "Classic",
+        shortLabel = "Classic",
+        description = "Legacy scrolling & big overlay lyric presets.",
+        isExtendedPreset = false
+    ),
+    KINETIC(
+        label = "Kinetic",
+        shortLabel = "Kinetic",
+        description = "MXM Cinema: condensed uppercase typography, layered depth, and optional video motion lock.",
+        isExtendedPreset = false
+    ),
+    KARAOKE_FLOW(
+        label = "Karaoke Flow",
+        shortLabel = "Karaoke",
+        description = "Smooth syllable wipe fill bar with vocal glow and next-line anticipation.",
+        isExtendedPreset = true
+    ),
+    KINETIC_CINEMA(
+        label = "Kinetic Cinema",
+        shortLabel = "Cinema",
+        description = "Anamorphic letterbox frame with dramatic beat-cut scale, slide & condensed type.",
+        isExtendedPreset = true
+    ),
+    CINEMATIC_ATMOSPHERE(
+        label = "Cinematic Atmosphere",
+        shortLabel = "Atmosphere",
+        description = "Layered drifting aurora mist, radial spotlight, and soft breathing depth drift.",
+        isExtendedPreset = true
+    ),
+    DUAL_VOCAL_DUET(
+        label = "Dual Vocal / Duet",
+        shortLabel = "Duet",
+        description = "Split left/right alternating vocal lanes using [A]/[B] tags or phrase alternation.",
+        isExtendedPreset = true
+    ),
+    WAVEFORM_LYRICS(
+        label = "Waveform Lyrics",
+        shortLabel = "Waveform",
+        description = "Live audio waveform ribbon driving reactive vertical bounce and stroke glow.",
+        isExtendedPreset = true
+    ),
+    TYPOGRAPHY_3D(
+        label = "3D Typography",
+        shortLabel = "3D Type",
+        description = "Perspective camera tilt with stacked extruded shadow depth and beat punch.",
+        isExtendedPreset = true
+    ),
+    EDITORIAL_MAGAZINE(
+        label = "Editorial / Magazine",
+        shortLabel = "Editorial",
+        description = "Asymmetric serif pull-quote layout, oversized track index, and hairline rules.",
+        isExtendedPreset = true
+    ),
+    PARTICLE_LIGHT(
+        label = "Particle & Light",
+        shortLabel = "Particles",
+        description = "Luminous particle bursts, volumetric light rays, and additive vocal halo.",
+        isExtendedPreset = true
+    ),
+    RETRO_FILM_VHS(
+        label = "Retro Film / VHS",
+        shortLabel = "VHS Film",
+        description = "CRT scanlines, RGB chromatic split, analog jitter, and REC timecode stamp.",
+        isExtendedPreset = true
+    );
 
     fun next(): LyricEngineStyle = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        val coreStyles: List<LyricEngineStyle> = listOf(MODERN, KINETIC, CLASSIC)
+        val extendedPresets: List<LyricEngineStyle> = entries.filter { it.isExtendedPreset }
+    }
 }
 
 @Immutable
@@ -465,7 +553,9 @@ data class VisualizerConfig(
     val reactiveHiHatEnabled: Boolean = true,
     val reactiveVocalsEnabled: Boolean = false,
     val reactiveColorMode: ReactiveVisualizerColorMode = ReactiveVisualizerColorMode.ALBUM_ART,
-    val reactiveManualColorHex: Long = 0xFF38F2FF
+    val reactiveManualColorHex: Long = 0xFF38F2FF,
+    val lyricPresetConfig: LyricPresetConfig = LyricPresetConfig(),
+    val savedLyricConfigs: List<SavedLyricConfiguration> = emptyList()
 ) {
     val activeStyle: VisualizerStyle
         get() = VisualizerStyle.entries.firstOrNull { it.index == styleIndex } ?: VisualizerStyle.CLASSIC_BARS
@@ -558,6 +648,15 @@ data class VisualizerConfig(
                 bigLyricAnimation = firstClassic,
                 modernLyricAnimationStyle = modernLyricAnimationStyle,
                 feedbackLabel = "Classic: ${firstClassic.label}"
+            )
+        }
+        else -> {
+            val nextPreset = lyricEngineStyle.next()
+            LyricDoubleTapAdvance(
+                engineStyle = nextPreset,
+                bigLyricAnimation = bigLyricAnimation,
+                modernLyricAnimationStyle = modernLyricAnimationStyle,
+                feedbackLabel = nextPreset.label
             )
         }
     }

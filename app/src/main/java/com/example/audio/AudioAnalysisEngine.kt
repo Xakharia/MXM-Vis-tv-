@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class AudioAnalysisEngine(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -49,6 +51,19 @@ class AudioAnalysisEngine(private val context: Context) {
     @Volatile var drumSensitivity: Float = 1.0f
     @Volatile var autoSensitivityEnabled: Boolean = true
     @Volatile var frequencyTilt: Float = 0.0f
+    @Volatile var stereoDrumsEnabled: Boolean = true
+
+    private class PendingPcm(
+        var buffer: ShortArray,
+        var length: Int,
+        var channels: Int
+    )
+
+    private val pendingPcmSlot = AtomicReference<PendingPcm?>(null)
+    private val pcmWorkerRunning = AtomicBoolean(false)
+    private var pcmScratchA = ShortArray(4096)
+    private var pcmScratchB = ShortArray(4096)
+    private var pcmWriteUseA = true
 
     private val captureLock = Any()
     private var captureJob: Job? = null
@@ -88,18 +103,68 @@ class AudioAnalysisEngine(private val context: Context) {
         }
 
     fun submitInternalPcm(pcm: ShortArray, length: Int, channels: Int = 1) {
-        if (_activeSource.value == AudioInputSource.LOCAL_FILE ||
-            _activeSource.value == AudioInputSource.REMOTE_STREAM
-        ) {
-            _analysisFrame.value = fftProcessor.processInterleavedPcm16(
-                pcm = pcm,
-                length = length,
-                channels = channels,
-                sensitivity = sensitivity,
-                frequencyTilt = frequencyTilt,
-                drumSensitivity = drumSensitivity,
-                autoSensitivity = autoSensitivityEnabled
-            )
+        val src = _activeSource.value
+        if (src != AudioInputSource.LOCAL_FILE && src != AudioInputSource.REMOTE_STREAM) return
+        val safeLen = length.coerceIn(0, pcm.size)
+        if (safeLen <= 0) return
+
+        // Copy into alternating scratch buffer and drop stale unanalyzed chunks so network & AudioTrack threads never block
+        var target = if (pcmWriteUseA) pcmScratchA else pcmScratchB
+        if (target.size < safeLen) {
+            target = ShortArray(safeLen)
+            if (pcmWriteUseA) pcmScratchA = target else pcmScratchB = target
+        }
+        pcmWriteUseA = !pcmWriteUseA
+        System.arraycopy(pcm, 0, target, 0, safeLen)
+        pendingPcmSlot.set(PendingPcm(target, safeLen, channels))
+
+        if (pcmWorkerRunning.compareAndSet(false, true)) {
+            scope.launch(Dispatchers.Default) {
+                try {
+                    while (true) {
+                        val next = pendingPcmSlot.getAndSet(null) ?: break
+                        val curSrc = _activeSource.value
+                        if (curSrc == AudioInputSource.LOCAL_FILE || curSrc == AudioInputSource.REMOTE_STREAM) {
+                            _analysisFrame.value = fftProcessor.processInterleavedPcm16(
+                                pcm = next.buffer,
+                                length = next.length,
+                                channels = next.channels,
+                                sensitivity = sensitivity,
+                                frequencyTilt = frequencyTilt,
+                                drumSensitivity = drumSensitivity,
+                                autoSensitivity = autoSensitivityEnabled,
+                                computeStereoDrums = stereoDrumsEnabled
+                            )
+                        }
+                    }
+                } finally {
+                    pcmWorkerRunning.set(false)
+                    if (pendingPcmSlot.get() != null && pcmWorkerRunning.compareAndSet(false, true)) {
+                        scope.launch(Dispatchers.Default) {
+                            try {
+                                while (true) {
+                                    val next = pendingPcmSlot.getAndSet(null) ?: break
+                                    val curSrc = _activeSource.value
+                                    if (curSrc == AudioInputSource.LOCAL_FILE || curSrc == AudioInputSource.REMOTE_STREAM) {
+                                        _analysisFrame.value = fftProcessor.processInterleavedPcm16(
+                                            pcm = next.buffer,
+                                            length = next.length,
+                                            channels = next.channels,
+                                            sensitivity = sensitivity,
+                                            frequencyTilt = frequencyTilt,
+                                            drumSensitivity = drumSensitivity,
+                                            autoSensitivity = autoSensitivityEnabled,
+                                            computeStereoDrums = stereoDrumsEnabled
+                                        )
+                                    }
+                                }
+                            } finally {
+                                pcmWorkerRunning.set(false)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -418,7 +483,8 @@ class AudioAnalysisEngine(private val context: Context) {
                             sensitivity = sensitivity,
                             frequencyTilt = frequencyTilt,
                             drumSensitivity = drumSensitivity,
-                            autoSensitivity = autoSensitivityEnabled
+                            autoSensitivity = autoSensitivityEnabled,
+                            computeStereoDrums = stereoDrumsEnabled
                         )
                     } else if (read == 0) {
                         delay(8L)

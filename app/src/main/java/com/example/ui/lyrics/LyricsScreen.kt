@@ -237,6 +237,12 @@ fun LyricsScreen(
     onSeekTo: (Long) -> Unit = {},
     config: VisualizerConfig = VisualizerConfig(),
     albumBitmap: Bitmap? = null,
+    presetConfig: com.example.model.LyricPresetConfig = config.lyricPresetConfig,
+    savedLyricConfigs: List<com.example.model.SavedLyricConfiguration> = config.savedLyricConfigs,
+    onUpdatePresetConfig: ((com.example.model.LyricPresetConfig) -> com.example.model.LyricPresetConfig) -> Unit = {},
+    onSaveLyricConfig: (String) -> Unit = {},
+    onApplySavedLyricConfig: (com.example.model.SavedLyricConfiguration) -> Unit = {},
+    onDeleteSavedLyricConfig: (String) -> Unit = {},
     onCycleLyricOnDoubleTap: () -> LyricDoubleTapAdvance = {
         val adv = VisualizerConfig(
             lyricEngineStyle = lyricEngineStyle,
@@ -254,6 +260,9 @@ fun LyricsScreen(
             }
             LyricEngineStyle.KINETIC -> {
                 onSelectEngineStyle(LyricEngineStyle.KINETIC)
+            }
+            else -> {
+                onSelectEngineStyle(adv.engineStyle)
             }
         }
         adv
@@ -391,6 +400,7 @@ fun LyricsScreen(
                         LyricEngineStyle.MODERN -> MaterialTheme.colorScheme.background
                         LyricEngineStyle.KINETIC -> Color(0xFF06070B)
                         LyricEngineStyle.CLASSIC -> Color.Black
+                        else -> Color(0xFF06070B)
                     }
                 )
                 .then(if (lyricEngineStyle == LyricEngineStyle.CLASSIC) Modifier.padding(24.dp) else Modifier)
@@ -477,6 +487,21 @@ fun LyricsScreen(
                             .fillMaxSize()
                             .depthTwoFingerTiltGesture(true)
                             .globalLyric3dTiltAndShadow(tiltEnabled = true, castShadows = true, weightTexture = true)
+                    )
+                }
+                else -> {
+                    com.example.ui.lyrics.presets.LyricPresetHost(
+                        style = lyricEngineStyle,
+                        lyricsState = lyricsState,
+                        playback = playback,
+                        frame = frame,
+                        presetConfig = presetConfig,
+                        fontFamilyChoice = lyricFontFamily,
+                        albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                        albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                        compact = false,
+                        showBackground = true,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
@@ -607,20 +632,68 @@ fun LyricsScreen(
                     }
                 }
 
-                // Engine mode toggle: Modern Kinetic (default) vs Classic (legacy presets) vs Kinetic
-                GlidingPillTabBar(
-                    items = LyricEngineStyle.entries,
-                    selected = lyricEngineStyle,
-                    onSelect = onSelectEngineStyle,
-                    label = { engine ->
-                        when (engine) {
-                            LyricEngineStyle.MODERN -> "Modern Kinetic"
-                            LyricEngineStyle.CLASSIC -> "Classic"
-                            LyricEngineStyle.KINETIC -> "Kinetic"
+                // Engine mode toggle: Modern, Kinetic, Classic + inline Presets button to reveal live visual previews
+                var showPresetGallery by remember { mutableStateOf(false) }
+                val galleryVisible = showPresetGallery || lyricEngineStyle.isExtendedPreset
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlidingPillTabBar(
+                        items = LyricEngineStyle.coreStyles,
+                        selected = if (lyricEngineStyle in LyricEngineStyle.coreStyles) lyricEngineStyle else LyricEngineStyle.MODERN,
+                        onSelect = onSelectEngineStyle,
+                        label = { engine ->
+                            when (engine) {
+                                LyricEngineStyle.MODERN -> "Modern"
+                                LyricEngineStyle.CLASSIC -> "Classic"
+                                LyricEngineStyle.KINETIC -> "Kinetic"
+                                else -> engine.shortLabel
+                            }
+                        },
+                        itemTestTag = { engine -> "lyric_engine_chip_${engine.name}" },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        onClick = { showPresetGallery = !showPresetGallery },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (galleryVisible) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("toggle_preset_gallery_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = if (galleryVisible) "Hide visual lyric presets" else "Browse visual lyric presets",
+                                modifier = Modifier.size(16.dp),
+                                tint = if (galleryVisible) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Presets",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (galleryVisible) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
-                    },
-                    itemTestTag = { engine -> "lyric_engine_chip_${engine.name}" }
-                )
+                    }
+                }
+                AnimatedVisibility(visible = galleryVisible) {
+                    com.example.ui.lyrics.presets.LyricPresetPreviewGallery(
+                        selectedStyle = lyricEngineStyle,
+                        presetConfig = presetConfig,
+                        fontFamily = lyricFontFamily,
+                        albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                        albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                        onSelectStyle = onSelectEngineStyle
+                    )
+                }
 
                 when (lyricEngineStyle) {
                     LyricEngineStyle.MODERN -> {
@@ -906,6 +979,53 @@ fun LyricsScreen(
                         }
                     }
                 }
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        CompactLyricControlTile(
+                            icon = Icons.Default.AutoAwesome,
+                            label = if (presetConfig.adaptiveModeEnabled) "Adaptive: On" else "Adaptive: Off",
+                            selected = presetConfig.adaptiveModeEnabled,
+                            onClick = {
+                                val next = !presetConfig.adaptiveModeEnabled
+                                onUpdatePresetConfig { it.copy(adaptiveModeEnabled = next) }
+                                feedbackBanner = if (next) "Adaptive Mode enabled" else "Adaptive Mode disabled"
+                            },
+                            modifier = Modifier.weight(1f).testTag("preset_adaptive_quick")
+                        )
+                        CompactLyricControlTile(
+                            icon = Icons.Default.Waves,
+                            label = if (presetConfig.audioReactiveEnabled) "React: On" else "React: Off",
+                            selected = presetConfig.audioReactiveEnabled,
+                            onClick = {
+                                val next = !presetConfig.audioReactiveEnabled
+                                onUpdatePresetConfig { it.copy(audioReactiveEnabled = next) }
+                                feedbackBanner = if (next) "Audio-reactive on" else "Audio-reactive off"
+                            },
+                            modifier = Modifier.weight(1f).testTag("preset_reactive_quick")
+                        )
+                        CompactLyricControlTile(
+                            icon = Icons.Default.Palette,
+                            label = presetConfig.backgroundType.label.take(10),
+                            selected = false,
+                            onClick = {
+                                val nextBg = presetConfig.backgroundType.next()
+                                onUpdatePresetConfig { it.copy(backgroundType = nextBg) }
+                                feedbackBanner = "Background: ${nextBg.label}"
+                            },
+                            modifier = Modifier.weight(1f).testTag("preset_bg_quick")
+                        )
+                        CompactLyricControlTile(
+                            icon = Icons.Default.Tune,
+                            label = "Tune & Save",
+                            selected = false,
+                            onClick = { showCustomizeSheet = true },
+                            modifier = Modifier.weight(1f).testTag("preset_tune_quick")
+                        )
+                    }
+                }
                 }
             }
         }
@@ -977,6 +1097,21 @@ fun LyricsScreen(
                                 .fillMaxSize()
                                 .depthTwoFingerTiltGesture(true)
                                 .globalLyric3dTiltAndShadow(tiltEnabled = true, castShadows = false, weightTexture = false)
+                        )
+                    }
+                    lyricEngineStyle.isExtendedPreset && !showModernFullList -> {
+                        com.example.ui.lyrics.presets.LyricPresetHost(
+                            style = lyricEngineStyle,
+                            lyricsState = lyricsState,
+                            playback = playback,
+                            frame = frame,
+                            presetConfig = presetConfig,
+                            fontFamilyChoice = lyricFontFamily,
+                            albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                            albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                            compact = false,
+                            showBackground = true,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     else -> {
@@ -1103,6 +1238,12 @@ fun LyricsScreen(
                     showCustomizeSheet = false
                     setFullscreen(true)
                 },
+                presetConfig = presetConfig,
+                savedLyricConfigs = savedLyricConfigs,
+                onUpdatePresetConfig = onUpdatePresetConfig,
+                onSaveLyricConfig = onSaveLyricConfig,
+                onApplySavedLyricConfig = onApplySavedLyricConfig,
+                onDeleteSavedLyricConfig = onDeleteSavedLyricConfig,
                 visualizerConfig = config,
                 frame = frame,
                 playback = playback,

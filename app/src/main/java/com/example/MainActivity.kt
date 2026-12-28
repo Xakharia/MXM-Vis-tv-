@@ -738,6 +738,12 @@ fun AAVisualizerRoot(
                             onSeekTo = viewModel::seekTo,
                             config = config,
                             albumBitmap = albumBitmap,
+                            presetConfig = config.lyricPresetConfig,
+                            savedLyricConfigs = config.savedLyricConfigs,
+                            onUpdatePresetConfig = viewModel::updateLyricPresetConfig,
+                            onSaveLyricConfig = viewModel::saveCurrentLyricConfiguration,
+                            onApplySavedLyricConfig = viewModel::applySavedLyricConfiguration,
+                            onDeleteSavedLyricConfig = viewModel::deleteSavedLyricConfiguration,
                             onCycleLyricOnDoubleTap = viewModel::cycleLyricModeOrStyleOnDoubleTap
                         )
                     }

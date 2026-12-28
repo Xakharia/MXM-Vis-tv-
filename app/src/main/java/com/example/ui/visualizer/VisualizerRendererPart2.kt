@@ -914,16 +914,13 @@ internal fun DrawScope.drawStereoLedVertical(
     val blueBright = Color(0xFF155B7B)
     val blueDeep = Color(0xFF073780)
     val blueOff = Color(0xFF071223).copy(alpha = 0.34f)
-    // Kick (amber/orange), Snare (teal), Hi-Hat (violet) matching dark LED aesthetic
+    // Kick (amber/orange), Snare (teal) matching dark LED aesthetic
     val kickDeep = Color(0xFF8C3B08)
     val kickBright = Color(0xFFC25A12)
     val kickOff = Color(0xFF240F04).copy(alpha = 0.34f)
     val snareDeep = Color(0xFF0A5A4A)
     val snareBright = Color(0xFF148F73)
     val snareOff = Color(0xFF041713).copy(alpha = 0.34f)
-    val hatDeep = Color(0xFF3E206D)
-    val hatBright = Color(0xFF6B38B3)
-    val hatOff = Color(0xFF11091D).copy(alpha = 0.34f)
     val redBright = Color(0xFFFF2A4B)
     val redOff = Color(0xFF470C16).copy(alpha = 0.34f)
 
@@ -933,18 +930,16 @@ internal fun DrawScope.drawStereoLedVertical(
     val leftLevels = floatArrayOf(
         mainLevels[0],
         frame.leftKick.coerceIn(0f, 1f),
-        frame.leftSnare.coerceIn(0f, 1f),
-        frame.leftHat.coerceIn(0f, 1f)
+        frame.leftSnare.coerceIn(0f, 1f)
     )
     val rightLevels = floatArrayOf(
-        frame.rightHat.coerceIn(0f, 1f),
         frame.rightSnare.coerceIn(0f, 1f),
         frame.rightKick.coerceIn(0f, 1f),
         mainLevels[1]
     )
-    val leftTypes = intArrayOf(0, 1, 2, 3)   // Main, K, S, H
-    val rightTypes = intArrayOf(3, 2, 1, 0)  // H, S, K, Main
-    val typeLabels = arrayOf("", "K", "S", "H")
+    val leftTypes = intArrayOf(0, 1, 2)   // Main, K, S
+    val rightTypes = intArrayOf(2, 1, 0)  // S, K, Main
+    val typeLabels = arrayOf("", "K", "S")
 
     for (ch in 0..1) {
         val clusterX = clusterStarts[ch]
@@ -976,7 +971,7 @@ internal fun DrawScope.drawStereoLedVertical(
         val barLevels = if (ch == 0) leftLevels else rightLevels
         val barTypes = if (ch == 0) leftTypes else rightTypes
 
-        for (b in 0 until 4) {
+        for (b in 0 until 3) {
             val x = barXs[b]
             val type = barTypes[b]
             val litExact = barLevels[b].coerceIn(0f, 1f) * segCount
@@ -991,19 +986,16 @@ internal fun DrawScope.drawStereoLedVertical(
             val deepCol = when (type) {
                 1 -> kickDeep
                 2 -> snareDeep
-                3 -> hatDeep
                 else -> blueDeep
             }
             val brightCol = when (type) {
                 1 -> kickBright
                 2 -> snareBright
-                3 -> hatBright
                 else -> blueBright
             }
             val offBaseCol = when (type) {
                 1 -> kickOff
                 2 -> snareOff
-                3 -> hatOff
                 else -> blueOff
             }
 

@@ -218,7 +218,7 @@ data class TvDiagnosticsResult(
     val avgFrameMs: Float = 0f,
     val canvasFrameMs: Float = 0f,
     val recommendedProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
-    val recommendedEngine: com.example.model.RenderEngineMode = com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D,
+    val recommendedEngine: com.example.model.RenderEngineMode = com.example.model.RenderEngineMode.OPENGL,
     val timestampMs: Long = 0L
 ) {
     fun toCompactSummary(): String {

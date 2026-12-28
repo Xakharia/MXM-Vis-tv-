@@ -751,6 +751,19 @@ private fun VisualizerStageCard(
                                 },
                                 modifier = Modifier.fillMaxSize()
                             )
+                            else -> com.example.ui.lyrics.presets.LyricPresetHost(
+                                style = engineStyle,
+                                lyricsState = lyricsState,
+                                playback = playback,
+                                frame = frameProvider(),
+                                presetConfig = config.lyricPresetConfig,
+                                fontFamilyChoice = config.lyricFontFamily,
+                                albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                                albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                                compact = true,
+                                showBackground = config.lyricPresetConfig.backgroundType != com.example.model.LyricBackgroundType.TRANSPARENT,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
                 }
@@ -1992,6 +2005,21 @@ private fun FullscreenVisualizerStage(
                                 val adv = currentCycleLyric()
                                 bigLyricFeedback = adv.feedbackLabel
                             },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                        )
+                        else -> com.example.ui.lyrics.presets.LyricPresetHost(
+                            style = engineStyle,
+                            lyricsState = lyricsState,
+                            playback = playback,
+                            frame = frameProvider(),
+                            presetConfig = config.lyricPresetConfig,
+                            fontFamilyChoice = config.lyricFontFamily,
+                            albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                            albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                            compact = false,
+                            showBackground = true,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.safeDrawing)

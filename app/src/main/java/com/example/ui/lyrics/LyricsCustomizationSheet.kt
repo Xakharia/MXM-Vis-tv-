@@ -127,7 +127,13 @@ fun LyricsCustomizationSheet(
     playback: PlaybackMetadata = PlaybackMetadata(),
     lyricsState: LyricsUiState = LyricsUiState(),
     albumBitmap: Bitmap? = null,
-    albumColors: Pair<Color?, Color?> = null to null
+    albumColors: Pair<Color?, Color?> = null to null,
+    presetConfig: com.example.model.LyricPresetConfig = com.example.model.LyricPresetConfig(),
+    savedLyricConfigs: List<com.example.model.SavedLyricConfiguration> = emptyList(),
+    onUpdatePresetConfig: ((com.example.model.LyricPresetConfig) -> com.example.model.LyricPresetConfig) -> Unit = {},
+    onSaveLyricConfig: (String) -> Unit = {},
+    onApplySavedLyricConfig: (com.example.model.SavedLyricConfiguration) -> Unit = {},
+    onDeleteSavedLyricConfig: (String) -> Unit = {}
 ) {
     val livePreviewConfig = (visualizerConfig ?: VisualizerConfig()).copy(
         showLyricsOverlay = true,
@@ -155,7 +161,9 @@ fun LyricsCustomizationSheet(
         bigLyricAnimation = bigLyricAnimation,
         bigLyricColor = bigLyricColor,
         bigLyricTransparencyPercent = bigLyricTransparencyPercent,
-        lyricVisualEffect = lyricVisualEffect
+        lyricVisualEffect = lyricVisualEffect,
+        lyricPresetConfig = presetConfig,
+        savedLyricConfigs = savedLyricConfigs
     )
     Column(
         modifier = Modifier
@@ -184,33 +192,76 @@ fun LyricsCustomizationSheet(
             testTag = "lyrics_sheet_live_preview"
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Lyric Engine Style",
+                text = "Core Lyric Engines",
                 style = MaterialTheme.typography.labelLarge
             )
             GlidingPillTabBar(
-                items = LyricEngineStyle.entries,
-                selected = lyricEngineStyle,
+                items = LyricEngineStyle.coreStyles,
+                selected = if (lyricEngineStyle in LyricEngineStyle.coreStyles) lyricEngineStyle else LyricEngineStyle.MODERN,
                 onSelect = onSelectEngineStyle,
                 label = { engine ->
                     when (engine) {
-                        LyricEngineStyle.MODERN -> "Modern Kinetic"
+                        LyricEngineStyle.MODERN -> "Modern"
                         LyricEngineStyle.CLASSIC -> "Classic"
                         LyricEngineStyle.KINETIC -> "Kinetic"
+                        else -> engine.shortLabel
                     }
                 },
                 itemTestTag = { engine -> "engine_style_chip_${engine.name}" }
             )
-            Text(
-                text = when (lyricEngineStyle) {
-                    LyricEngineStyle.MODERN -> "Cinematic 3D depth, word-by-word neon focus, and audio-reactive typography."
-                    LyricEngineStyle.CLASSIC -> "Legacy scrolling & big overlay lyric presets."
-                    LyricEngineStyle.KINETIC -> "MXM Cinema: condensed uppercase typography, layered depth, and optional video motion lock."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (lyricEngineStyle.isExtendedPreset) {
+                Text(
+                    text = "Live Visual Previews (Tap to Select)",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                com.example.ui.lyrics.presets.LyricPresetPreviewGallery(
+                    selectedStyle = lyricEngineStyle,
+                    presetConfig = presetConfig,
+                    fontFamily = lyricFontFamily,
+                    albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                    albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                    onSelectStyle = onSelectEngineStyle
+                )
+                Text(
+                    text = lyricEngineStyle.description.ifBlank { lyricEngineStyle.label },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (lyricEngineStyle.isExtendedPreset) {
+            com.example.ui.lyrics.presets.LyricPresetControlsPanel(
+                selectedStyle = lyricEngineStyle,
+                presetConfig = presetConfig,
+                selectedFont = lyricFontFamily,
+                savedConfigs = savedLyricConfigs,
+                onUpdatePresetConfig = onUpdatePresetConfig,
+                onSelectFont = onSelectFontFamily,
+                onSaveConfig = onSaveLyricConfig,
+                onApplySavedConfig = onApplySavedLyricConfig,
+                onDeleteSavedConfig = onDeleteSavedLyricConfig
             )
+            if (onEnterFullscreen != null) {
+                OutlinedButton(
+                    onClick = onEnterFullscreen,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("preset_fullscreen_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Fullscreen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(" Fullscreen ${lyricEngineStyle.shortLabel}", maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            return@Column
         }
 
         if (lyricEngineStyle == LyricEngineStyle.KINETIC) {
@@ -355,6 +406,20 @@ fun LyricsCustomizationSheet(
                     Text(" Fullscreen Kinetic Mode", maxLines = 1)
                 }
             }
+
+            Text(
+                text = "Live Visual Previews (9 New Presets)",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            com.example.ui.lyrics.presets.LyricPresetPreviewGallery(
+                selectedStyle = lyricEngineStyle,
+                presetConfig = presetConfig,
+                fontFamily = lyricFontFamily,
+                albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                onSelectStyle = onSelectEngineStyle
+            )
 
             Spacer(Modifier.height(16.dp))
             return@Column
@@ -660,6 +725,20 @@ fun LyricsCustomizationSheet(
                 }
             }
 
+            Text(
+                text = "Live Visual Previews (9 New Presets)",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            com.example.ui.lyrics.presets.LyricPresetPreviewGallery(
+                selectedStyle = lyricEngineStyle,
+                presetConfig = presetConfig,
+                fontFamily = lyricFontFamily,
+                albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                onSelectStyle = onSelectEngineStyle
+            )
+
             Spacer(Modifier.height(16.dp))
             return@Column
         }
@@ -934,6 +1013,20 @@ fun LyricsCustomizationSheet(
                 }
             }
         }
+
+        Text(
+            text = "Live Visual Previews (9 New Presets)",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        com.example.ui.lyrics.presets.LyricPresetPreviewGallery(
+            selectedStyle = lyricEngineStyle,
+            presetConfig = presetConfig,
+            fontFamily = lyricFontFamily,
+            albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+            albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+            onSelectStyle = onSelectEngineStyle
+        )
 
         Spacer(Modifier.height(16.dp))
     }

@@ -677,7 +677,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Modern Kinetic Lyrics Engine
     fun setLyricEngineStyle(style: LyricEngineStyle) {
         viewModelScope.launch {
-            repo.updateVisualizerConfig { it.copy(lyricEngineStyle = style) }
+            repo.updateVisualizerConfig { cfg ->
+                val updatedPreset = if (style.isExtendedPreset && !cfg.lyricEngineStyle.isExtendedPreset) {
+                    cfg.lyricPresetConfig
+                } else {
+                    cfg.lyricPresetConfig
+                }
+                cfg.copy(
+                    lyricEngineStyle = style,
+                    lyricPresetConfig = updatedPreset
+                )
+            }
+        }
+    }
+
+    fun updateLyricPresetConfig(transform: (com.example.model.LyricPresetConfig) -> com.example.model.LyricPresetConfig) {
+        viewModelScope.launch {
+            repo.updateVisualizerConfig { cfg ->
+                cfg.copy(lyricPresetConfig = transform(cfg.lyricPresetConfig).clamped())
+            }
+        }
+    }
+
+    fun saveCurrentLyricConfiguration(name: String) {
+        val cleanName = name.trim().ifBlank { "Custom Preset" }.take(32)
+        viewModelScope.launch {
+            repo.updateVisualizerConfig { cfg ->
+                val item = com.example.model.SavedLyricConfiguration(
+                    id = "lp_${System.currentTimeMillis()}_${(100..999).random()}",
+                    name = cleanName,
+                    presetStyleName = cfg.lyricEngineStyle.name,
+                    fontFamilyName = cfg.lyricFontFamily.name,
+                    config = cfg.lyricPresetConfig.clamped(),
+                    createdAtMs = System.currentTimeMillis()
+                )
+                cfg.copy(savedLyricConfigs = (listOf(item) + cfg.savedLyricConfigs).take(20))
+            }
+        }
+    }
+
+    fun applySavedLyricConfiguration(saved: com.example.model.SavedLyricConfiguration) {
+        viewModelScope.launch {
+            repo.updateVisualizerConfig { cfg ->
+                cfg.copy(
+                    lyricEngineStyle = saved.presetStyle,
+                    lyricFontFamily = saved.fontFamily,
+                    lyricPresetConfig = saved.config.clamped()
+                )
+            }
+        }
+    }
+
+    fun deleteSavedLyricConfiguration(id: String) {
+        viewModelScope.launch {
+            repo.updateVisualizerConfig { cfg ->
+                cfg.copy(savedLyricConfigs = cfg.savedLyricConfigs.filterNot { it.id == id })
+            }
         }
     }
 

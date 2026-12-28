@@ -140,7 +140,7 @@ class PairingStore(context: Context) {
     fun getTvRenderEngineMode(): com.example.model.RenderEngineMode {
         val raw = prefs.getString(KEY_TV_RENDER_ENGINE_MODE, null)
         return com.example.model.RenderEngineMode.entries.firstOrNull { it.name == raw }
-            ?: com.example.model.RenderEngineMode.STANDARD
+            ?: com.example.model.RenderEngineMode.OPENGL
     }
 
     fun setTvRenderEngineMode(mode: com.example.model.RenderEngineMode) {

@@ -651,6 +651,21 @@ fun CarDashboardScreen(
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
+                                        else -> {
+                                            com.example.ui.lyrics.presets.LyricPresetHost(
+                                                style = config.lyricEngineStyle,
+                                                lyricsState = lyricsState,
+                                                playback = playback,
+                                                frame = renderedFrameState.value,
+                                                presetConfig = config.lyricPresetConfig,
+                                                fontFamilyChoice = config.lyricFontFamily,
+                                                albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                                                albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                                                compact = false,
+                                                showBackground = true,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -837,6 +852,21 @@ fun CarDashboardScreen(
                                                         val adv = currentCycleLyric()
                                                         bigLyricBannerLabel = adv.feedbackLabel
                                                     },
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            else -> {
+                                                com.example.ui.lyrics.presets.LyricPresetHost(
+                                                    style = config.lyricEngineStyle,
+                                                    lyricsState = lyricsState,
+                                                    playback = playback,
+                                                    frame = renderedFrameState.value,
+                                                    presetConfig = config.lyricPresetConfig,
+                                                    fontFamilyChoice = config.lyricFontFamily,
+                                                    albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                                                    albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                                                    compact = false,
+                                                    showBackground = true,
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             }

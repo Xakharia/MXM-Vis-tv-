@@ -482,6 +482,7 @@ private class UnifiedGlRenderThread(
     private val adaptiveQuality = DepthAdaptiveQuality()
     private val glStereoBallistics = StereoMeterBallistics()
     private val crtKickRingState = CrtKickRingState()
+    private val kickReactorState = KickReactorState()
     private var lastBallisticsStyle: VisualizerStyle? = null
 
     @Volatile
@@ -511,6 +512,8 @@ private class UnifiedGlRenderThread(
     private var albumFadeProgress = 1f
     private var hasValidSceneFrame = false
     private var morphProgress = 1f
+    private var activeMorphMode = 0
+    private var lastMorphMode = -1
     private var lastMorphStyle: VisualizerStyle? = null
     private var audioTextureId = 0
     private var quadVboId = 0
@@ -528,40 +531,45 @@ private class UnifiedGlRenderThread(
     private var blitScaleLoc = -1
     private var blitOffsetLoc = -1
 
-    // Procedural ES 3.00 / 2.00 stage shader (styles 0..16)
-    private var stageProgramId = 0
-    private var stPosLoc = -1
-    private var stAudioTexLoc = -1
-    private var stStyleLoc = -1
-    private var stPhaseLoc = -1
-    private var stBassLoc = -1
-    private var stMidLoc = -1
-    private var stTrebleLoc = -1
-    private var stBeatLoc = -1
-    private var stKickLoc = -1
-    private var stIntensityLoc = -1
-    private var stFreqTiltLoc = -1
-    private var stGlowLoc = -1
-    private var stStereo3dLoc = -1
-    private var stLeftLvlLoc = -1
-    private var stRightLvlLoc = -1
-    private var stLeftPkLoc = -1
-    private var stRightPkLoc = -1
-    private var stResLoc = -1
-    private var stStereoTiltLoc = -1
-    private var stShadowOffLoc = -1
-    private var stPrimaryLoc = -1
-    private var stSecondaryLoc = -1
-    private var stTertiaryLoc = -1
-    private var stHighlightLoc = -1
-    private var stRainbowLoc = -1
-    private var stStemLevelsLoc = -1
-    private var stLayerModeLoc = -1
-    private var stDrumsLoc = -1
-    private var stLeftDrumsLoc = -1
-    private var stRightDrumsLoc = -1
-    private var stKickRingRLoc = -1
-    private var stKickRingALoc = -1
+    // Lazily compiled per-style ES 3.00 / 2.00 stage shader cache
+    private class StageShaderProgram(val programId: Int) {
+        val posLoc = GLES20.glGetAttribLocation(programId, "aPos")
+        val audioTexLoc = GLES20.glGetUniformLocation(programId, "uAudioTex")
+        val styleLoc = GLES20.glGetUniformLocation(programId, "uStyleIndex")
+        val phaseLoc = GLES20.glGetUniformLocation(programId, "uPhase")
+        val bassLoc = GLES20.glGetUniformLocation(programId, "uBass")
+        val midLoc = GLES20.glGetUniformLocation(programId, "uMid")
+        val trebleLoc = GLES20.glGetUniformLocation(programId, "uTreble")
+        val beatLoc = GLES20.glGetUniformLocation(programId, "uBeat")
+        val kickLoc = GLES20.glGetUniformLocation(programId, "uKick")
+        val intensityLoc = GLES20.glGetUniformLocation(programId, "uIntensity")
+        val freqTiltLoc = GLES20.glGetUniformLocation(programId, "uFreqTilt")
+        val glowLoc = GLES20.glGetUniformLocation(programId, "uGlow")
+        val stereo3dLoc = GLES20.glGetUniformLocation(programId, "uStereo3d")
+        val leftLvlLoc = GLES20.glGetUniformLocation(programId, "uLeftLevel")
+        val rightLvlLoc = GLES20.glGetUniformLocation(programId, "uRightLevel")
+        val leftPkLoc = GLES20.glGetUniformLocation(programId, "uLeftPeak")
+        val rightPkLoc = GLES20.glGetUniformLocation(programId, "uRightPeak")
+        val resLoc = GLES20.glGetUniformLocation(programId, "uResolution")
+        val stereoTiltLoc = GLES20.glGetUniformLocation(programId, "uStereoTilt")
+        val shadowOffLoc = GLES20.glGetUniformLocation(programId, "uShadowOffset")
+        val primaryLoc = GLES20.glGetUniformLocation(programId, "uPrimary")
+        val secondaryLoc = GLES20.glGetUniformLocation(programId, "uSecondary")
+        val tertiaryLoc = GLES20.glGetUniformLocation(programId, "uTertiary")
+        val highlightLoc = GLES20.glGetUniformLocation(programId, "uHighlight")
+        val rainbowLoc = GLES20.glGetUniformLocation(programId, "uRainbowPrism")
+        val stemLevelsLoc = GLES20.glGetUniformLocation(programId, "uStemLevels")
+        val layerModeLoc = GLES20.glGetUniformLocation(programId, "uLayerMode")
+        val drumsLoc = GLES20.glGetUniformLocation(programId, "uDrums")
+        val leftDrumsLoc = GLES20.glGetUniformLocation(programId, "uLeftDrums")
+        val rightDrumsLoc = GLES20.glGetUniformLocation(programId, "uRightDrums")
+        val kickRingRLoc = GLES20.glGetUniformLocation(programId, "uKickRingR")
+        val kickRingALoc = GLES20.glGetUniformLocation(programId, "uKickRingA")
+        val kickReactLoc = GLES20.glGetUniformLocation(programId, "uKickReact")
+    }
+
+    private val stagePrograms = HashMap<Int, StageShaderProgram>()
+    private var fallbackStageProgram: StageShaderProgram? = null
 
     // 3D Analog Stereo Dial + Needle + Dynamic Tilting Shadow Shaders (styles 17..18)
     private var stereoDialTexId = 0
@@ -811,51 +819,43 @@ private class UnifiedGlRenderThread(
         blitScaleLoc = GLES20.glGetUniformLocation(blitProgramId, "uScale")
         blitOffsetLoc = GLES20.glGetUniformLocation(blitProgramId, "uOffset")
 
-        stageProgramId = if (useEs3) {
-            GlUtils.createProgram(GlUtils.PASSTHROUGH_VERTEX_SHADER_ES3, UnifiedGlShaders.UNIFIED_STAGE_FRAGMENT_SHADER_ES3)
-        } else 0
-        if (stageProgramId == 0) {
-            stageProgramId = GlUtils.createProgram(GlUtils.PASSTHROUGH_VERTEX_SHADER, UnifiedGlShaders.UNIFIED_STAGE_FRAGMENT_SHADER_ES2)
-        }
-        if (stageProgramId == 0) return false
-        stPosLoc = GLES20.glGetAttribLocation(stageProgramId, "aPos")
-        stAudioTexLoc = GLES20.glGetUniformLocation(stageProgramId, "uAudioTex")
-        stStyleLoc = GLES20.glGetUniformLocation(stageProgramId, "uStyleIndex")
-        stPhaseLoc = GLES20.glGetUniformLocation(stageProgramId, "uPhase")
-        stBassLoc = GLES20.glGetUniformLocation(stageProgramId, "uBass")
-        stMidLoc = GLES20.glGetUniformLocation(stageProgramId, "uMid")
-        stTrebleLoc = GLES20.glGetUniformLocation(stageProgramId, "uTreble")
-        stBeatLoc = GLES20.glGetUniformLocation(stageProgramId, "uBeat")
-        stKickLoc = GLES20.glGetUniformLocation(stageProgramId, "uKick")
-        stIntensityLoc = GLES20.glGetUniformLocation(stageProgramId, "uIntensity")
-        stFreqTiltLoc = GLES20.glGetUniformLocation(stageProgramId, "uFreqTilt")
-        stGlowLoc = GLES20.glGetUniformLocation(stageProgramId, "uGlow")
-        stStereo3dLoc = GLES20.glGetUniformLocation(stageProgramId, "uStereo3d")
-        stLeftLvlLoc = GLES20.glGetUniformLocation(stageProgramId, "uLeftLevel")
-        stRightLvlLoc = GLES20.glGetUniformLocation(stageProgramId, "uRightLevel")
-        stLeftPkLoc = GLES20.glGetUniformLocation(stageProgramId, "uLeftPeak")
-        stRightPkLoc = GLES20.glGetUniformLocation(stageProgramId, "uRightPeak")
-        stResLoc = GLES20.glGetUniformLocation(stageProgramId, "uResolution")
-        stStereoTiltLoc = GLES20.glGetUniformLocation(stageProgramId, "uStereoTilt")
-        stShadowOffLoc = GLES20.glGetUniformLocation(stageProgramId, "uShadowOffset")
-        stPrimaryLoc = GLES20.glGetUniformLocation(stageProgramId, "uPrimary")
-        stSecondaryLoc = GLES20.glGetUniformLocation(stageProgramId, "uSecondary")
-        stTertiaryLoc = GLES20.glGetUniformLocation(stageProgramId, "uTertiary")
-        stHighlightLoc = GLES20.glGetUniformLocation(stageProgramId, "uHighlight")
-        stRainbowLoc = GLES20.glGetUniformLocation(stageProgramId, "uRainbowPrism")
-        stStemLevelsLoc = GLES20.glGetUniformLocation(stageProgramId, "uStemLevels")
-        stLayerModeLoc = GLES20.glGetUniformLocation(stageProgramId, "uLayerMode")
-        stDrumsLoc = GLES20.glGetUniformLocation(stageProgramId, "uDrums")
-        stLeftDrumsLoc = GLES20.glGetUniformLocation(stageProgramId, "uLeftDrums")
-        stRightDrumsLoc = GLES20.glGetUniformLocation(stageProgramId, "uRightDrums")
-        stKickRingRLoc = GLES20.glGetUniformLocation(stageProgramId, "uKickRingR")
-        stKickRingALoc = GLES20.glGetUniformLocation(stageProgramId, "uKickRingA")
-
         val placeholder = GlUtils.createPlaceholderBitmap()
         GlUtils.uploadBitmapToTexture(albumTextureId, placeholder)
         GlUtils.uploadBitmapToTexture(prevAlbumTextureId, placeholder)
         placeholder.recycle()
         return true
+    }
+
+    private fun getOrCompileStageProgram(styleIndex: Int): StageShaderProgram? {
+        stagePrograms[styleIndex]?.let { return it }
+        val useEs3 = eglSession.isEs3
+        var progId = if (useEs3) {
+            GlUtils.createProgram(
+                GlUtils.PASSTHROUGH_VERTEX_SHADER_ES3,
+                UnifiedGlShaders.buildStyleFragmentShader(isEs3 = true, styleIndex = styleIndex)
+            )
+        } else 0
+        if (progId == 0) {
+            progId = GlUtils.createProgram(
+                GlUtils.PASSTHROUGH_VERTEX_SHADER,
+                UnifiedGlShaders.buildStyleFragmentShader(isEs3 = false, styleIndex = styleIndex)
+            )
+        }
+        if (progId != 0) {
+            val program = StageShaderProgram(progId)
+            stagePrograms[styleIndex] = program
+            return program
+        }
+        // Fallback to the full uber-shader only if the per-style shader fails on an unusual GPU driver
+        fallbackStageProgram?.let { return it }
+        var fbId = if (useEs3) {
+            GlUtils.createProgram(GlUtils.PASSTHROUGH_VERTEX_SHADER_ES3, UnifiedGlShaders.UNIFIED_STAGE_FRAGMENT_SHADER_ES3)
+        } else 0
+        if (fbId == 0) {
+            fbId = GlUtils.createProgram(GlUtils.PASSTHROUGH_VERTEX_SHADER, UnifiedGlShaders.UNIFIED_STAGE_FRAGMENT_SHADER_ES2)
+        }
+        if (fbId == 0) return null
+        return StageShaderProgram(fbId).also { fallbackStageProgram = it }
     }
 
     private fun ensureStereoVuPrograms() {
@@ -1022,6 +1022,7 @@ private class UnifiedGlRenderThread(
         if (lastBallisticsStyle != style) {
             glStereoBallistics.reset()
             crtKickRingState.reset()
+            kickReactorState.reset()
             lastBallisticsStyle = style
         }
 
@@ -1062,6 +1063,17 @@ private class UnifiedGlRenderThread(
         if (prevStyle != null && prevStyle != style) {
             if (morphAllowed && hasValidSceneFrame && bloomPipeline.captureSceneForMorph()) {
                 morphProgress = 0f
+                activeMorphMode = if (!snap.isTvHost) {
+                    val count = GlBloomPipeline.MORPH_MODE_COUNT
+                    var next = kotlin.random.Random.nextInt(count)
+                    if (next == lastMorphMode) {
+                        next = (next + 1 + kotlin.random.Random.nextInt(count - 1)) % count
+                    }
+                    lastMorphMode = next
+                    next
+                } else {
+                    0
+                }
             } else {
                 morphProgress = 1f
             }
@@ -1202,81 +1214,95 @@ private class UnifiedGlRenderThread(
             if (style == VisualizerStyle.CRT_PHOSPHOR) {
                 crtKickRingState.step(audioFrame.kick, audioFrame.kickCount, dtSec)
             }
+            if (style.index in 23..27) {
+                kickReactorState.step(audioFrame.kick, audioFrame.kickCount, dtSec)
+            }
+
+            val stageProg = getOrCompileStageProgram(style.index) ?: return
 
             fun uploadStageUniforms(layerMode: Int) {
-                GLES20.glUseProgram(stageProgramId)
+                GLES20.glUseProgram(stageProg.programId)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, audioTextureId)
-                GLES20.glUniform1i(stAudioTexLoc, 0)
-                GLES20.glUniform1i(stStyleLoc, style.index)
-                GLES20.glUniform1f(stPhaseLoc, snap.phase)
-                GLES20.glUniform1f(stBassLoc, audioFrame.bass.coerceIn(0f, 1f))
-                GLES20.glUniform1f(stMidLoc, audioFrame.mid.coerceIn(0f, 1f))
-                GLES20.glUniform1f(stTrebleLoc, audioFrame.treble.coerceIn(0f, 1f))
-                GLES20.glUniform1f(stBeatLoc, audioFrame.beatIntensity.coerceIn(0f, 1f))
-                if (stKickLoc >= 0) {
-                    GLES20.glUniform1f(stKickLoc, audioFrame.kick.coerceIn(0f, 1f))
+                if (stageProg.audioTexLoc >= 0) GLES20.glUniform1i(stageProg.audioTexLoc, 0)
+                if (stageProg.styleLoc >= 0) GLES20.glUniform1i(stageProg.styleLoc, style.index)
+                if (stageProg.phaseLoc >= 0) GLES20.glUniform1f(stageProg.phaseLoc, snap.phase)
+                if (stageProg.bassLoc >= 0) GLES20.glUniform1f(stageProg.bassLoc, audioFrame.bass.coerceIn(0f, 1f))
+                if (stageProg.midLoc >= 0) GLES20.glUniform1f(stageProg.midLoc, audioFrame.mid.coerceIn(0f, 1f))
+                if (stageProg.trebleLoc >= 0) GLES20.glUniform1f(stageProg.trebleLoc, audioFrame.treble.coerceIn(0f, 1f))
+                if (stageProg.beatLoc >= 0) GLES20.glUniform1f(stageProg.beatLoc, audioFrame.beatIntensity.coerceIn(0f, 1f))
+                if (stageProg.kickLoc >= 0) GLES20.glUniform1f(stageProg.kickLoc, audioFrame.kick.coerceIn(0f, 1f))
+                if (stageProg.intensityLoc >= 0) GLES20.glUniform1f(stageProg.intensityLoc, baseIntensity)
+                if (stageProg.freqTiltLoc >= 0) GLES20.glUniform1f(stageProg.freqTiltLoc, snap.config.frequencyTilt.coerceIn(-1f, 1f))
+                if (stageProg.glowLoc >= 0) GLES20.glUniform1f(stageProg.glowLoc, snap.config.glowBlur.coerceIn(0f, 1f))
+                if (stageProg.stereo3dLoc >= 0) GLES20.glUniform1f(stageProg.stereo3dLoc, if (stereo3d) 1f else 0f)
+                if (stageProg.leftLvlLoc >= 0) GLES20.glUniform1f(stageProg.leftLvlLoc, stereoPeak?.left ?: audioFrame.leftLevel)
+                if (stageProg.rightLvlLoc >= 0) GLES20.glUniform1f(stageProg.rightLvlLoc, stereoPeak?.right ?: audioFrame.rightLevel)
+                if (stageProg.leftPkLoc >= 0) GLES20.glUniform1f(stageProg.leftPkLoc, stereoPeak?.leftPeak ?: audioFrame.leftLevel)
+                if (stageProg.rightPkLoc >= 0) GLES20.glUniform1f(stageProg.rightPkLoc, stereoPeak?.rightPeak ?: audioFrame.rightLevel)
+                if (stageProg.resLoc >= 0) GLES20.glUniform2f(stageProg.resLoc, w.toFloat(), h.toFloat())
+                if (stageProg.stereoTiltLoc >= 0) GLES20.glUniform2f(stageProg.stereoTiltLoc, yawRad, pitchRad)
+                if (stageProg.shadowOffLoc >= 0) GLES20.glUniform2f(stageProg.shadowOffLoc, shOffX, shOffY)
+                if (stageProg.primaryLoc >= 0) GLES20.glUniform3f(stageProg.primaryLoc, snap.primaryRed, snap.primaryGreen, snap.primaryBlue)
+                if (stageProg.secondaryLoc >= 0) GLES20.glUniform3f(stageProg.secondaryLoc, snap.secondaryRed, snap.secondaryGreen, snap.secondaryBlue)
+                if (stageProg.tertiaryLoc >= 0) GLES20.glUniform3f(stageProg.tertiaryLoc, snap.tertiaryRed, snap.tertiaryGreen, snap.tertiaryBlue)
+                if (stageProg.highlightLoc >= 0) GLES20.glUniform3f(stageProg.highlightLoc, snap.highlightRed, snap.highlightGreen, snap.highlightBlue)
+                if (stageProg.rainbowLoc >= 0) {
+                    GLES20.glUniform1i(
+                        stageProg.rainbowLoc,
+                        if (snap.config.colorScheme == VisualizerColorScheme.RAINBOW_PRISM && !style.isReactiveStemStyle) 1 else 0
+                    )
                 }
-                GLES20.glUniform1f(stIntensityLoc, baseIntensity)
-                GLES20.glUniform1f(stFreqTiltLoc, snap.config.frequencyTilt.coerceIn(-1f, 1f))
-                GLES20.glUniform1f(stGlowLoc, snap.config.glowBlur.coerceIn(0f, 1f))
-                GLES20.glUniform1f(stStereo3dLoc, if (stereo3d) 1f else 0f)
-                GLES20.glUniform1f(stLeftLvlLoc, stereoPeak?.left ?: audioFrame.leftLevel)
-                GLES20.glUniform1f(stRightLvlLoc, stereoPeak?.right ?: audioFrame.rightLevel)
-                GLES20.glUniform1f(stLeftPkLoc, stereoPeak?.leftPeak ?: audioFrame.leftLevel)
-                GLES20.glUniform1f(stRightPkLoc, stereoPeak?.rightPeak ?: audioFrame.rightLevel)
-                GLES20.glUniform2f(stResLoc, w.toFloat(), h.toFloat())
-                GLES20.glUniform2f(stStereoTiltLoc, yawRad, pitchRad)
-                GLES20.glUniform2f(stShadowOffLoc, shOffX, shOffY)
-                GLES20.glUniform3f(stPrimaryLoc, snap.primaryRed, snap.primaryGreen, snap.primaryBlue)
-                GLES20.glUniform3f(stSecondaryLoc, snap.secondaryRed, snap.secondaryGreen, snap.secondaryBlue)
-                GLES20.glUniform3f(stTertiaryLoc, snap.tertiaryRed, snap.tertiaryGreen, snap.tertiaryBlue)
-                GLES20.glUniform3f(stHighlightLoc, snap.highlightRed, snap.highlightGreen, snap.highlightBlue)
-                GLES20.glUniform1i(
-                    stRainbowLoc,
-                    if (snap.config.colorScheme == VisualizerColorScheme.RAINBOW_PRISM && !style.isReactiveStemStyle) 1 else 0
-                )
-                if (stStemLevelsLoc >= 0) {
+                if (stageProg.stemLevelsLoc >= 0) {
                     val stems = computeReactiveStemLevels(audioFrame, snap.config)
-                    GLES20.glUniform4f(stStemLevelsLoc, stems.bass, stems.snare, stems.hiHat, stems.vocal)
+                    GLES20.glUniform4f(stageProg.stemLevelsLoc, stems.bass, stems.snare, stems.hiHat, stems.vocal)
                 }
-                if (stLayerModeLoc >= 0) {
-                    GLES20.glUniform1i(stLayerModeLoc, layerMode)
+                if (stageProg.layerModeLoc >= 0) {
+                    GLES20.glUniform1i(stageProg.layerModeLoc, layerMode)
                 }
-                if (stDrumsLoc >= 0) {
+                if (stageProg.drumsLoc >= 0) {
                     val kickLevel = maxOf(audioFrame.kick, audioFrame.bass * 0.25f).coerceIn(0f, 1f)
                     val snareLevel = maxOf(audioFrame.snare, audioFrame.mid * 0.20f).coerceIn(0f, 1f)
                     val hatLevel = maxOf(audioFrame.hat, audioFrame.treble * 0.22f).coerceIn(0f, 1f)
-                    GLES20.glUniform3f(stDrumsLoc, kickLevel, snareLevel, hatLevel)
+                    GLES20.glUniform3f(stageProg.drumsLoc, kickLevel, snareLevel, hatLevel)
                 }
-                if (stLeftDrumsLoc >= 0) {
+                if (stageProg.leftDrumsLoc >= 0) {
                     GLES20.glUniform3f(
-                        stLeftDrumsLoc,
+                        stageProg.leftDrumsLoc,
                         audioFrame.leftKick.coerceIn(0f, 1f),
                         audioFrame.leftSnare.coerceIn(0f, 1f),
                         audioFrame.leftHat.coerceIn(0f, 1f)
                     )
                 }
-                if (stRightDrumsLoc >= 0) {
+                if (stageProg.rightDrumsLoc >= 0) {
                     GLES20.glUniform3f(
-                        stRightDrumsLoc,
+                        stageProg.rightDrumsLoc,
                         audioFrame.rightKick.coerceIn(0f, 1f),
                         audioFrame.rightSnare.coerceIn(0f, 1f),
                         audioFrame.rightHat.coerceIn(0f, 1f)
                     )
                 }
-                if (stKickRingRLoc >= 0 && stKickRingALoc >= 0) {
+                if (stageProg.kickRingRLoc >= 0 && stageProg.kickRingALoc >= 0) {
                     GLES20.glUniform3f(
-                        stKickRingRLoc,
+                        stageProg.kickRingRLoc,
                         crtKickRingState.radii[0],
                         crtKickRingState.radii[1],
                         crtKickRingState.radii[2]
                     )
                     GLES20.glUniform3f(
-                        stKickRingALoc,
+                        stageProg.kickRingALoc,
                         crtKickRingState.alphas[0],
                         crtKickRingState.alphas[1],
                         crtKickRingState.alphas[2]
+                    )
+                }
+                if (stageProg.kickReactLoc >= 0) {
+                    GLES20.glUniform4f(
+                        stageProg.kickReactLoc,
+                        kickReactorState.kickPulse,
+                        kickReactorState.kickShift,
+                        kickReactorState.kickStep.toFloat(),
+                        kickReactorState.warpOffset
                     )
                 }
             }
@@ -1284,7 +1310,7 @@ private class UnifiedGlRenderThread(
             if (isOrbitLayeredArtStyle && artAlpha > 0.005f && (hasAlbumTexture || isCrossfadingArt)) {
                 // 1) Back orbit layer (z < 0, behind fit-to-screen album artwork)
                 uploadStageUniforms(layerMode = 1)
-                GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
+                GlUtils.drawTexturedQuad(quadVboId, stageProg.posLoc, quadVaoId)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
 
                 // 2) Full fit-to-screen centered album artwork with smooth track-change crossfade
@@ -1302,11 +1328,11 @@ private class UnifiedGlRenderThread(
 
                 // 3) Front orbit layer (z >= 0, in front of fit-to-screen album artwork)
                 uploadStageUniforms(layerMode = 2)
-                GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
+                GlUtils.drawTexturedQuad(quadVboId, stageProg.posLoc, quadVaoId)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
             } else {
                 uploadStageUniforms(layerMode = 0)
-                GlUtils.drawTexturedQuad(quadVboId, stPosLoc, quadVaoId)
+                GlUtils.drawTexturedQuad(quadVboId, stageProg.posLoc, quadVaoId)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
             }
 
@@ -1360,7 +1386,8 @@ private class UnifiedGlRenderThread(
             quadVaoId = quadVaoId,
             screenWidth = surfaceWidth.coerceAtLeast(16),
             screenHeight = surfaceHeight.coerceAtLeast(16),
-            morphProgress = morphProgress
+            morphProgress = morphProgress,
+            morphMode = activeMorphMode
         )
         hasValidSceneFrame = true
     }
@@ -1632,11 +1659,18 @@ private class UnifiedGlRenderThread(
         readoutBitmap = null
         readoutCanvas = null
 
-        intArrayOf(blitProgramId, stageProgramId, stereoDialProgramId, stereoNeedleProgramId, stereoReadoutProgramId)
+        intArrayOf(blitProgramId, stereoDialProgramId, stereoNeedleProgramId, stereoReadoutProgramId)
             .filter { it != 0 }
             .forEach { GLES20.glDeleteProgram(it) }
+        stagePrograms.values.forEach { prog ->
+            if (prog.programId != 0) GLES20.glDeleteProgram(prog.programId)
+        }
+        stagePrograms.clear()
+        fallbackStageProgram?.let { prog ->
+            if (prog.programId != 0) GLES20.glDeleteProgram(prog.programId)
+        }
+        fallbackStageProgram = null
         blitProgramId = 0
-        stageProgramId = 0
         stereoDialProgramId = 0
         stereoNeedleProgramId = 0
         stereoReadoutProgramId = 0

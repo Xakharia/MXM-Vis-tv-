@@ -116,6 +116,16 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
     private val leftMags = FloatArray(fftSize / 2)
     private val rightMags = FloatArray(fftSize / 2)
 
+    // Pre-allocated scratch & 4-slot ring-buffered output arrays for zero per-frame GC churn
+    private val pcmMagnitudesBuf = FloatArray(fftSize / 2)
+    private var fftMagnitudesBuf = FloatArray(fftSize / 2)
+    private val pcmWaveformBufs = Array(OUTPUT_RING_SLOTS) { FloatArray(128) }
+    private val pcmSpectrumBufs = Array(OUTPUT_RING_SLOTS) { FloatArray(64) }
+    private val fftWaveformBufs = Array(OUTPUT_RING_SLOTS) { FloatArray(128) }
+    private val fftSpectrumBufs = Array(OUTPUT_RING_SLOTS) { FloatArray(64) }
+    private var pcmRingSlot = 0
+    private var fftRingSlot = 0
+
     private val bandBinRanges: Array<IntRange> = Array(64) { band ->
         val minFreq = 40.0
         val maxFreq = 16500.0
@@ -157,7 +167,8 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         frequencyTilt: Float = 0f,
         drumSensitivity: Float = 1.0f,
         nowMs: Long = System.currentTimeMillis(),
-        autoSensitivity: Boolean = false
+        autoSensitivity: Boolean = false,
+        computeStereoDrums: Boolean = true
     ): AudioAnalysisFrame {
         val ch = channels.coerceAtLeast(1)
         val safeLen = length.coerceIn(0, pcm.size)
@@ -198,17 +209,19 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
                 monoSample = 0f
             }
             val wVal = window[i]
-            if (ch >= 2 && i < frameCount) {
-                val l = pcm[i * ch] / 32768f
-                val r = pcm[i * ch + 1] / 32768f
-                leftReal[i] = l * wVal
-                rightReal[i] = r * wVal
-            } else {
-                leftReal[i] = 0f
-                rightReal[i] = 0f
+            if (computeStereoDrums) {
+                if (ch >= 2 && i < frameCount) {
+                    val l = pcm[i * ch] / 32768f
+                    val r = pcm[i * ch + 1] / 32768f
+                    leftReal[i] = l * wVal
+                    rightReal[i] = r * wVal
+                } else {
+                    leftReal[i] = 0f
+                    rightReal[i] = 0f
+                }
+                leftImag[i] = 0f
+                rightImag[i] = 0f
             }
-            leftImag[i] = 0f
-            rightImag[i] = 0f
             sumSq += monoSample * monoSample
             real[i] = monoSample * wVal
             imag[i] = 0f
@@ -244,9 +257,13 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             monoRmsDb
         }
 
-        val waveform = FloatArray(128) { idx ->
-            if (frameCount <= 0) 0f
-            else {
+        val slot = pcmRingSlot
+        pcmRingSlot = (pcmRingSlot + 1) and OUTPUT_RING_MASK
+        val waveform = pcmWaveformBufs[slot]
+        for (idx in 0 until 128) {
+            waveform[idx] = if (frameCount <= 0) {
+                0f
+            } else {
                 val srcFrame = (idx * frameCount) / 128
                 if (ch >= 2) {
                     val base = srcFrame * ch
@@ -263,7 +280,8 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         val state = pcmState
         state.ensurePrevSize(half)
         var spectralFlux = 0f
-        val magnitudes = FloatArray(half)
+        val magnitudes = pcmMagnitudesBuf
+        magnitudes[0] = 0f
         for (i in 1 until half) {
             val mag = sqrt(real[i] * real[i] + imag[i] * imag[i]) / (fftSize * 0.25f)
             magnitudes[i] = mag
@@ -302,7 +320,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         var outRightKick = state.kickEnv
         var outRightSnare = state.snareEnv
         var outRightHat = state.hatEnv
-        if (isTrueStereo) {
+        if (isTrueStereo && computeStereoDrums) {
             fftInPlace(leftReal, leftImag)
             fftInPlace(rightReal, rightImag)
             leftPcmState.ensurePrevSize(half)
@@ -360,7 +378,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             state.beatEnvelope = (state.beatEnvelope * 0.86f).coerceAtLeast(0f)
         }
 
-        val outSpectrum = FloatArray(64)
+        val outSpectrum = pcmSpectrumBufs[slot]
         for (b in 0 until 64) {
             var bandMax = 0f
             for (bin in bandBinRanges[b]) {
@@ -436,7 +454,11 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         state.ensurePrevSize(half)
         var spectralFlux = 0f
         var magEnergySumSq = 0f
-        val magnitudes = FloatArray(half)
+        if (fftMagnitudesBuf.size < half) {
+            fftMagnitudesBuf = FloatArray(half)
+        }
+        val magnitudes = fftMagnitudesBuf
+        magnitudes[0] = 0f
         for (k in 1 until half) {
             val re = fftBytes[2 * k].toInt()
             val im = fftBytes[2 * k + 1].toInt()
@@ -462,11 +484,17 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
                 waveSumSq += s * s
             }
         }
-        val waveform = FloatArray(128) { idx ->
-            if (waveformBytes != null && waveformBytes.isNotEmpty()) {
-                val src = (idx * waveformBytes.size) / 128
-                ((waveformBytes[src].toInt() and 0xFF) - 128) / 128f
-            } else 0f
+        val slot = fftRingSlot
+        fftRingSlot = (fftRingSlot + 1) and OUTPUT_RING_MASK
+        val waveform = fftWaveformBufs[slot]
+        if (waveformBytes != null && waveformBytes.isNotEmpty()) {
+            val wLen = waveformBytes.size
+            for (idx in 0 until 128) {
+                val src = (idx * wLen) / 128
+                waveform[idx] = ((waveformBytes[src].toInt() and 0xFF) - 128) / 128f
+            }
+        } else {
+            waveform.fill(0f)
         }
 
         val fullRms = if (waveCount > 0) sqrt(waveSumSq / waveCount).toFloat().coerceIn(0f, 1f) else 0f
@@ -481,7 +509,7 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             manualDrum = drumSensitivity
         )
 
-        val outSpectrum = FloatArray(64)
+        val outSpectrum = fftSpectrumBufs[slot]
         for (b in 0 until 64) {
             val k = ((b / 63f).pow(1.45f) * (half - 2)).toInt().coerceIn(1, half - 1)
             val tiltFactor = 1f + frequencyTilt * ((b - 32f) / 32f) * 0.55f
@@ -688,6 +716,8 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
     }
 
     private companion object {
+        const val OUTPUT_RING_SLOTS = 4
+        const val OUTPUT_RING_MASK = OUTPUT_RING_SLOTS - 1
         const val KICK_COOLDOWN_MS = 180L
         const val SNARE_COOLDOWN_MS = 150L
         const val HAT_COOLDOWN_MS = 70L
