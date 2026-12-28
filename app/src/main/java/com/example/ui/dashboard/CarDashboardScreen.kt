@@ -384,7 +384,7 @@ fun CarDashboardScreen(
                         ) {
                             VisualizerStageHost(
                                 frameProvider = {
-                                    if (GlEngineRouting.resolveEffectiveEngine(config) == RenderEngineMode.OPENGL) {
+                                    if (GlEngineRouting.resolveEffectiveEngine(config).isOpenGl) {
                                         latestFrame
                                     } else {
                                         renderedFrameState.value

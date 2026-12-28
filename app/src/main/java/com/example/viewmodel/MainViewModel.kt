@@ -235,9 +235,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.remoteCoordinator.setTvLyricsUserChoice(enabled)
     fun setTvRenderEngineUserChoice(mode: RenderEngineMode) =
         container.remoteCoordinator.setTvRenderEngineUserChoice(mode)
+    fun setTvRenderResolution(resolution: com.example.remote.TvRenderResolution) =
+        container.remoteCoordinator.setTvRenderResolution(resolution)
 
     fun setRenderEngineMode(mode: RenderEngineMode) {
-        if (mode == RenderEngineMode.OPENGL) {
+        if (mode.isOpenGl) {
             _glFallbackNotice.value = null
         }
         viewModelScope.launch {

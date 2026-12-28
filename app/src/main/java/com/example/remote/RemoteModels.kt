@@ -239,6 +239,8 @@ data class TvHostUiState(
     val errorBanner: String? = null,
     val lyricsStatusNoLyrics: Boolean = false,
     val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    val tvRenderResolution: TvRenderResolution = TvRenderResolution.AUTO,
+    val tvRecommendedEngine: com.example.model.RenderEngineMode? = null,
     val tvDiagnosticsSummary: String = "Running hardware check…",
     val isRunningDiagnostics: Boolean = false,
     val pcmStreamPort: Int = 0,

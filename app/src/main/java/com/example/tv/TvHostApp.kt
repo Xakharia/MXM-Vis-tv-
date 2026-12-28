@@ -452,6 +452,7 @@ fun TvHostApp(
             isFullscreenStage = true,
             isTvHost = true,
             tvProfile = tvUi.tvProfile,
+            tvRenderResolution = tvUi.tvRenderResolution,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
             onVideoError = { badVideo -> viewModel.handleTvVideoPlaybackError(badVideo) },
             globalSmokeController = tvSmokeController,
@@ -834,6 +835,11 @@ fun TvHostApp(
             },
             onToggleTvLyrics = viewModel::setTvLyricsUserChoice,
             onSetTvRenderEngine = viewModel::setTvRenderEngineUserChoice,
+            onSetTvRenderResolution = viewModel::setTvRenderResolution,
+            onApplyRecommendedEngine = { engine ->
+                viewModel.setTvRenderEngineUserChoice(engine)
+                viewModel.setRenderEngineMode(engine)
+            },
             activeInputSource = activeInputSource,
             engineStatus = engineStatus,
             volumePercent = volumePercent,

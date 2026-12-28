@@ -358,7 +358,16 @@ data class MaterialPhysicsConfig(
 
 enum class RenderEngineMode(val label: String, val subtitle: String) {
     OPENGL("OpenGL ES", "GPU-accelerated shaders, real bloom & smooth 3D meters (Recommended)"),
-    STANDARD("Standard Canvas", "Classic Compose 2D Canvas rendering")
+    STANDARD("Standard Canvas", "Classic Compose 2D Canvas rendering"),
+    SURFACE_OPENGL("Direct OpenGL ES", "SurfaceView HWC plane — skips UI copy, fastest for shaders on TV"),
+    SURFACE_HARDWARE_2D("Direct 2D (Hardware)", "Dedicated SurfaceView hardware 2D — bypasses Compose on Slow TV"),
+    SURFACE_SOFTWARE_2D("Direct 2D (Software)", "CPU SurfaceView fallback for buggy TV GPU drivers");
+
+    val isOpenGl: Boolean
+        get() = this == OPENGL || this == SURFACE_OPENGL
+
+    val usesDirectSurface: Boolean
+        get() = this == SURFACE_OPENGL || this == SURFACE_HARDWARE_2D || this == SURFACE_SOFTWARE_2D
 }
 
 val ALLOWED_FPS_OPTIONS = listOf(30, 60, 90)

@@ -29,7 +29,9 @@ object TvDiagnostics {
         val ramMb = readTotalRamMb(context)
         val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val refreshHz = readDisplayRefreshHz(context)
+        val vulkanLevel = readVulkanHardwareLevel(context)
         val glProbe = runCatching { probeEglAndBenchmark() }.getOrElse { GlProbeResult() }
+        val canvasFrameMs = runCatching { runQuickCanvasBenchmark() }.getOrDefault(0f)
         val recommended = TvPerformanceProfile.recommendFromMetrics(
             totalRamMb = ramMb,
             cpuCores = cores,
@@ -37,17 +39,45 @@ object TvDiagnostics {
             avgFrameMs = glProbe.avgFrameMs,
             gpuRenderer = glProbe.renderer
         )
+        val recommendedEngine = TvPerformanceProfile.recommendEngineFromMetrics(
+            glesMajor = glProbe.glesMajor,
+            glFrameMs = glProbe.avgFrameMs,
+            canvasFrameMs = canvasFrameMs,
+            isSoftwareGpu = glProbe.isSoftwareGpu,
+            profile = recommended
+        )
         TvDiagnosticsResult(
             gpuRenderer = glProbe.renderer,
+            gpuVendor = glProbe.vendor,
+            glVersion = glProbe.glVersion,
             glesMajor = glProbe.glesMajor,
+            glesMinor = glProbe.glesMinor,
+            isSoftwareGpu = glProbe.isSoftwareGpu,
+            vulkanLevel = vulkanLevel,
             totalRamMb = ramMb,
             cpuCores = cores,
             maxTextureSize = glProbe.maxTextureSize,
             displayRefreshHz = refreshHz,
             avgFrameMs = glProbe.avgFrameMs,
+            canvasFrameMs = canvasFrameMs,
             recommendedProfile = recommended,
+            recommendedEngine = recommendedEngine,
             timestampMs = System.currentTimeMillis()
         )
+    }
+
+    private fun readVulkanHardwareLevel(context: Context): Int {
+        return runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return -1
+            val pm = context.packageManager
+            val hasVulkan = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
+            if (!hasVulkan) return -1
+            when {
+                pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL, 1) -> 1
+                pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL, 0) -> 0
+                else -> -1
+            }
+        }.getOrDefault(-1)
     }
 
     private fun readTotalRamMb(context: Context): Long {
@@ -71,9 +101,44 @@ object TvDiagnostics {
         }.getOrDefault(60)
     }
 
+    private fun runQuickCanvasBenchmark(): Float {
+        val bmp = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = android.graphics.Canvas(bmp)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.CYAN
+            }
+            // Warmup pass
+            canvas.drawColor(android.graphics.Color.BLACK)
+            for (i in 0 until 48) {
+                val x = i * 6.5f
+                canvas.drawRect(x, 120f, x + 4.5f, 180f, paint)
+            }
+            val iterations = 8
+            val startNs = System.nanoTime()
+            for (iter in 0 until iterations) {
+                canvas.drawColor(android.graphics.Color.BLACK)
+                for (i in 0 until 48) {
+                    val x = i * 6.5f
+                    val h = 20f + ((i * 17 + iter * 13) % 140)
+                    paint.color = if (i % 2 == 0) android.graphics.Color.CYAN else android.graphics.Color.MAGENTA
+                    canvas.drawRoundRect(x, 180f - h, x + 4.5f, 180f, 2f, 2f, paint)
+                }
+            }
+            val totalMs = (System.nanoTime() - startNs) / 1_000_000f
+            (totalMs / iterations).coerceAtLeast(0.01f)
+        } finally {
+            bmp.recycle()
+        }
+    }
+
     private data class GlProbeResult(
         val renderer: String = "Unknown GPU",
+        val vendor: String = "",
+        val glVersion: String = "",
         val glesMajor: Int = 2,
+        val glesMinor: Int = 0,
+        val isSoftwareGpu: Boolean = false,
         val maxTextureSize: Int = 2048,
         val avgFrameMs: Float = 0f
     )
@@ -114,6 +179,25 @@ object TvDiagnostics {
             if (!EGL14.eglMakeCurrent(display, surface, surface, eglContext)) return GlProbeResult()
 
             val renderer = GLES20.glGetString(GLES20.GL_RENDERER)?.trim().orEmpty().ifBlank { "Unknown GPU" }
+            val vendor = GLES20.glGetString(GLES20.GL_VENDOR)?.trim().orEmpty()
+            val glVersion = GLES20.glGetString(GLES20.GL_VERSION)?.trim().orEmpty()
+            var glesMinor = 0
+            if (glesMajor >= 3) {
+                val majArr = IntArray(1)
+                val minArr = IntArray(1)
+                android.opengl.GLES30.glGetIntegerv(android.opengl.GLES30.GL_MAJOR_VERSION, majArr, 0)
+                android.opengl.GLES30.glGetIntegerv(android.opengl.GLES30.GL_MINOR_VERSION, minArr, 0)
+                if (GLES20.glGetError() == GLES20.GL_NO_ERROR && majArr[0] >= 2) {
+                    glesMajor = majArr[0]
+                    glesMinor = minArr[0]
+                }
+            }
+            val lower = renderer.lowercase()
+            val isSoftwareGpu = lower.contains("swiftshader") ||
+                lower.contains("llvmpipe") ||
+                lower.contains("software") ||
+                lower.contains("angle") && lower.contains("swiftshader")
+
             val maxTexArr = IntArray(1)
             GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxTexArr, 0)
             val maxTex = maxTexArr[0].coerceAtLeast(1024)
@@ -121,7 +205,11 @@ object TvDiagnostics {
             val avgMs = runQuickShaderBenchmark()
             return GlProbeResult(
                 renderer = renderer,
+                vendor = vendor,
+                glVersion = glVersion,
                 glesMajor = glesMajor,
+                glesMinor = glesMinor,
+                isSoftwareGpu = isSoftwareGpu,
                 maxTextureSize = maxTex,
                 avgFrameMs = avgMs
             )

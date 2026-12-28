@@ -97,17 +97,18 @@ enum class TvPerformanceProfile(
             entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: NORMAL
 
         /**
-         * Computes internal GL scene FBO dimensions capped to [profile.maxHeightPx]
+         * Computes internal render dimensions capped to [profile.maxHeightPx] or [resolutionOverride]
          * while preserving exact aspect ratio and even pixel alignment.
          */
         fun computeScaledDimensions(
             surfaceWidth: Int,
             surfaceHeight: Int,
-            profile: TvPerformanceProfile
+            profile: TvPerformanceProfile,
+            resolutionOverride: TvRenderResolution = TvRenderResolution.AUTO
         ): Pair<Int, Int> {
             val w = surfaceWidth.coerceAtLeast(16)
             val h = surfaceHeight.coerceAtLeast(16)
-            val maxH = profile.maxHeightPx.coerceAtLeast(360)
+            val maxH = (resolutionOverride.maxHeightPx ?: profile.maxHeightPx).coerceAtLeast(360)
             if (h <= maxH) return w to h
             val scale = maxH.toFloat() / h.toFloat()
             val scaledW = ((w * scale).roundToInt() / 2 * 2).coerceAtLeast(16)
@@ -154,25 +155,79 @@ enum class TvPerformanceProfile(
             }
             return NORMAL
         }
+
+        /**
+         * Recommends the fastest TV render engine from measured GL vs 2D frame times and GPU type.
+         */
+        fun recommendEngineFromMetrics(
+            glesMajor: Int,
+            glFrameMs: Float,
+            canvasFrameMs: Float,
+            isSoftwareGpu: Boolean,
+            profile: TvPerformanceProfile
+        ): com.example.model.RenderEngineMode {
+            if (isSoftwareGpu) {
+                return com.example.model.RenderEngineMode.SURFACE_SOFTWARE_2D
+            }
+            if (glesMajor < 2 || glFrameMs <= 0f) {
+                return com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D
+            }
+            // Prefer Direct OpenGL ES if shaders are fast; prefer Direct Hardware 2D on Slow TV
+            // when Canvas measures faster or GL shader frame time is heavy.
+            if (canvasFrameMs > 0f && canvasFrameMs < glFrameMs * 0.85f) {
+                return com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D
+            }
+            if (profile == SLOW && glFrameMs > 14f) {
+                return com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D
+            }
+            return com.example.model.RenderEngineMode.SURFACE_OPENGL
+        }
+    }
+}
+
+/**
+ * User-selectable internal render resolution cap on Android TV.
+ * Fixed lower sizes let the TV's hardware display scaler upscale for free.
+ */
+enum class TvRenderResolution(val label: String, val shortLabel: String, val maxHeightPx: Int?) {
+    AUTO("Auto (Profile)", "Auto", null),
+    P540("540p (Fastest)", "540p", 540),
+    P720("720p (Balanced)", "720p", 720),
+    P1080("1080p", "1080p", 1080),
+    NATIVE("Native", "Native", 4320);
+
+    companion object {
+        fun fromStoredName(name: String?): TvRenderResolution =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: AUTO
     }
 }
 
 @Immutable
 data class TvDiagnosticsResult(
     val gpuRenderer: String = "Unknown GPU",
+    val gpuVendor: String = "",
+    val glVersion: String = "",
     val glesMajor: Int = 2,
+    val glesMinor: Int = 0,
+    val isSoftwareGpu: Boolean = false,
+    val vulkanLevel: Int = -1,
     val totalRamMb: Long = 0L,
     val cpuCores: Int = 0,
     val maxTextureSize: Int = 2048,
     val displayRefreshHz: Int = 60,
     val avgFrameMs: Float = 0f,
+    val canvasFrameMs: Float = 0f,
     val recommendedProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    val recommendedEngine: com.example.model.RenderEngineMode = com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D,
     val timestampMs: Long = 0L
 ) {
     fun toCompactSummary(): String {
         val ramGb = if (totalRamMb > 0L) String.format(java.util.Locale.US, "%.1f GB", totalRamMb / 1024f) else "?"
-        val frameStr = if (avgFrameMs > 0f) String.format(java.util.Locale.US, "%.1fms", avgFrameMs) else "n/a"
+        val glMs = if (avgFrameMs > 0f) String.format(java.util.Locale.US, "%.1fms", avgFrameMs) else "n/a"
+        val c2dMs = if (canvasFrameMs > 0f) String.format(java.util.Locale.US, "%.1fms", canvasFrameMs) else "n/a"
         val shortGpu = gpuRenderer.take(26).trim()
-        return "$shortGpu • ES$glesMajor • $ramGb RAM • ${cpuCores}c • $frameStr • Rec: ${recommendedProfile.shortLabel}"
+        val swTag = if (isSoftwareGpu) " (SW)" else ""
+        val vkTag = if (vulkanLevel >= 0) "Vk$vulkanLevel" else "NoVk"
+        return "$shortGpu$swTag • ES$glesMajor.$glesMinor • $vkTag • $ramGb • ${cpuCores}c • GL $glMs / 2D $c2dMs • Rec: ${recommendedProfile.shortLabel} + ${recommendedEngine.label}"
     }
 }

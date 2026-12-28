@@ -408,7 +408,11 @@ internal class GlEglWindowSession {
     val isEs3: Boolean
         get() = esMajor >= 3
 
-    fun init(surfaceTexture: SurfaceTexture): Boolean {
+    fun init(surfaceTexture: SurfaceTexture): Boolean = initWindow(surfaceTexture)
+
+    fun init(nativeSurface: android.view.Surface): Boolean = initWindow(nativeSurface)
+
+    private fun initWindow(nativeWindow: Any): Boolean {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         if (display == EGL14.EGL_NO_DISPLAY) return false
 
@@ -456,7 +460,7 @@ internal class GlEglWindowSession {
         if (context == EGL14.EGL_NO_CONTEXT) return false
 
         val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
-        surface = EGL14.eglCreateWindowSurface(display, eglConfig, surfaceTexture, surfaceAttribs, 0)
+        surface = EGL14.eglCreateWindowSurface(display, eglConfig, nativeWindow, surfaceAttribs, 0)
         if (surface == EGL14.EGL_NO_SURFACE) return false
 
         if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return false

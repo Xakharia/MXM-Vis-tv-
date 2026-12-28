@@ -136,6 +136,8 @@ fun TvSettingsPanel(
     onExitForceTvMode: () -> Unit,
     onToggleTvLyrics: (Boolean) -> Unit = {},
     onSetTvRenderEngine: (RenderEngineMode) -> Unit = {},
+    onSetTvRenderResolution: (com.example.remote.TvRenderResolution) -> Unit = {},
+    onApplyRecommendedEngine: (RenderEngineMode) -> Unit = {},
     activeInputSource: AudioInputSource = AudioInputSource.REMOTE_STREAM,
     engineStatus: String = "",
     volumePercent: Int = 50,
@@ -466,20 +468,43 @@ fun TvSettingsPanel(
                     TvSettingsPage.TUNING -> {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             item {
+                                val engines = RenderEngineMode.entries
+                                val curIdx = engines.indexOf(config.renderEngineMode).coerceAtLeast(0)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TvOptionCycleRow(
+                                        title = "Render Engine",
+                                        valueLabel = config.renderEngineMode.label,
+                                        onPrev = {
+                                            val next = engines[(curIdx - 1 + engines.size) % engines.size]
+                                            onSetTvRenderEngine(next)
+                                            onUpdateConfig { it.copy(renderEngineMode = next) }
+                                        },
+                                        onNext = {
+                                            val next = engines[(curIdx + 1) % engines.size]
+                                            onSetTvRenderEngine(next)
+                                            onUpdateConfig { it.copy(renderEngineMode = next) }
+                                        },
+                                        modifier = Modifier
+                                            .focusRequester(firstItemFocus)
+                                            .testTag("tv_render_engine_cycle")
+                                    )
+                                    Text(
+                                        text = config.renderEngineMode.subtitle,
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.62f),
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    )
+                                }
+                            }
+                            item {
+                                val resOpts = com.example.remote.TvRenderResolution.entries
+                                val curIdx = resOpts.indexOf(tvUi.tvRenderResolution).coerceAtLeast(0)
                                 TvOptionCycleRow(
-                                    title = "Render Engine",
-                                    valueLabel = config.renderEngineMode.label,
-                                    onPrev = {
-                                        val next = if (config.renderEngineMode == RenderEngineMode.OPENGL) RenderEngineMode.STANDARD else RenderEngineMode.OPENGL
-                                        onSetTvRenderEngine(next)
-                                        onUpdateConfig { it.copy(renderEngineMode = next) }
-                                    },
-                                    onNext = {
-                                        val next = if (config.renderEngineMode == RenderEngineMode.OPENGL) RenderEngineMode.STANDARD else RenderEngineMode.OPENGL
-                                        onSetTvRenderEngine(next)
-                                        onUpdateConfig { it.copy(renderEngineMode = next) }
-                                    },
-                                    modifier = Modifier.focusRequester(firstItemFocus)
+                                    title = "Render Resolution",
+                                    valueLabel = tvUi.tvRenderResolution.label,
+                                    onPrev = { onSetTvRenderResolution(resOpts[(curIdx - 1 + resOpts.size) % resOpts.size]) },
+                                    onNext = { onSetTvRenderResolution(resOpts[(curIdx + 1) % resOpts.size]) },
+                                    modifier = Modifier.testTag("tv_render_resolution_cycle")
                                 )
                             }
                             item {
@@ -1283,6 +1308,36 @@ fun TvSettingsPanel(
                                 }
                             }
                             item {
+                                val engines = RenderEngineMode.entries
+                                val curIdx = engines.indexOf(config.renderEngineMode).coerceAtLeast(0)
+                                TvOptionCycleRow(
+                                    title = "Graphics Engine",
+                                    valueLabel = config.renderEngineMode.label,
+                                    onPrev = {
+                                        val next = engines[(curIdx - 1 + engines.size) % engines.size]
+                                        onSetTvRenderEngine(next)
+                                        onUpdateConfig { it.copy(renderEngineMode = next) }
+                                    },
+                                    onNext = {
+                                        val next = engines[(curIdx + 1) % engines.size]
+                                        onSetTvRenderEngine(next)
+                                        onUpdateConfig { it.copy(renderEngineMode = next) }
+                                    },
+                                    modifier = Modifier.testTag("tv_host_graphics_engine_cycle")
+                                )
+                            }
+                            item {
+                                val resOpts = com.example.remote.TvRenderResolution.entries
+                                val curIdx = resOpts.indexOf(tvUi.tvRenderResolution).coerceAtLeast(0)
+                                TvOptionCycleRow(
+                                    title = "Render Resolution",
+                                    valueLabel = tvUi.tvRenderResolution.label,
+                                    onPrev = { onSetTvRenderResolution(resOpts[(curIdx - 1 + resOpts.size) % resOpts.size]) },
+                                    onNext = { onSetTvRenderResolution(resOpts[(curIdx + 1) % resOpts.size]) },
+                                    modifier = Modifier.testTag("tv_host_resolution_cycle")
+                                )
+                            }
+                            item {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = Color.White.copy(alpha = 0.05f),
@@ -1297,10 +1352,21 @@ fun TvSettingsPanel(
                                     )
                                 }
                             }
+                            tvUi.tvRecommendedEngine?.let { recEngine ->
+                                if (recEngine != config.renderEngineMode) {
+                                    item(key = "tv_apply_rec_engine") {
+                                        TvNavRow(
+                                            title = "Use Recommended: ${recEngine.label}",
+                                            subtitle = recEngine.subtitle,
+                                            onClick = { onApplyRecommendedEngine(recEngine) }
+                                        )
+                                    }
+                                }
+                            }
                             item {
                                 TvNavRow(
                                     title = if (tvUi.isRunningDiagnostics) "Running Hardware Check…" else "Run Hardware Diagnostics",
-                                    subtitle = "Re-measure GPU & RAM and auto-pick best profile",
+                                    subtitle = "Measure GPU, Vulkan, GL vs 2D speed & pick best match",
                                     onClick = onRunDiagnostics
                                 )
                             }

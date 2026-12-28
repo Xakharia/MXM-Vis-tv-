@@ -192,4 +192,81 @@ class TvPerformanceAndStreamTest {
         assertEquals(300, delivered)
         assertTrue("Buffer must become idle after timeout", buffer.isIdle(t + RemoteConstants.REMOTE_IDLE_TIMEOUT_MS + 100L))
     }
+
+    @Test
+    fun renderResolutionAndEngineRecommendationsWorkForAllTvModes() {
+        // Explicit resolution override takes precedence over profile cap
+        assertEquals(
+            960 to 540,
+            TvPerformanceProfile.computeScaledDimensions(1920, 1080, TvPerformanceProfile.NORMAL, TvRenderResolution.P540)
+        )
+        assertEquals(
+            1280 to 720,
+            TvPerformanceProfile.computeScaledDimensions(3840, 2160, TvPerformanceProfile.HIGH_END, TvRenderResolution.P720)
+        )
+        assertEquals(
+            3840 to 2160,
+            TvPerformanceProfile.computeScaledDimensions(3840, 2160, TvPerformanceProfile.SLOW, TvRenderResolution.NATIVE)
+        )
+
+        // Software GPU recommends CPU fallback
+        assertEquals(
+            com.example.model.RenderEngineMode.SURFACE_SOFTWARE_2D,
+            TvPerformanceProfile.recommendEngineFromMetrics(
+                glesMajor = 3,
+                glFrameMs = 20f,
+                canvasFrameMs = 10f,
+                isSoftwareGpu = true,
+                profile = TvPerformanceProfile.SLOW
+            )
+        )
+        // Slow GL with faster 2D recommends Direct Hardware 2D
+        assertEquals(
+            com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D,
+            TvPerformanceProfile.recommendEngineFromMetrics(
+                glesMajor = 2,
+                glFrameMs = 22f,
+                canvasFrameMs = 6f,
+                isSoftwareGpu = false,
+                profile = TvPerformanceProfile.SLOW
+            )
+        )
+        // Fast GL recommends Direct OpenGL ES
+        assertEquals(
+            com.example.model.RenderEngineMode.SURFACE_OPENGL,
+            TvPerformanceProfile.recommendEngineFromMetrics(
+                glesMajor = 3,
+                glFrameMs = 4.5f,
+                canvasFrameMs = 8.0f,
+                isSoftwareGpu = false,
+                profile = TvPerformanceProfile.NORMAL
+            )
+        )
+
+        // Routing preserves all 5 engine choices and falls back cleanly on GL failure
+        val baseCfg = com.example.model.VisualizerConfig(styleIndex = 0)
+        for (mode in com.example.model.RenderEngineMode.entries) {
+            assertEquals(
+                mode,
+                com.example.ui.visualizer.GlEngineRouting.resolveEffectiveEngine(
+                    baseCfg.copy(renderEngineMode = mode),
+                    glStartupFailed = false
+                )
+            )
+        }
+        assertEquals(
+            com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D,
+            com.example.ui.visualizer.GlEngineRouting.resolveEffectiveEngine(
+                baseCfg.copy(renderEngineMode = com.example.model.RenderEngineMode.SURFACE_OPENGL),
+                glStartupFailed = true
+            )
+        )
+        assertEquals(
+            com.example.model.RenderEngineMode.STANDARD,
+            com.example.ui.visualizer.GlEngineRouting.resolveEffectiveEngine(
+                baseCfg.copy(renderEngineMode = com.example.model.RenderEngineMode.OPENGL),
+                glStartupFailed = true
+            )
+        )
+    }
 }

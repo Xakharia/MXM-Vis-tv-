@@ -139,6 +139,8 @@ class RemoteControlCoordinator(
             autoHideSeconds = pairingStore.getAutoHideSeconds(),
             remoteLatencyMs = pairingStore.getRemoteLatencyMs(),
             tvProfile = pairingStore.getTvPerformanceProfile(),
+            tvRenderResolution = pairingStore.getTvRenderResolution(),
+            tvRecommendedEngine = pairingStore.getTvRecommendedEngine(),
             tvDiagnosticsSummary = pairingStore.getTvDiagnosticsSummary().ifBlank { "Pending hardware check…" }
         )
     )
@@ -384,6 +386,8 @@ class RemoteControlCoordinator(
             cacheLimitMb = pairingStore.getCacheLimitMb(),
             autoHideSeconds = pairingStore.getAutoHideSeconds(),
             tvProfile = activeProfile,
+            tvRenderResolution = pairingStore.getTvRenderResolution(),
+            tvRecommendedEngine = pairingStore.getTvRecommendedEngine(),
             tvDiagnosticsSummary = pairingStore.getTvDiagnosticsSummary().ifBlank { "Running hardware check…" }
         )
         startTvLoops()
@@ -442,11 +446,13 @@ class RemoteControlCoordinator(
             val result = TvDiagnostics.run(context)
             val summary = result.toCompactSummary()
             pairingStore.saveTvDiagnostics(summary, result.recommendedProfile, applyAsActive = applyRecommended)
+            pairingStore.saveTvRecommendedEngine(result.recommendedEngine)
             val newProfile = if (applyRecommended) result.recommendedProfile else pairingStore.getTvPerformanceProfile()
             _tvUi.value = _tvUi.value.copy(
                 isRunningDiagnostics = false,
                 tvDiagnosticsSummary = summary,
-                tvProfile = newProfile
+                tvProfile = newProfile,
+                tvRecommendedEngine = result.recommendedEngine
             )
             if (applyRecommended) {
                 val updatedCfg = newProfile.applyToConfig(currentConfig.value, enableWhenNotSlow = true)
@@ -1827,6 +1833,12 @@ class RemoteControlCoordinator(
     /** Records an explicit TV-side render engine choice so future phone snapshots respect it. */
     fun setTvRenderEngineUserChoice(mode: com.example.model.RenderEngineMode) {
         pairingStore.setTvRenderEngineMode(mode)
+    }
+
+    /** Records an explicit TV-side internal render resolution cap. */
+    fun setTvRenderResolution(resolution: TvRenderResolution) {
+        pairingStore.setTvRenderResolution(resolution)
+        _tvUi.value = _tvUi.value.copy(tvRenderResolution = resolution)
     }
 
     private fun maybeSendPhoneTrackAndArt(meta: PlaybackMetadata, forceResend: Boolean = false) {

@@ -13,6 +13,9 @@ import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import androidx.compose.foundation.background
@@ -69,6 +72,7 @@ internal data class UnifiedGlRenderSnapshot(
     val densityScale: Float = 2f,
     val isTvHost: Boolean = false,
     val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    val tvRenderResolution: com.example.remote.TvRenderResolution = com.example.remote.TvRenderResolution.AUTO,
     val phoneResolutionScale: Float = 1.0f,
     val phoneMaxFpsOverride: Int? = null,
     val phoneDisableBloom: Boolean = false
@@ -95,6 +99,8 @@ fun UnifiedGlVisualizerSurface(
     paused: Boolean = false,
     isTvHost: Boolean = false,
     tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    tvRenderResolution: com.example.remote.TvRenderResolution = com.example.remote.TvRenderResolution.AUTO,
+    useSurfaceView: Boolean = false,
     gravityProvider: () -> CalibratedGravity = { CalibratedGravity() },
     onGlStartupFailed: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -145,6 +151,7 @@ fun UnifiedGlVisualizerSurface(
             densityScale = densityScale,
             isTvHost = isTvHost,
             tvProfile = tvProfile,
+            tvRenderResolution = tvRenderResolution,
             phoneResolutionScale = if (isTvHost) 1.0f else powerParams.resolutionScale.coerceIn(0.50f, 1.00f),
             phoneMaxFpsOverride = if (isTvHost) null else powerParams.maxFpsOverride,
             phoneDisableBloom = if (isTvHost) false else powerParams.disableBloom
@@ -184,52 +191,127 @@ fun UnifiedGlVisualizerSurface(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor)
-            .testTag("unified_gl_visualizer_surface")
+            .testTag(if (useSurfaceView) "unified_gl_surface_view_stage" else "unified_gl_visualizer_surface")
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                GlStageTextureView(ctx) { visible ->
-                    controller.setViewVisible(visible)
-                }.apply {
-                    isOpaque = true
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(
-                            st: SurfaceTexture,
-                            width: Int,
-                            height: Int
-                        ) {
-                            // Post attach past the initial traversal so SurfaceSyncGroup finishes
-                            // before GL context creation and shader compilation begin.
-                            post {
-                                if (isAvailable && surfaceTexture === st) {
-                                    controller.attachSurface(ctx, st, this@apply.width.coerceAtLeast(width), this@apply.height.coerceAtLeast(height))
-                                    controller.setViewVisible(visibility == View.VISIBLE && windowVisibility == View.VISIBLE)
+        if (useSurfaceView) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    GlStageSurfaceView(ctx) { visible ->
+                        controller.setViewVisible(visible)
+                    }.apply {
+                        setZOrderOnTop(false)
+                        setZOrderMediaOverlay(false)
+                        holder.setFormat(android.graphics.PixelFormat.OPAQUE)
+                        holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(h: SurfaceHolder) {
+                                val vw = width.coerceAtLeast(16)
+                                val vh = height.coerceAtLeast(16)
+                                val (rw, rh) = TvPerformanceProfile.computeScaledDimensions(
+                                    vw, vh, tvProfile, tvRenderResolution
+                                )
+                                runCatching { h.setFixedSize(rw, rh) }
+                                post {
+                                    if (h.surface != null && h.surface.isValid) {
+                                        controller.attachNativeSurface(
+                                            ctx,
+                                            h.surface,
+                                            rw,
+                                            rh
+                                        )
+                                        controller.setViewVisible(visibility == View.VISIBLE && windowVisibility == View.VISIBLE)
+                                    }
                                 }
                             }
-                        }
 
-                        override fun onSurfaceTextureSizeChanged(
-                            st: SurfaceTexture,
-                            width: Int,
-                            height: Int
-                        ) {
-                            controller.resizeSurface(width, height)
-                        }
+                            override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hgt: Int) {
+                                val vw = width.coerceAtLeast(w)
+                                val vh = height.coerceAtLeast(hgt)
+                                val (rw, rh) = TvPerformanceProfile.computeScaledDimensions(
+                                    vw, vh, controller.snapshot.tvProfile, controller.snapshot.tvRenderResolution
+                                )
+                                controller.resizeSurface(rw, rh)
+                            }
 
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            controller.detachSurface()
-                            return true
-                        }
-
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                            override fun surfaceDestroyed(h: SurfaceHolder) {
+                                controller.detachSurface()
+                            }
+                        })
                     }
+                },
+                update = { view ->
+                    val vw = view.width
+                    val vh = view.height
+                    if (vw >= 16 && vh >= 16) {
+                        val (rw, rh) = TvPerformanceProfile.computeScaledDimensions(
+                            vw, vh, tvProfile, tvRenderResolution
+                        )
+                        runCatching { view.holder.setFixedSize(rw, rh) }
+                    }
+                    controller.setViewVisible(view.visibility == View.VISIBLE && view.windowVisibility == View.VISIBLE)
                 }
-            },
-            update = { view ->
-                controller.setViewVisible(view.visibility == View.VISIBLE && view.windowVisibility == View.VISIBLE)
-            }
-        )
+            )
+        } else {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    GlStageTextureView(ctx) { visible ->
+                        controller.setViewVisible(visible)
+                    }.apply {
+                        isOpaque = true
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(
+                                st: SurfaceTexture,
+                                width: Int,
+                                height: Int
+                            ) {
+                                // Post attach past the initial traversal so SurfaceSyncGroup finishes
+                                // before GL context creation and shader compilation begin.
+                                post {
+                                    if (isAvailable && surfaceTexture === st) {
+                                        controller.attachSurface(ctx, st, this@apply.width.coerceAtLeast(width), this@apply.height.coerceAtLeast(height))
+                                        controller.setViewVisible(visibility == View.VISIBLE && windowVisibility == View.VISIBLE)
+                                    }
+                                }
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(
+                                st: SurfaceTexture,
+                                width: Int,
+                                height: Int
+                            ) {
+                                controller.resizeSurface(width, height)
+                            }
+
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                controller.detachSurface()
+                                return true
+                            }
+
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
+                    }
+                },
+                update = { view ->
+                    controller.setViewVisible(view.visibility == View.VISIBLE && view.windowVisibility == View.VISIBLE)
+                }
+            )
+        }
+    }
+}
+
+private class GlStageSurfaceView(
+    context: Context,
+    private val onVisibilityCallback: (Boolean) -> Unit
+) : SurfaceView(context) {
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        onVisibilityCallback(visibility == View.VISIBLE && windowVisibility == View.VISIBLE)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        onVisibilityCallback(visibility == View.VISIBLE && this.visibility == View.VISIBLE)
     }
 }
 
@@ -302,10 +384,26 @@ private class UnifiedGlSurfaceController {
 
     @Synchronized
     fun attachSurface(context: Context, surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+        attachWindow(context, surfaceTexture, null, width, height)
+    }
+
+    @Synchronized
+    fun attachNativeSurface(context: Context, surface: Surface, width: Int, height: Int) {
+        attachWindow(context, null, surface, width, height)
+    }
+
+    private fun attachWindow(
+        context: Context,
+        surfaceTexture: SurfaceTexture?,
+        nativeSurface: Surface?,
+        width: Int,
+        height: Int
+    ) {
         detachSurface()
         val thread = UnifiedGlRenderThread(
             appContext = context.applicationContext,
             surfaceTexture = surfaceTexture,
+            nativeSurface = nativeSurface,
             surfaceWidth = width,
             surfaceHeight = height,
             snapshotProvider = { snapshot.copy(phase = phaseProvider()) },
@@ -362,7 +460,8 @@ private class UnifiedGlSurfaceController {
 
 private class UnifiedGlRenderThread(
     private val appContext: Context,
-    private val surfaceTexture: SurfaceTexture,
+    private val surfaceTexture: SurfaceTexture?,
+    private val nativeSurface: Surface?,
     private var surfaceWidth: Int,
     private var surfaceHeight: Int,
     private val snapshotProvider: () -> UnifiedGlRenderSnapshot,
@@ -571,7 +670,12 @@ private class UnifiedGlRenderThread(
     }
 
     override fun run() {
-        if (!eglSession.init(surfaceTexture)) {
+        val initOk = when {
+            nativeSurface != null -> eglSession.init(nativeSurface)
+            surfaceTexture != null -> eglSession.init(surfaceTexture)
+            else -> false
+        }
+        if (!initOk) {
             mainHandler.post {
                 onGlFailed("OpenGL context failed to initialize on this device. Switched to Standard Canvas.")
             }
@@ -621,7 +725,12 @@ private class UnifiedGlRenderThread(
                 val peaks = peaksProvider()
 
                 val (renderW, renderH) = if (snap.isTvHost) {
-                    TvPerformanceProfile.computeScaledDimensions(surfaceWidth, surfaceHeight, snap.tvProfile)
+                    TvPerformanceProfile.computeScaledDimensions(
+                        surfaceWidth,
+                        surfaceHeight,
+                        snap.tvProfile,
+                        snap.tvRenderResolution
+                    )
                 } else {
                     val scale = snap.phoneResolutionScale.coerceIn(0.50f, 1.00f)
                     (surfaceWidth * scale).toInt().coerceAtLeast(16) to (surfaceHeight * scale).toInt().coerceAtLeast(16)

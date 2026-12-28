@@ -78,13 +78,29 @@ object GlEngineRouting {
         glStartupFailed: Boolean = false
     ): RenderEngineMode {
         val style = config.activeStyle
+        val requested = config.renderEngineMode
         if (style.isDepthFamily) {
             return if (glStartupFailed) RenderEngineMode.STANDARD else RenderEngineMode.OPENGL
         }
-        if (glStartupFailed || config.renderEngineMode == RenderEngineMode.STANDARD) {
-            return RenderEngineMode.STANDARD
+        if (glStartupFailed) {
+            return if (requested == RenderEngineMode.SURFACE_OPENGL) {
+                RenderEngineMode.SURFACE_HARDWARE_2D
+            } else {
+                RenderEngineMode.STANDARD
+            }
         }
-        return if (isStylePortedToOpenGl(style)) RenderEngineMode.OPENGL else RenderEngineMode.STANDARD
+        if (!requested.isOpenGl) {
+            return requested
+        }
+        return if (isStylePortedToOpenGl(style)) {
+            requested
+        } else {
+            if (requested == RenderEngineMode.SURFACE_OPENGL) {
+                RenderEngineMode.SURFACE_HARDWARE_2D
+            } else {
+                RenderEngineMode.STANDARD
+            }
+        }
     }
 }
 

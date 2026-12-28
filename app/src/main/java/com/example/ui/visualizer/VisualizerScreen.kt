@@ -264,7 +264,7 @@ fun VisualizerScreen(
     }
 
     val stageFrameProvider: () -> AudioAnalysisFrame = {
-        if (GlEngineRouting.resolveEffectiveEngine(config) == RenderEngineMode.OPENGL) {
+        if (GlEngineRouting.resolveEffectiveEngine(config).isOpenGl) {
             latestFrame
         } else {
             renderedFrameState.value

@@ -52,6 +52,7 @@ import com.example.model.SyncedLyrics
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
 import com.example.remote.TvPerformanceProfile
+import com.example.remote.TvRenderResolution
 import com.example.ui.lyrics.BigVisualizerLyricsOverlay
 import com.example.ui.lyrics.CinemaKineticLyricsOverlay
 import com.example.ui.lyrics.ModernKineticLyricsOverlay
@@ -88,6 +89,7 @@ fun VisualizerStageHost(
     isFullscreenStage: Boolean = true,
     isTvHost: Boolean = false,
     tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
+    tvRenderResolution: TvRenderResolution = TvRenderResolution.AUTO,
     paused: Boolean = false,
     glStartupFailed: Boolean = false,
     onGlStartupFailed: (String) -> Unit = {},
@@ -147,7 +149,7 @@ fun VisualizerStageHost(
     // so Stereo 3D needle shadows and global 3D tilted lyrics still react smoothly to phone tilt.
     LaunchedEffect(needsNonDepthGravity, effectiveEngine, paused, config.activeStyle) {
         if (needsNonDepthGravity && (
-                effectiveEngine != RenderEngineMode.OPENGL ||
+                !effectiveEngine.isOpenGl ||
                     config.activeStyle.isVideoBackground
                 )
         ) {
@@ -199,7 +201,7 @@ fun VisualizerStageHost(
                 )
             }
 
-            effectiveEngine == RenderEngineMode.OPENGL -> {
+            effectiveEngine.isOpenGl -> {
                 UnifiedGlVisualizerSurface(
                     frameProvider = frameProvider,
                     config = config,
@@ -213,6 +215,8 @@ fun VisualizerStageHost(
                     paused = paused,
                     isTvHost = isTvHost,
                     tvProfile = tvProfile,
+                    tvRenderResolution = tvRenderResolution,
+                    useSurfaceView = effectiveEngine == RenderEngineMode.SURFACE_OPENGL,
                     gravityProvider = readGravity,
                     onGlStartupFailed = { msg ->
                         localGlFailure = true
@@ -259,6 +263,28 @@ fun VisualizerStageHost(
                         }
                     }
                 }
+            }
+
+            effectiveEngine == RenderEngineMode.SURFACE_HARDWARE_2D ||
+                effectiveEngine == RenderEngineMode.SURFACE_SOFTWARE_2D -> {
+                val calG = if (needsNonDepthGravity) readGravity() else CalibratedGravity()
+                DirectSurfaceCanvasStage(
+                    frameProvider = frameProvider,
+                    config = config,
+                    phaseProvider = phaseProvider,
+                    peaks = peaks,
+                    albumBitmap = albumBitmap,
+                    albumPrimary = albumColors.first,
+                    albumSecondary = albumColors.second,
+                    gravityX = calG.gx,
+                    gravityY = calG.gy,
+                    isTvHost = isTvHost,
+                    tvProfile = tvProfile,
+                    tvRenderResolution = tvRenderResolution,
+                    hardwareAccelerated = effectiveEngine == RenderEngineMode.SURFACE_HARDWARE_2D,
+                    paused = paused,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             else -> {
@@ -442,7 +468,9 @@ fun VisualizerStageHost(
         val morphTransitionKey = when {
             config.activeStyle.isDepthFamily -> "depth_${config.styleIndex}"
             config.activeStyle.isVideoBackground -> "video_${config.selectedVideoId}"
-            effectiveEngine == RenderEngineMode.OPENGL -> "gl_stage"
+            effectiveEngine.isOpenGl -> if (effectiveEngine == RenderEngineMode.SURFACE_OPENGL) "gl_surface_stage" else "gl_stage"
+            effectiveEngine == RenderEngineMode.SURFACE_HARDWARE_2D -> "hw2d_${config.styleIndex}"
+            effectiveEngine == RenderEngineMode.SURFACE_SOFTWARE_2D -> "sw2d_${config.styleIndex}"
             else -> "canvas_${config.styleIndex}"
         }
         VisualizerFadeTransitionOverlay(
