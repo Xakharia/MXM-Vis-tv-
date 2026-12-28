@@ -2104,8 +2104,14 @@ class ExampleUnitTest {
         for ((w, h) in viewports) {
             val vert = computeStereoVertLayout(w, h)
             val vertArt = computeStereoVertArtRect(w, h, 1f)
+            assertEquals(4, vert.leftBarXs.size)
+            assertEquals(4, vert.rightBarXs.size)
             assertTrue("Vert L bezel left of art on ${w}x$h", vert.leftX + vert.colWidth + vert.bezelPad < vertArt.left)
+            assertTrue("Vert L cluster bezel left of art on ${w}x$h", vert.clusterLeftEdge + vert.clusterWidth + vert.bezelPad < vertArt.left)
             assertTrue("Vert R bezel right of art on ${w}x$h", vert.rightX - vert.bezelPad > vertArt.right)
+            assertTrue("Vert R cluster bezel right of art on ${w}x$h", vert.clusterRightEdge - vert.bezelPad > vertArt.right)
+            assertTrue("Vert L label left of left bezel on ${w}x$h", vert.leftLabelX > 0f && vert.leftLabelX < vert.clusterLeftEdge - vert.bezelPad)
+            assertTrue("Vert R label right of right bezel on ${w}x$h", vert.rightLabelX < w && vert.rightLabelX > vert.clusterRightEdge + vert.clusterWidth + vert.bezelPad)
             assertTrue("Vert art positive size on ${w}x$h", vertArt.width > 0f && vertArt.height > 0f)
 
             val horiz = computeStereoHorizLayout(w, h)

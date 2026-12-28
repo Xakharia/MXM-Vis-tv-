@@ -133,7 +133,9 @@ fun VisualizerCanvas(
         Canvas(
             modifier = mainCanvasModifier
         ) {
-            val dt = stereoBallistics.resolveCanvasDtSec(System.nanoTime())
+            val nowNs = System.nanoTime()
+            StageFpsMeter.recordFrame(nowNs)
+            val dt = stereoBallistics.resolveCanvasDtSec(nowNs)
             if (dt != null) {
                 frameDtHolder[0] = dt
             }

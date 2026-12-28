@@ -224,6 +224,38 @@ fun VisualizerStageHost(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                if (config.activeStyle == VisualizerStyle.STEREO_LED_VERTICAL) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val density = LocalDensity.current
+                        val wPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+                        val hPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                        val layout = remember(wPx, hPx) { computeStereoVertLayout(wPx, hPx) }
+                        val labelColor = Color(0xE64A4F5A)
+                        val minDimDp = minOf(maxWidth, maxHeight)
+                        val fontSize = with(density) { (minDimDp * 0.044f).coerceIn(14.dp, 26.dp).toSp() }
+                        val leftXDp = with(density) { layout.leftLabelX.toDp() }
+                        val rightXDp = with(density) { layout.rightLabelX.toDp() }
+                        val centerYDp = maxHeight / 2f
+                        Text(
+                            text = "L",
+                            color = labelColor,
+                            fontSize = fontSize,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (leftXDp - 10.dp).coerceAtLeast(4.dp), y = (centerYDp - 14.dp).coerceAtLeast(0.dp))
+                        )
+                        Text(
+                            text = "R",
+                            color = labelColor,
+                            fontSize = fontSize,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = (rightXDp - 10.dp).coerceAtLeast(4.dp), y = (centerYDp - 14.dp).coerceAtLeast(0.dp))
+                        )
+                    }
+                }
             }
 
             config.activeStyle.isVideoBackground -> {

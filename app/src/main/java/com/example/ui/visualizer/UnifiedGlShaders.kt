@@ -347,6 +347,8 @@ internal object UnifiedGlShaders {
             uniform vec4 uStemLevels; // x = bass, y = snare, z = hiHat, w = vocal
             uniform int uLayerMode;   // 0 = full, 1 = back behind art, 2 = front over art
             uniform vec3 uDrums;      // x = kick, y = snare, z = hat
+            uniform vec3 uLeftDrums;  // x = left kick, y = left snare, z = left hat
+            uniform vec3 uRightDrums; // x = right kick, y = right snare, z = right hat
             uniform vec3 uKickRingR;  // 3 expanding CRT kick ring radii
             uniform vec3 uKickRingA;  // 3 expanding CRT kick ring alphas
 
@@ -857,28 +859,43 @@ internal object UnifiedGlShaders {
                     col = mix(uPrimary, uSecondary, uv.x) * line + uPrimary * orb;
                     alpha = clamp(line + orb, 0.0, 1.0);
                 } else if (uStyleIndex == 11) {
-                    // 11: Stereo LED Vertical flanking left & right of centered album artwork
+                    // 11: Stereo LED Vertical — symmetrical half-width 4-bar clusters [L, K, S, H] | art | [H, S, K, R]
                     vec2 shift = (uv - 0.5) + uStereoTilt * 0.03 * uStereo3d;
                     vec2 p = shift * vec2(aspect, 1.0);
                     float minDimH = min(aspect, 1.0);
                     bool isPortrait = aspect < 1.0;
                     float halfH = isPortrait ? 0.31 : 0.34;
-                    float colW = isPortrait ? (aspect * 0.088) : (minDimH * 0.085);
-                    float bezelPad = colW * 0.20;
+                    float colW = isPortrait ? (aspect * 0.044) : (minDimH * 0.0425);
+                    float barGap = colW * 0.28;
+                    float clusterW = colW * 4.0 + barGap * 3.0;
+                    float bezelPad = colW * 0.36;
+                    float clusterHalfW = clusterW * 0.5 + bezelPad;
                     float innerGap = minDimH * 0.028;
-                    float colCenterOffset = isPortrait
-                        ? (aspect * 0.5 - aspect * 0.035 - bezelPad - colW * 0.5)
-                        : min(min(0.34, aspect * 0.26) + innerGap + bezelPad + colW * 0.5, aspect * 0.5 - bezelPad - 0.008 - colW * 0.5);
-                    float bezelHalfW = colW * 0.5 + bezelPad;
+                    float labelMargin = isPortrait ? (aspect * 0.068) : (minDimH * 0.055);
+                    float clusterCenterOffset = isPortrait
+                        ? (aspect * 0.5 - labelMargin - clusterHalfW)
+                        : min(min(0.34, aspect * 0.26) + innerGap + clusterHalfW, aspect * 0.5 - labelMargin - clusterHalfW);
+                    float bezelHalfW = clusterHalfW;
                     float bezelHalfH = halfH + bezelPad;
                     float segs = 16.0;
-                    // Blue LEDs 50% darker
+
                     vec3 blueDeep = vec3(0.025, 0.215, 0.50);
                     vec3 blueBright = vec3(0.08, 0.355, 0.48);
+                    vec3 blueOff = vec3(0.025, 0.07, 0.135);
+                    vec3 kickDeep = vec3(0.55, 0.23, 0.03);
+                    vec3 kickBright = vec3(0.76, 0.35, 0.07);
+                    vec3 kickOff = vec3(0.14, 0.06, 0.015);
+                    vec3 snareDeep = vec3(0.04, 0.35, 0.29);
+                    vec3 snareBright = vec3(0.08, 0.56, 0.45);
+                    vec3 snareOff = vec3(0.015, 0.09, 0.075);
+                    vec3 hatDeep = vec3(0.24, 0.125, 0.43);
+                    vec3 hatBright = vec3(0.42, 0.22, 0.70);
+                    vec3 hatOff = vec3(0.065, 0.035, 0.115);
                     vec3 redBright = vec3(1.0, 0.16, 0.29);
+                    vec3 redOff = vec3(0.28, 0.05, 0.09);
 
                     for (int ch = 0; ch < 2; ch++) {
-                        float cx = (ch == 0 ? -1.0 : 1.0) * colCenterOffset;
+                        float cx = (ch == 0 ? -1.0 : 1.0) * clusterCenterOffset;
                         vec2 bp = p - vec2(cx, 0.0);
                         float bezel = sdBox(bp, vec2(bezelHalfW, bezelHalfH), min(0.02, bezelPad * 1.4));
                         float bezelSh = sdBox(bp - uShadowOffset * 1.4, vec2(bezelHalfW, bezelHalfH), min(0.02, bezelPad * 1.4));
@@ -891,42 +908,58 @@ internal object UnifiedGlShaders {
                             if (bezel > -0.004) {
                                 col = vec3(0.14, 0.22, 0.36);
                             }
-                            if (abs(bp.x) < colW * 0.5 && abs(bp.y) < halfH) {
-                                float normY = (bp.y + halfH) / (2.0 * halfH);
-                                float sid = floor(normY * segs);
-                                float ly = abs(fract(normY * segs) - 0.5);
-                                if (ly < 0.34) {
-                                    float lvl = ch == 0 ? uLeftLevel : uRightLevel;
-                                    float pk = ch == 0 ? uLeftPeak : uRightPeak;
-                                    float exactLit = clamp(lvl, 0.0, 1.0) * segs;
-                                    float fullLit = floor(exactLit);
-                                    float leadFrac = smoothstep(0.0, 1.0, clamp(exactLit - fullLit, 0.0, 1.0));
-                                    float pkSeg = floor(clamp(pk, 0.0, 1.0) * (segs - 1.0));
-                                    bool isPeakHold = pk > 0.02 && sid == pkSeg;
-                                    float pkFade = smoothstep(0.02, 0.08, pk);
-                                    float litWeight = 0.0;
-                                    if (sid < fullLit) {
-                                        litWeight = 1.0;
-                                    } else if (sid < fullLit + 0.5 && leadFrac > 0.01) {
-                                        litWeight = leadFrac;
+                            if (abs(bp.x) < clusterW * 0.5 && abs(bp.y) < halfH) {
+                                float slotStep = colW + barGap;
+                                float relX = bp.x + clusterW * 0.5;
+                                float slotF = floor(relX / max(0.0001, slotStep));
+                                float lx = relX - slotF * slotStep;
+                                if (slotF >= 0.0 && slotF < 4.0 && lx >= 0.0 && lx < colW) {
+                                    // Map slot -> barType (0 = main, 1 = kick, 2 = snare, 3 = hat)
+                                    int barType = ch == 0 ? int(slotF + 0.5) : (3 - int(slotF + 0.5));
+                                    vec3 drums = ch == 0 ? uLeftDrums : uRightDrums;
+                                    float lvl = (barType == 0)
+                                        ? (ch == 0 ? uLeftLevel : uRightLevel)
+                                        : (barType == 1 ? drums.x : (barType == 2 ? drums.y : drums.z));
+                                    float pk = (barType == 0) ? (ch == 0 ? uLeftPeak : uRightPeak) : 0.0;
+
+                                    float normY = (bp.y + halfH) / (2.0 * halfH);
+                                    float sid = floor(normY * segs);
+                                    float ly = abs(fract(normY * segs) - 0.5);
+                                    if (ly < 0.34) {
+                                        float exactLit = clamp(lvl, 0.0, 1.0) * segs;
+                                        float fullLit = floor(exactLit);
+                                        float leadFrac = smoothstep(0.0, 1.0, clamp(exactLit - fullLit, 0.0, 1.0));
+                                        float pkSeg = floor(clamp(pk, 0.0, 1.0) * (segs - 1.0));
+                                        bool isPeakHold = pk > 0.02 && sid == pkSeg;
+                                        float pkFade = smoothstep(0.02, 0.08, pk);
+                                        float litWeight = 0.0;
+                                        if (sid < fullLit) {
+                                            litWeight = 1.0;
+                                        } else if (sid < fullLit + 0.5 && leadFrac > 0.01) {
+                                            litWeight = leadFrac;
+                                        }
+                                        if (isPeakHold) {
+                                            litWeight = max(litWeight, pkFade);
+                                        }
+                                        bool isRed = sid >= 14.0;
+                                        vec3 deepCol = barType == 1 ? kickDeep : (barType == 2 ? snareDeep : (barType == 3 ? hatDeep : blueDeep));
+                                        vec3 brightCol = barType == 1 ? kickBright : (barType == 2 ? snareBright : (barType == 3 ? hatBright : blueBright));
+                                        vec3 offBase = barType == 1 ? kickOff : (barType == 2 ? snareOff : (barType == 3 ? hatOff : blueOff));
+                                        vec3 ac = isRed ? redBright : mix(deepCol, brightCol, sid / 14.0);
+                                        vec3 dimCol = (isRed ? redOff : offBase) * 0.55;
+                                        float cellLocalX = (lx - colW * 0.5) / max(0.0005, colW * 0.5);
+                                        vec2 cellUv = vec2(cellLocalX, (fract(normY * segs) - 0.5) / 0.34);
+                                        float mesh = 0.85 + 0.15 * cos(cellUv.x * PI * 4.0) * cos(cellUv.y * PI * 2.0);
+                                        float lensCore = exp(-dot(cellUv, cellUv) * 1.9);
+                                        float rimDark = 1.0 - smoothstep(0.74, 1.0, max(abs(cellUv.x), abs(cellUv.y))) * 0.35;
+                                        float coreBlend = isRed ? 0.54 : 0.34;
+                                        vec3 litRgb = mix(ac, vec3(1.0), lensCore * coreBlend) * mesh * rimDark;
+                                        col = mix(dimCol * mesh * rimDark, litRgb, litWeight);
+                                        if (litWeight > 0.04) {
+                                            col += ac * (0.20 + uGlow * 0.28) * max(uStereo3d, 0.45) * litWeight;
+                                        }
+                                        alpha = 0.98;
                                     }
-                                    if (isPeakHold) {
-                                        litWeight = max(litWeight, pkFade);
-                                    }
-                                    bool isRed = sid >= 14.0;
-                                    vec3 ac = isRed ? redBright : mix(blueDeep, blueBright, sid / 14.0);
-                                    vec3 dimCol = (isRed ? vec3(0.28, 0.05, 0.09) : vec3(0.025, 0.07, 0.135)) * 0.55;
-                                    vec2 cellUv = vec2(bp.x / max(0.001, colW * 0.5), (fract(normY * segs) - 0.5) / 0.34);
-                                    float mesh = 0.85 + 0.15 * cos(cellUv.x * PI * 4.0) * cos(cellUv.y * PI * 2.0);
-                                    float lensCore = exp(-dot(cellUv, cellUv) * 1.9);
-                                    float rimDark = 1.0 - smoothstep(0.74, 1.0, max(abs(cellUv.x), abs(cellUv.y))) * 0.35;
-                                    float coreBlend = isRed ? 0.54 : 0.34;
-                                    vec3 litRgb = mix(ac, vec3(1.0), lensCore * coreBlend) * mesh * rimDark;
-                                    col = mix(dimCol * mesh * rimDark, litRgb, litWeight);
-                                    if (litWeight > 0.04) {
-                                        col += ac * (0.20 + uGlow * 0.28) * max(uStereo3d, 0.45) * litWeight;
-                                    }
-                                    alpha = 0.98;
                                 }
                             }
                         }

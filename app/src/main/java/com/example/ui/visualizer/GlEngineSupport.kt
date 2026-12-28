@@ -237,3 +237,57 @@ object StagePreviewArbitrator {
         _hasActivePreview.value = false
     }
 }
+
+/**
+ * Lightweight, lock-free actual rendered FPS tracker shared across OpenGL, Direct Surface 2D,
+ * and standard Compose Canvas stages. Only emits a StateFlow update twice per second when enabled.
+ */
+object StageFpsMeter {
+    @Volatile
+    var isEnabled: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                frameCount = 0
+                windowStartNs = 0L
+                if (!value) {
+                    _currentFps.value = 0
+                }
+            }
+        }
+
+    private val _currentFps = MutableStateFlow(0)
+    val currentFps: StateFlow<Int> = _currentFps.asStateFlow()
+
+    @Volatile
+    private var frameCount = 0
+
+    @Volatile
+    private var windowStartNs = 0L
+
+    fun recordFrame(nowNs: Long = System.nanoTime()) {
+        if (!isEnabled) return
+        val start = windowStartNs
+        if (start == 0L) {
+            windowStartNs = nowNs
+            frameCount = 1
+            return
+        }
+        val count = frameCount + 1
+        frameCount = count
+        val elapsedNs = nowNs - start
+        if (elapsedNs >= 500_000_000L) {
+            val fps = ((count.toLong() * 1_000_000_000L) / elapsedNs).toInt().coerceIn(0, 240)
+            _currentFps.value = fps
+            windowStartNs = nowNs
+            frameCount = 0
+        }
+    }
+
+    fun resetForTest() {
+        isEnabled = false
+        frameCount = 0
+        windowStartNs = 0L
+        _currentFps.value = 0
+    }
+}

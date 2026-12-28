@@ -137,6 +137,7 @@ fun TvSettingsPanel(
     onToggleTvLyrics: (Boolean) -> Unit = {},
     onSetTvRenderEngine: (RenderEngineMode) -> Unit = {},
     onSetTvRenderResolution: (com.example.remote.TvRenderResolution) -> Unit = {},
+    onToggleFpsOverlay: (Boolean) -> Unit = {},
     onApplyRecommendedEngine: (RenderEngineMode) -> Unit = {},
     activeInputSource: AudioInputSource = AudioInputSource.REMOTE_STREAM,
     engineStatus: String = "",
@@ -144,6 +145,7 @@ fun TvSettingsPanel(
     isVolumeMuted: Boolean = false,
     isVolumeFixed: Boolean = false,
     onSetTvAudioMode: (AudioMode) -> Unit = {},
+    onSetTvAnalysisMode: (com.example.remote.TvAnalysisMode) -> Unit = {},
     onSelectTvInputSource: (AudioInputSource) -> Unit = {},
     onPickLocalAudioFileOnTv: () -> Unit = {},
     fastFlatMode: Boolean = false,
@@ -521,6 +523,15 @@ fun TvSettingsPanel(
                                         val n = (curIdx + 1) % fpsOpts.size
                                         onUpdateConfig { it.copy(targetFps = fpsOpts[n]) }
                                     }
+                                )
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Show Actual FPS",
+                                    subtitle = "Display live rendered FPS in the top-left corner",
+                                    checked = tvUi.showFpsOverlay,
+                                    onToggle = { onToggleFpsOverlay(!tvUi.showFpsOverlay) },
+                                    modifier = Modifier.testTag("tv_fps_overlay_toggle")
                                 )
                             }
                             item {
@@ -1086,6 +1097,68 @@ fun TvSettingsPanel(
                             }
                             item {
                                 Text(
+                                    text = "Phone → TV Music Analysis",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                            com.example.remote.TvAnalysisMode.entries.forEach { aMode ->
+                                item(key = "tv_analysis_mode_${aMode.name}") {
+                                    val selected = tvUi.tvAnalysisMode == aMode
+                                    TvFocusableSurface(
+                                        onClick = { onSetTvAnalysisMode(aMode) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        containerColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.06f)
+                                        },
+                                        unfocusedBorderColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.White.copy(alpha = 0.14f)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 56.dp)
+                                            .testTag("tv_analysis_mode_${aMode.name.lowercase()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = aMode.label,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White
+                                                )
+                                                Text(
+                                                    text = aMode.subtitle,
+                                                    fontSize = 11.sp,
+                                                    color = Color.White.copy(alpha = 0.65f)
+                                                )
+                                            }
+                                            if (selected) {
+                                                Text(
+                                                    text = "Active",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Text(
                                     text = "TV Visualizer Input Source",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1378,6 +1451,14 @@ fun TvSettingsPanel(
                                     valueLabel = if (tvUi.autoHideSeconds == 0) "Off" else "${tvUi.autoHideSeconds}s",
                                     onPrev = { onSetAutoHide(opts[(i - 1 + opts.size) % opts.size]) },
                                     onNext = { onSetAutoHide(opts[(i + 1) % opts.size]) }
+                                )
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Show Actual FPS",
+                                    subtitle = "Display live rendered FPS in the top-left corner",
+                                    checked = tvUi.showFpsOverlay,
+                                    onToggle = { onToggleFpsOverlay(!tvUi.showFpsOverlay) }
                                 )
                             }
                             item {

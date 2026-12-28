@@ -558,6 +558,8 @@ private class UnifiedGlRenderThread(
     private var stStemLevelsLoc = -1
     private var stLayerModeLoc = -1
     private var stDrumsLoc = -1
+    private var stLeftDrumsLoc = -1
+    private var stRightDrumsLoc = -1
     private var stKickRingRLoc = -1
     private var stKickRingALoc = -1
 
@@ -747,8 +749,8 @@ private class UnifiedGlRenderThread(
                 syncAlbumTextureIfNeeded(snap)
                 renderGlFrame(snap, smoothedFrame, peaks, dtSec, renderW, renderH)
                 eglSession.swapBuffers()
-
                 val postSwapNs = System.nanoTime()
+                StageFpsMeter.recordFrame(postSwapNs)
                 val targetFps = when {
                     snap.isTvHost -> snap.config.targetFps.coerceIn(24, snap.tvProfile.maxFps)
                     snap.phoneMaxFpsOverride != null -> snap.config.targetFps.coerceIn(15, snap.phoneMaxFpsOverride.coerceIn(15, 60))
@@ -844,6 +846,8 @@ private class UnifiedGlRenderThread(
         stStemLevelsLoc = GLES20.glGetUniformLocation(stageProgramId, "uStemLevels")
         stLayerModeLoc = GLES20.glGetUniformLocation(stageProgramId, "uLayerMode")
         stDrumsLoc = GLES20.glGetUniformLocation(stageProgramId, "uDrums")
+        stLeftDrumsLoc = GLES20.glGetUniformLocation(stageProgramId, "uLeftDrums")
+        stRightDrumsLoc = GLES20.glGetUniformLocation(stageProgramId, "uRightDrums")
         stKickRingRLoc = GLES20.glGetUniformLocation(stageProgramId, "uKickRingR")
         stKickRingALoc = GLES20.glGetUniformLocation(stageProgramId, "uKickRingA")
 
@@ -1244,6 +1248,22 @@ private class UnifiedGlRenderThread(
                     val snareLevel = maxOf(audioFrame.snare, audioFrame.mid * 0.20f).coerceIn(0f, 1f)
                     val hatLevel = maxOf(audioFrame.hat, audioFrame.treble * 0.22f).coerceIn(0f, 1f)
                     GLES20.glUniform3f(stDrumsLoc, kickLevel, snareLevel, hatLevel)
+                }
+                if (stLeftDrumsLoc >= 0) {
+                    GLES20.glUniform3f(
+                        stLeftDrumsLoc,
+                        audioFrame.leftKick.coerceIn(0f, 1f),
+                        audioFrame.leftSnare.coerceIn(0f, 1f),
+                        audioFrame.leftHat.coerceIn(0f, 1f)
+                    )
+                }
+                if (stRightDrumsLoc >= 0) {
+                    GLES20.glUniform3f(
+                        stRightDrumsLoc,
+                        audioFrame.rightKick.coerceIn(0f, 1f),
+                        audioFrame.rightSnare.coerceIn(0f, 1f),
+                        audioFrame.rightHat.coerceIn(0f, 1f)
+                    )
                 }
                 if (stKickRingRLoc >= 0 && stKickRingALoc >= 0) {
                     GLES20.glUniform3f(

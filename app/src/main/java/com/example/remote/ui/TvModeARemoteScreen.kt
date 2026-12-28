@@ -82,6 +82,7 @@ import com.example.remote.AudioMode
 import com.example.remote.RemoteCommandAction
 import com.example.remote.RemoteConstants
 import com.example.remote.RemoteUiState
+import com.example.remote.TvAnalysisMode
 import com.example.remote.TvPerformanceProfile
 import com.example.ui.components.CompactSliderRow
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -115,7 +116,8 @@ fun TvModeARemoteScreen(
     onSetLatencyMs: (Int) -> Unit = {},
     onMediaProjectionResult: (Int, Intent) -> Unit = { _, _ -> },
     onUseMicFallback: () -> Unit = {},
-    onSetMutePhoneLocal: (Boolean) -> Unit = {}
+    onSetMutePhoneLocal: (Boolean) -> Unit = {},
+    onSetTvAnalysisMode: (TvAnalysisMode) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -279,6 +281,22 @@ fun TvModeARemoteScreen(
                             }
                         }
                     )
+                    if (state.audioMode == AudioMode.PHONE_PLAYS || state.audioMode == AudioMode.STREAM_PCM) {
+                        GlidingPillTabBar(
+                            items = TvAnalysisMode.entries,
+                            selected = state.tvAnalysisMode,
+                            onSelect = onSetTvAnalysisMode,
+                            label = { mode ->
+                                when (mode) {
+                                    TvAnalysisMode.PHONE_FFT -> "Phone FFT"
+                                    TvAnalysisMode.TV_PCM -> "Analyze on TV"
+                                }
+                            },
+                            itemTestTag = { mode ->
+                                "tv_remote_analysis_${mode.name.lowercase()}"
+                            }
+                        )
+                    }
                     when (state.audioMode) {
                         AudioMode.STREAM_PCM -> {
                             Text(
@@ -341,10 +359,45 @@ fun TvModeARemoteScreen(
                         }
                         AudioMode.PHONE_PLAYS -> {
                             Text(
-                                text = "2. Phone plays music; TV shows synced visuals & lyrics.",
+                                text = if (state.tvAnalysisMode == TvAnalysisMode.TV_PCM && state.isPcmStreaming) {
+                                    "2. Phone plays music; sending silent raw audio (${state.pcmSourceLabel.ifBlank { "Phone" }}) for TV local analysis."
+                                } else {
+                                    "2. Phone plays music; TV shows synced visuals & lyrics."
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (state.tvAnalysisMode == TvAnalysisMode.TV_PCM) {
+                                state.pcmStreamError?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                if (state.needsPlaybackCaptureConsent || !state.isPcmStreaming) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                                projectionLauncher.launch(mpm.createScreenCaptureIntent())
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Enable Capture", maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onUseMicFallback,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Mic Fallback", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
                         }
                         AudioMode.TV_PLAYS -> {
                             Text(

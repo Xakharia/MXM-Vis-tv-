@@ -237,6 +237,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.remoteCoordinator.setTvRenderEngineUserChoice(mode)
     fun setTvRenderResolution(resolution: com.example.remote.TvRenderResolution) =
         container.remoteCoordinator.setTvRenderResolution(resolution)
+    fun setTvShowFpsOverlay(enabled: Boolean) =
+        container.remoteCoordinator.setTvShowFpsOverlay(enabled)
+    fun setTvAnalysisMode(mode: com.example.remote.TvAnalysisMode) =
+        container.remoteCoordinator.setTvAnalysisMode(mode)
 
     fun setRenderEngineMode(mode: RenderEngineMode) {
         if (mode.isOpenGl) {

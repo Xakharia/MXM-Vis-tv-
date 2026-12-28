@@ -321,6 +321,14 @@ internal class CrtKickRingState {
 internal data class StereoVertLayout(
     val leftX: Float,
     val rightX: Float,
+    val leftBarXs: FloatArray,
+    val rightBarXs: FloatArray,
+    val barGap: Float,
+    val clusterLeftEdge: Float,
+    val clusterRightEdge: Float,
+    val clusterWidth: Float,
+    val leftLabelX: Float,
+    val rightLabelX: Float,
     val colWidth: Float,
     val meterTop: Float,
     val meterHeight: Float,
@@ -334,7 +342,8 @@ internal data class StereoVertLayout(
 
 /**
  * Shared height-relative layout for Stereo LED Vertical (style 11) so GL, Canvas, centered
- * artwork, and smoke obstacles match identically with L/R columns flanking the album image.
+ * artwork, and smoke obstacles match identically with symmetrical 4-bar clusters
+ * ([L, K, S, H] | Album Art | [H, S, K, R]) flanking the album image at half column width.
  */
 internal fun computeStereoVertLayout(width: Float, height: Float): StereoVertLayout {
     val safeW = width.coerceAtLeast(1f)
@@ -344,35 +353,61 @@ internal fun computeStereoVertLayout(width: Float, height: Float): StereoVertLay
     val isPortrait = aspect < 1.0f
 
     val halfH = if (isPortrait) 0.31f else 0.34f
-    val colW = if (isPortrait) aspect * 0.088f else minDimH * 0.085f
-    val bezelPad = colW * 0.20f
+    val colW = if (isPortrait) aspect * 0.044f else minDimH * 0.0425f
+    val barGap = colW * 0.28f
+    val clusterW = colW * 4f + barGap * 3f
+    val bezelPad = colW * 0.36f
+    val clusterHalfW = clusterW * 0.5f + bezelPad
     val innerGap = minDimH * 0.028f
-    val colCenterOffset = if (isPortrait) {
-        val outerMargin = aspect * 0.035f
-        aspect * 0.5f - outerMargin - bezelPad - colW * 0.5f
+    val labelMargin = if (isPortrait) aspect * 0.068f else minDimH * 0.055f
+
+    val clusterCenterOffset = if (isPortrait) {
+        aspect * 0.5f - labelMargin - clusterHalfW
     } else {
         val artSlotHalfW = min(0.34f, aspect * 0.26f)
         min(
-            artSlotHalfW + innerGap + bezelPad + colW * 0.5f,
-            aspect * 0.5f - bezelPad - 0.008f - colW * 0.5f
+            artSlotHalfW + innerGap + clusterHalfW,
+            aspect * 0.5f - labelMargin - clusterHalfW
         )
     }
     val artHalfW = if (isPortrait) {
-        (colCenterOffset - colW * 0.5f - bezelPad - innerGap).coerceAtLeast(aspect * 0.10f)
+        (clusterCenterOffset - clusterHalfW - innerGap).coerceAtLeast(aspect * 0.08f)
     } else {
-        min(min(0.34f, aspect * 0.26f), (colCenterOffset - colW * 0.5f - bezelPad - innerGap).coerceAtLeast(aspect * 0.10f))
+        min(
+            min(0.34f, aspect * 0.26f),
+            (clusterCenterOffset - clusterHalfW - innerGap).coerceAtLeast(aspect * 0.08f)
+        )
     }
 
     val colWidthPx = colW * safeH
+    val barGapPx = barGap * safeH
+    val clusterWidthPx = clusterW * safeH
     val bezelPadPx = bezelPad * safeH
     val meterHeightPx = halfH * 2f * safeH
     val meterTopPx = (safeH - meterHeightPx) * 0.5f
-    val leftCenterX = safeW * 0.5f - colCenterOffset * safeH
-    val rightCenterX = safeW * 0.5f + colCenterOffset * safeH
+    val leftClusterCenterX = safeW * 0.5f - clusterCenterOffset * safeH
+    val rightClusterCenterX = safeW * 0.5f + clusterCenterOffset * safeH
+    val leftClusterStart = leftClusterCenterX - clusterWidthPx * 0.5f
+    val rightClusterStart = rightClusterCenterX - clusterWidthPx * 0.5f
+    val step = colWidthPx + barGapPx
+    val leftBarXs = FloatArray(4) { i -> leftClusterStart + i * step }
+    val rightBarXs = FloatArray(4) { i -> rightClusterStart + i * step }
     val artHalfWPx = artHalfW * safeH
+    val leftOuterBezelX = leftClusterStart - bezelPadPx
+    val rightOuterBezelX = rightClusterStart + clusterWidthPx + bezelPadPx
+    val leftLabelX = (leftOuterBezelX * 0.5f).coerceAtLeast(safeW * 0.025f)
+    val rightLabelX = ((rightOuterBezelX + safeW) * 0.5f).coerceAtMost(safeW * 0.975f)
     return StereoVertLayout(
-        leftX = leftCenterX - colWidthPx * 0.5f,
-        rightX = rightCenterX - colWidthPx * 0.5f,
+        leftX = leftBarXs[0],
+        rightX = rightBarXs[3],
+        leftBarXs = leftBarXs,
+        rightBarXs = rightBarXs,
+        barGap = barGapPx,
+        clusterLeftEdge = leftClusterStart,
+        clusterRightEdge = rightClusterStart,
+        clusterWidth = clusterWidthPx,
+        leftLabelX = leftLabelX,
+        rightLabelX = rightLabelX,
         colWidth = colWidthPx,
         meterTop = meterTopPx,
         meterHeight = meterHeightPx,

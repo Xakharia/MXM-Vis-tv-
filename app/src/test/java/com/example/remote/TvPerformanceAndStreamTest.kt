@@ -269,4 +269,119 @@ class TvPerformanceAndStreamTest {
             )
         )
     }
+
+    @Test
+    fun spectrumStreamCodecRoundTripsStereoDrumsAndSupportsLegacyPackets() {
+        val frame = AudioAnalysisFrame(
+            timestampMs = 123456L,
+            spectrum = FloatArray(64) { i -> (i / 64f) * 0.5f },
+            waveform = FloatArray(48) { 0.1f },
+            bass = 0.7f,
+            mid = 0.4f,
+            treble = 0.3f,
+            rms = 0.5f,
+            beatIntensity = 0.8f,
+            leftLevel = 0.65f,
+            rightLevel = 0.25f,
+            isTrueStereo = true,
+            kick = 0.81f,
+            snare = 0.42f,
+            hat = 0.33f,
+            kickCount = 12,
+            snareCount = 7,
+            hatCount = 29,
+            leftKick = 0.90f,
+            leftSnare = 0.15f,
+            leftHat = 0.05f,
+            rightKick = 0.10f,
+            rightSnare = 0.62f,
+            rightHat = 0.88f
+        )
+        val encoded = SpectrumStreamCodec.encode(frame)
+        assertEquals(SpectrumStreamCodec.FRAME_BYTE_SIZE, encoded.size)
+        val decoded = SpectrumStreamCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(0.90f, decoded!!.leftKick, 0.001f)
+        assertEquals(0.15f, decoded.leftSnare, 0.001f)
+        assertEquals(0.05f, decoded.leftHat, 0.001f)
+        assertEquals(0.10f, decoded.rightKick, 0.001f)
+        assertEquals(0.62f, decoded.rightSnare, 0.001f)
+        assertEquals(0.88f, decoded.rightHat, 0.001f)
+
+        // Legacy 484-byte packet falls back to mono kick/snare/hat on both L and R
+        val legacyBytes = encoded.copyOf(SpectrumStreamCodec.LEGACY_FRAME_BYTE_SIZE)
+        val legacyDecoded = SpectrumStreamCodec.decode(legacyBytes)
+        assertNotNull(legacyDecoded)
+        assertEquals(0.81f, legacyDecoded!!.leftKick, 0.001f)
+        assertEquals(0.81f, legacyDecoded.rightKick, 0.001f)
+        assertEquals(0.42f, legacyDecoded.leftSnare, 0.001f)
+        assertEquals(0.42f, legacyDecoded.rightSnare, 0.001f)
+        assertEquals(0.33f, legacyDecoded.leftHat, 0.001f)
+        assertEquals(0.33f, legacyDecoded.rightHat, 0.001f)
+    }
+
+    @Test
+    fun fftProcessorSeparatesLeftAndRightStereoDrumChannels() {
+        val sampleRate = 48_000
+        val frames = 1024
+        val processor = com.example.audio.FftProcessor(fftSize = frames, sampleRate = sampleRate)
+        val pcm = ShortArray(frames * 2)
+        // Left channel: loud 70 Hz kick pulse; Right channel: loud 9 kHz hi-hat burst
+        for (i in 0 until frames) {
+            val t = i.toDouble() / sampleRate.toDouble()
+            val leftSample = (kotlin.math.sin(2.0 * Math.PI * 70.0 * t) * 28000.0).toInt().toShort()
+            val rightSample = (kotlin.math.sin(2.0 * Math.PI * 9000.0 * t) * 28000.0).toInt().toShort()
+            pcm[i * 2] = leftSample
+            pcm[i * 2 + 1] = rightSample
+        }
+        val silence = ShortArray(frames * 2)
+        // Warm up baseline on silence, then push stereo hit frames
+        processor.processInterleavedPcm16(silence, silence.size, channels = 2, nowMs = 0L)
+        var last = processor.processInterleavedPcm16(pcm, pcm.size, channels = 2, nowMs = 20L)
+        last = processor.processInterleavedPcm16(pcm, pcm.size, channels = 2, nowMs = 40L)
+        assertTrue("Expected left kick > right kick (L=${last.leftKick}, R=${last.rightKick})", last.leftKick > last.rightKick)
+        assertTrue("Expected right hat > left hat (L=${last.leftHat}, R=${last.rightHat})", last.rightHat > last.leftHat)
+    }
+
+    @Test
+    fun stageFpsMeterCountsActualFramesAndResetsWhenDisabled() {
+        val meter = com.example.ui.visualizer.StageFpsMeter
+        meter.resetForTest()
+        meter.isEnabled = false
+        meter.recordFrame(0L)
+        meter.recordFrame(600_000_000L)
+        assertEquals(0, meter.currentFps.value)
+
+        meter.isEnabled = true
+        var t = 1_000_000_000L
+        // 30 frames across 500 ms -> ~60 FPS
+        repeat(31) {
+            meter.recordFrame(t)
+            t += 16_666_667L
+        }
+        assertTrue("Expected ~60 FPS, got ${meter.currentFps.value}", meter.currentFps.value in 55..65)
+
+        meter.isEnabled = false
+        assertEquals(0, meter.currentFps.value)
+        meter.resetForTest()
+    }
+
+    @Test
+    fun tvAnalysisModeAndSilentPcmHeaderSupportBothChoices() {
+        assertEquals(
+            listOf(TvAnalysisMode.PHONE_FFT, TvAnalysisMode.TV_PCM),
+            TvAnalysisMode.entries
+        )
+        assertEquals(TvAnalysisMode.PHONE_FFT, TvAnalysisMode.fromStoredName(null))
+        assertEquals(TvAnalysisMode.PHONE_FFT, TvAnalysisMode.fromStoredName("UNKNOWN"))
+        assertEquals(TvAnalysisMode.TV_PCM, TvAnalysisMode.fromStoredName("TV_PCM"))
+        assertEquals(
+            RemoteCommandAction.SET_TV_ANALYSIS_MODE,
+            RemoteCommandAction.fromWire("SET_TV_ANALYSIS_MODE")
+        )
+        assertTrue(
+            "V2 silent-analysis magic header must differ from legacy playback magic",
+            LanAudioStreamConstants.MAGIC_V2 != LanAudioStreamConstants.MAGIC
+        )
+    }
 }

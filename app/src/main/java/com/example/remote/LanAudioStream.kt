@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * or uploaded local files (TV Plays) must be used.
  */
 object LanAudioStreamConstants {
-    const val MAGIC = 0x4D585043 // "MXPC"
+    const val MAGIC = 0x4D585043    // "MXPC" (legacy, always plays audio on TV)
+    const val MAGIC_V2 = 0x4D585041 // "MXPA" (includes 1-byte playAudio flag)
     const val SAMPLE_RATE = 44_100
     const val CHANNELS = 2
     const val PORT_OFFSET = 1
@@ -132,7 +133,7 @@ class TvAudioStreamServer(
             socket.receiveBufferSize = 64 * 1024
             val input = DataInputStream(BufferedInputStream(socket.getInputStream(), 32 * 1024))
             val magic = input.readInt()
-            if (magic != LanAudioStreamConstants.MAGIC) return
+            if (magic != LanAudioStreamConstants.MAGIC && magic != LanAudioStreamConstants.MAGIC_V2) return
             val tokenLen = input.readUnsignedShort()
             if (tokenLen !in 1..256) return
             val tokenBytes = ByteArray(tokenLen)
@@ -144,6 +145,11 @@ class TvAudioStreamServer(
             }
             val sampleRate = input.readInt().coerceIn(8_000, 96_000)
             val channels = input.readUnsignedByte().coerceIn(1, 2)
+            val playAudio = if (magic == LanAudioStreamConstants.MAGIC_V2) {
+                input.readUnsignedByte() != 0
+            } else {
+                true
+            }
             socket.soTimeout = LanAudioStreamConstants.STREAM_READ_TIMEOUT_MS
 
             // Claim active client slot and close any superseded socket so AudioTracks don't overlap
@@ -154,33 +160,37 @@ class TvAudioStreamServer(
                 runCatching { prevSocket.close() }
             }
 
-            val channelMask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
-            val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
-                .coerceAtLeast(4096)
-            val trackBufBytes = (minBuf * 6).coerceAtLeast(LanAudioStreamConstants.MIN_TRACK_BUFFER_BYTES)
-            val audioTrack = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(channelMask)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .build()
-                )
-                .setBufferSizeInBytes(trackBufBytes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-            track = audioTrack
-            audioTrack.play()
+            if (playAudio) {
+                val channelMask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+                val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+                    .coerceAtLeast(4096)
+                val trackBufBytes = (minBuf * 6).coerceAtLeast(LanAudioStreamConstants.MIN_TRACK_BUFFER_BYTES)
+                val audioTrack = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(channelMask)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(trackBufBytes)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                track = audioTrack
+                audioTrack.play()
+                Log.i(TAG, "TV PCM stream active (playback): ${sampleRate}Hz, ${channels}ch, buf=${trackBufBytes}B, gen=$myGen")
+            } else {
+                Log.i(TAG, "TV PCM stream active (analyze-only, muted): ${sampleRate}Hz, ${channels}ch, gen=$myGen")
+            }
             if (activeClientGen.get() == myGen) {
                 onActiveChanged(true)
             }
-            Log.i(TAG, "TV PCM stream active: ${sampleRate}Hz, ${channels}ch, buf=${trackBufBytes}B, gen=$myGen")
 
             val rawBuf = ByteArray(8192)
             val shortBuf = ShortArray(rawBuf.size / 2)
@@ -189,7 +199,9 @@ class TvAudioStreamServer(
                 if (frameBytes <= 0 || frameBytes > 65_536 || frameBytes % 2 != 0) break
                 val readBuf = if (frameBytes <= rawBuf.size) rawBuf else ByteArray(frameBytes)
                 input.readFully(readBuf, 0, frameBytes)
-                audioTrack.write(readBuf, 0, frameBytes, AudioTrack.WRITE_BLOCKING)
+                if (playAudio) {
+                    track?.write(readBuf, 0, frameBytes, AudioTrack.WRITE_BLOCKING)
+                }
                 val sampleCount = frameBytes / 2
                 val targetShorts = if (sampleCount <= shortBuf.size) shortBuf else ShortArray(sampleCount)
                 ByteBuffer.wrap(readBuf, 0, frameBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(targetShorts, 0, sampleCount)
@@ -222,6 +234,8 @@ class PhoneAudioStreamSender {
         private set
     @Volatile var connectedChannels: Int = LanAudioStreamConstants.CHANNELS
         private set
+    @Volatile var connectedPlayAudio: Boolean = true
+        private set
     private var byteScratch = ByteArray(8192)
 
     val isConnected: Boolean get() = connected.get()
@@ -231,7 +245,8 @@ class PhoneAudioStreamSender {
         port: Int,
         token: String,
         sampleRate: Int = LanAudioStreamConstants.SAMPLE_RATE,
-        channels: Int = LanAudioStreamConstants.CHANNELS
+        channels: Int = LanAudioStreamConstants.CHANNELS,
+        playAudio: Boolean = true
     ): Boolean {
         disconnect()
         val safeRate = sampleRate.coerceIn(8_000, 96_000)
@@ -243,16 +258,18 @@ class PhoneAudioStreamSender {
             s.connect(InetSocketAddress(host, port), 3_000)
             val out = DataOutputStream(BufferedOutputStream(s.getOutputStream(), 32 * 1024))
             val tokenBytes = token.toByteArray(Charsets.UTF_8)
-            out.writeInt(LanAudioStreamConstants.MAGIC)
+            out.writeInt(LanAudioStreamConstants.MAGIC_V2)
             out.writeShort(tokenBytes.size)
             out.write(tokenBytes)
             out.writeInt(safeRate)
             out.writeByte(safeCh)
+            out.writeByte(if (playAudio) 1 else 0)
             out.flush()
             socket = s
             output = out
             connectedSampleRate = safeRate
             connectedChannels = safeCh
+            connectedPlayAudio = playAudio
             connected.set(true)
             true
         }.getOrElse {

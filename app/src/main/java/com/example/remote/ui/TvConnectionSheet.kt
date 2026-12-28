@@ -71,6 +71,7 @@ import com.example.remote.DiscoveredTv
 import com.example.remote.RemoteConstants
 import com.example.remote.RemoteErrorCode
 import com.example.remote.RemoteUiState
+import com.example.remote.TvAnalysisMode
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlin.math.roundToInt
 
@@ -90,7 +91,8 @@ fun TvConnectionSheet(
     onClearError: () -> Unit,
     onMediaProjectionResult: (Int, Intent) -> Unit = { _, _ -> },
     onUseMicFallback: () -> Unit = {},
-    onSetMutePhoneLocal: (Boolean) -> Unit = {}
+    onSetMutePhoneLocal: (Boolean) -> Unit = {},
+    onSetTvAnalysisMode: (TvAnalysisMode) -> Unit = {}
 ) {
     val context = LocalContext.current
     val projectionLauncher = rememberLauncherForActivityResult(
@@ -369,6 +371,65 @@ fun TvConnectionSheet(
                                     checked = state.mutePhoneWhenTunnelingLocal,
                                     onCheckedChange = onSetMutePhoneLocal
                                 )
+                            }
+                        }
+
+                        if (state.audioMode == AudioMode.PHONE_PLAYS || state.audioMode == AudioMode.STREAM_PCM) {
+                            Text(
+                                text = "Music Analysis Source",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            GlidingPillTabBar(
+                                items = TvAnalysisMode.entries,
+                                selected = state.tvAnalysisMode,
+                                onSelect = onSetTvAnalysisMode,
+                                label = { mode ->
+                                    when (mode) {
+                                        TvAnalysisMode.PHONE_FFT -> "Phone FFT"
+                                        TvAnalysisMode.TV_PCM -> "Analyze on TV"
+                                    }
+                                },
+                                itemTestTag = { mode ->
+                                    "tv_sheet_analysis_${mode.name.lowercase()}"
+                                }
+                            )
+                            Text(
+                                text = state.tvAnalysisMode.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (state.audioMode == AudioMode.PHONE_PLAYS && state.tvAnalysisMode == TvAnalysisMode.TV_PCM) {
+                            state.pcmStreamError?.let { err ->
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (state.needsPlaybackCaptureConsent || !state.isPcmStreaming) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                            projectionLauncher.launch(mpm.createScreenCaptureIntent())
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Enable Capture", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onUseMicFallback,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Mic Fallback", maxLines = 1)
+                                    }
+                                }
                             }
                         }
 

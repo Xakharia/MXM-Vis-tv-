@@ -896,7 +896,8 @@ internal fun DrawScope.drawStereoLedVertical(
     val meterTop = layout.meterTop
     val colWidth = layout.colWidth
     val bezelPad = layout.bezelPad
-    val colXs = floatArrayOf(layout.leftX, layout.rightX)
+    val clusterWidth = layout.clusterWidth
+    val clusterStarts = floatArrayOf(layout.clusterLeftEdge, layout.clusterRightEdge)
     val bezelCorner = CornerRadius((bezelPad * 1.4f).coerceIn(6f, 16f))
     val shadowOffset = StereoTiltMath.computeNeedleShadowOffsetPx(
         gravityX = gravityX,
@@ -907,122 +908,172 @@ internal fun DrawScope.drawStereoLedVertical(
 
     val segGap = (meterHeight * 0.016f).coerceIn(2f, 8f)
     val segHeight = (meterHeight - segGap * (segCount - 1)) / segCount
-    val corner = CornerRadius(3.5f, 3.5f)
+    val corner = CornerRadius(2.5f, 2.5f)
 
-    val levels = floatArrayOf(stereo.left, stereo.right)
-    val peakVals = floatArrayOf(stereo.leftPeak, stereo.rightPeak)
-    val dbs = floatArrayOf(stereo.leftDb, stereo.rightDb)
-    val labels = arrayOf("L", "R")
-
-    // Blue LEDs 50% darker
+    // Blue LEDs 50% darker (main L/R)
     val blueBright = Color(0xFF155B7B)
     val blueDeep = Color(0xFF073780)
     val blueOff = Color(0xFF071223).copy(alpha = 0.34f)
+    // Kick (amber/orange), Snare (teal), Hi-Hat (violet) matching dark LED aesthetic
+    val kickDeep = Color(0xFF8C3B08)
+    val kickBright = Color(0xFFC25A12)
+    val kickOff = Color(0xFF240F04).copy(alpha = 0.34f)
+    val snareDeep = Color(0xFF0A5A4A)
+    val snareBright = Color(0xFF148F73)
+    val snareOff = Color(0xFF041713).copy(alpha = 0.34f)
+    val hatDeep = Color(0xFF3E206D)
+    val hatBright = Color(0xFF6B38B3)
+    val hatOff = Color(0xFF11091D).copy(alpha = 0.34f)
     val redBright = Color(0xFFFF2A4B)
     val redOff = Color(0xFF470C16).copy(alpha = 0.34f)
 
-    if (!isGlowPass) {
-        val modePaint = StereoLedPaints.modePaint
-        modePaint.color = if (stereo.isTrueStereo) {
-            android.graphics.Color.argb(215, 92, 225, 230)
-        } else {
-            android.graphics.Color.argb(190, 255, 196, 112)
-        }
-        modePaint.textSize = (minDim * 0.025f).coerceIn(13f, 22f)
-        drawContext.canvas.nativeCanvas.drawText(
-            if (stereo.isTrueStereo) "TRUE STEREO L/R • PEAK" else "Stereo • Peak",
-            size.width / 2f,
-            (meterTop - bezelPad - 12f).coerceAtLeast(modePaint.textSize + 6f),
-            modePaint
-        )
-    }
+    val dbs = floatArrayOf(stereo.leftDb, stereo.rightDb)
+    val mainLevels = floatArrayOf(stereo.left, stereo.right)
+    val mainPeaks = floatArrayOf(stereo.leftPeak, stereo.rightPeak)
+    val leftLevels = floatArrayOf(
+        mainLevels[0],
+        frame.leftKick.coerceIn(0f, 1f),
+        frame.leftSnare.coerceIn(0f, 1f),
+        frame.leftHat.coerceIn(0f, 1f)
+    )
+    val rightLevels = floatArrayOf(
+        frame.rightHat.coerceIn(0f, 1f),
+        frame.rightSnare.coerceIn(0f, 1f),
+        frame.rightKick.coerceIn(0f, 1f),
+        mainLevels[1]
+    )
+    val leftTypes = intArrayOf(0, 1, 2, 3)   // Main, K, S, H
+    val rightTypes = intArrayOf(3, 2, 1, 0)  // H, S, K, Main
+    val typeLabels = arrayOf("", "K", "S", "H")
 
     for (ch in 0..1) {
-        val x = colXs[ch]
+        val clusterX = clusterStarts[ch]
         if (!isGlowPass) {
             if (stereo3dEnabled) {
                 drawRoundRect(
                     color = Color.Black.copy(alpha = 0.44f),
-                    topLeft = Offset(x - bezelPad + shadowOffset.x, meterTop - bezelPad + shadowOffset.y),
-                    size = Size(colWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
+                    topLeft = Offset(clusterX - bezelPad + shadowOffset.x, meterTop - bezelPad + shadowOffset.y),
+                    size = Size(clusterWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
                     cornerRadius = bezelCorner
                 )
             }
             drawRoundRect(
                 color = Color(0xFF0B0E17).copy(alpha = 0.85f),
-                topLeft = Offset(x - bezelPad, meterTop - bezelPad),
-                size = Size(colWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
+                topLeft = Offset(clusterX - bezelPad, meterTop - bezelPad),
+                size = Size(clusterWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
                 cornerRadius = bezelCorner
             )
             drawRoundRect(
                 color = Color(0xFF1F2A44),
-                topLeft = Offset(x - bezelPad, meterTop - bezelPad),
-                size = Size(colWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
+                topLeft = Offset(clusterX - bezelPad, meterTop - bezelPad),
+                size = Size(clusterWidth + bezelPad * 2f, meterHeight + bezelPad * 2f),
                 cornerRadius = bezelCorner,
                 style = Stroke(width = 1.5f)
             )
         }
 
-        val litExact = levels[ch].coerceIn(0f, 1f) * segCount
-        val fullLit = kotlin.math.floor(litExact).toInt().coerceIn(0, segCount)
-        val rawFrac = (litExact - fullLit).coerceIn(0f, 1f)
-        val smoothFrac = rawFrac * rawFrac * (3f - 2f * rawFrac)
-        val peakVal = peakVals[ch].coerceIn(0f, 1f)
-        val hasPeak = peakVal > 0.01f
-        val peakSeg = (peakVal * (segCount - 1)).toInt().coerceIn(0, segCount - 1)
-        val peakAlpha = ((peakVal - 0.01f) / 0.05f).coerceIn(0f, 1f)
+        val barXs = if (ch == 0) layout.leftBarXs else layout.rightBarXs
+        val barLevels = if (ch == 0) leftLevels else rightLevels
+        val barTypes = if (ch == 0) leftTypes else rightTypes
 
-        for (s in 0 until segCount) {
-            val y = meterTop + meterHeight - (s + 1) * segHeight - s * segGap
-            val isRedZone = s >= redLedStart
-            val fillBright = when {
-                s < fullLit -> 1f
-                s == fullLit -> smoothFrac
-                else -> 0f
+        for (b in 0 until 4) {
+            val x = barXs[b]
+            val type = barTypes[b]
+            val litExact = barLevels[b].coerceIn(0f, 1f) * segCount
+            val fullLit = kotlin.math.floor(litExact).toInt().coerceIn(0, segCount)
+            val rawFrac = (litExact - fullLit).coerceIn(0f, 1f)
+            val smoothFrac = rawFrac * rawFrac * (3f - 2f * rawFrac)
+            val peakVal = if (type == 0) mainPeaks[ch].coerceIn(0f, 1f) else 0f
+            val hasPeak = peakVal > 0.01f
+            val peakSeg = (peakVal * (segCount - 1)).toInt().coerceIn(0, segCount - 1)
+            val peakAlpha = ((peakVal - 0.01f) / 0.05f).coerceIn(0f, 1f)
+
+            val deepCol = when (type) {
+                1 -> kickDeep
+                2 -> snareDeep
+                3 -> hatDeep
+                else -> blueDeep
             }
-            val peakBright = if (hasPeak && s == peakSeg) peakAlpha else 0f
-            val ledBright = maxOf(fillBright, peakBright)
-
-            if (isGlowPass && ledBright <= 0.04f) continue
-
-            val activeColor = if (isRedZone) {
-                redBright
-            } else {
-                lerp(blueDeep, blueBright, s / redLedStart.toFloat().coerceAtLeast(1f))
+            val brightCol = when (type) {
+                1 -> kickBright
+                2 -> snareBright
+                3 -> hatBright
+                else -> blueBright
             }
-            val offColor = if (isRedZone) redOff else blueOff
-            drawTexturedHardwareLedSegment(
-                topLeft = Offset(x, y),
-                segSize = Size(colWidth, segHeight),
-                corner = corner,
-                activeColor = activeColor,
-                offColor = offColor,
-                ledBright = ledBright,
-                glow = glow,
-                isGlowPass = isGlowPass,
-                horizontalMesh = false,
-                coreWhiteBlend = if (isRedZone) 0.58f else 0.32f,
-                glowScale = if (isRedZone) 1f else 0.72f
-            )
+            val offBaseCol = when (type) {
+                1 -> kickOff
+                2 -> snareOff
+                3 -> hatOff
+                else -> blueOff
+            }
+
+            for (s in 0 until segCount) {
+                val y = meterTop + meterHeight - (s + 1) * segHeight - s * segGap
+                val isRedZone = s >= redLedStart
+                val fillBright = when {
+                    s < fullLit -> 1f
+                    s == fullLit -> smoothFrac
+                    else -> 0f
+                }
+                val peakBright = if (hasPeak && s == peakSeg) peakAlpha else 0f
+                val ledBright = maxOf(fillBright, peakBright)
+
+                if (isGlowPass && ledBright <= 0.04f) continue
+
+                val activeColor = if (isRedZone) {
+                    redBright
+                } else {
+                    lerp(deepCol, brightCol, s / redLedStart.toFloat().coerceAtLeast(1f))
+                }
+                val offColor = if (isRedZone) redOff else offBaseCol
+                drawTexturedHardwareLedSegment(
+                    topLeft = Offset(x, y),
+                    segSize = Size(colWidth, segHeight),
+                    corner = corner,
+                    activeColor = activeColor,
+                    offColor = offColor,
+                    ledBright = ledBright,
+                    glow = glow,
+                    isGlowPass = isGlowPass,
+                    horizontalMesh = false,
+                    coreWhiteBlend = if (isRedZone) 0.58f else 0.32f,
+                    glowScale = if (isRedZone) 1f else 0.72f
+                )
+            }
+
+            if (!isGlowPass && type != 0) {
+                val tagPaint = StereoLedPaints.tickPaint
+                tagPaint.textSize = (colWidth * 0.58f).coerceIn(10f, 16f)
+                drawContext.canvas.nativeCanvas.drawText(
+                    typeLabels[type],
+                    x + colWidth / 2f,
+                    meterTop + meterHeight + bezelPad + tagPaint.textSize + 5f,
+                    tagPaint
+                )
+            }
         }
 
         if (!isGlowPass) {
-            val labelPaint = StereoLedPaints.vertLabelPaint
-            labelPaint.textSize = (minDim * 0.030f).coerceIn(13f, 24f)
-            val chTopY = (meterTop - bezelPad - 8f).coerceAtLeast(labelPaint.textSize + 4f)
-            drawContext.canvas.nativeCanvas.drawText(
-                labels[ch],
-                x + colWidth / 2f,
-                chTopY,
-                labelPaint
-            )
+            val dbPaint = StereoLedPaints.vertLabelPaint
+            dbPaint.color = android.graphics.Color.argb(230, 195, 220, 250)
+            dbPaint.textSize = (minDim * 0.022f).coerceIn(11f, 18f)
+            val mainX = if (ch == 0) layout.leftX else layout.rightX
             drawContext.canvas.nativeCanvas.drawText(
                 formatDbReadout(dbs[ch]),
-                x + colWidth / 2f,
-                meterTop + meterHeight + bezelPad + labelPaint.textSize + 6f,
-                labelPaint
+                mainX + colWidth / 2f,
+                meterTop + meterHeight + bezelPad + dbPaint.textSize + 8f,
+                dbPaint
             )
         }
+    }
+
+    if (!isGlowPass) {
+        val sidePaint = StereoLedPaints.vertLabelPaint
+        sidePaint.color = android.graphics.Color.argb(230, 74, 79, 90)
+        sidePaint.textSize = (minDim * 0.044f).coerceIn(18f, 34f)
+        val centerBaselineY = size.height / 2f - (sidePaint.descent() + sidePaint.ascent()) / 2f
+        drawContext.canvas.nativeCanvas.drawText("L", layout.leftLabelX, centerBaselineY, sidePaint)
+        drawContext.canvas.nativeCanvas.drawText("R", layout.rightLabelX, centerBaselineY, sidePaint)
     }
 }
 

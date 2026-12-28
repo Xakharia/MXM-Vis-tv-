@@ -31,6 +31,22 @@ enum class AudioMode(val label: String) {
     STREAM_PCM("Phone plays music (heard on TV)")
 }
 
+enum class TvAnalysisMode(val label: String, val subtitle: String) {
+    PHONE_FFT(
+        label = "Visualizer Data from Phone",
+        subtitle = "Phone analyzes music & sends FFT packets over Wi-Fi"
+    ),
+    TV_PCM(
+        label = "Analyze Audio on TV",
+        subtitle = "Phone sends raw audio over Wi-Fi; TV runs local stereo FFT"
+    );
+
+    companion object {
+        fun fromStoredName(raw: String?): TvAnalysisMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PHONE_FFT
+    }
+}
+
 enum class ConnectionPhase {
     DISCONNECTED,
     CONNECTING,
@@ -66,7 +82,8 @@ enum class RemoteCommandAction {
     AUDIO_MODE,
     PLAY_QUEUE_INDEX,
     SET_TV_PROFILE,
-    RUN_DIAGNOSTICS;
+    RUN_DIAGNOSTICS,
+    SET_TV_ANALYSIS_MODE;
 
     companion object {
         fun fromWire(value: String?): RemoteCommandAction? =
@@ -211,7 +228,8 @@ data class RemoteUiState(
     val pcmStreamError: String? = null,
     val needsPlaybackCaptureConsent: Boolean = false,
     val pcmSourceLabel: String = "",
-    val mutePhoneWhenTunnelingLocal: Boolean = true
+    val mutePhoneWhenTunnelingLocal: Boolean = true,
+    val tvAnalysisMode: TvAnalysisMode = TvAnalysisMode.PHONE_FFT
 )
 
 @Immutable
@@ -244,5 +262,7 @@ data class TvHostUiState(
     val tvDiagnosticsSummary: String = "Running hardware check…",
     val isRunningDiagnostics: Boolean = false,
     val pcmStreamPort: Int = 0,
-    val isReceivingPcmStream: Boolean = false
+    val isReceivingPcmStream: Boolean = false,
+    val showFpsOverlay: Boolean = false,
+    val tvAnalysisMode: TvAnalysisMode = TvAnalysisMode.PHONE_FFT
 )

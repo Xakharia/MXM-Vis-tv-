@@ -23,8 +23,9 @@ object SpectrumStreamCodec {
     // Scalars: 19 floats * 4 = 76 bytes
     // Spectrum: 64 * 2 (uint16 0..65535 -> 0f..1.5f) = 128 bytes
     // Waveform: 128 * 2 (int16 -32767..32767 -> -1f..1f) = 256 bytes
-    // Total: 484 bytes/frame
-    const val FRAME_BYTE_SIZE = 24 + 76 + (SPECTRUM_LEN * 2) + (WAVEFORM_LEN * 2)
+    // Optional stereo drum trailer: 6 floats * 4 = 24 bytes
+    const val LEGACY_FRAME_BYTE_SIZE = 24 + 76 + (SPECTRUM_LEN * 2) + (WAVEFORM_LEN * 2)
+    const val FRAME_BYTE_SIZE = LEGACY_FRAME_BYTE_SIZE + 24
 
     fun encode(frame: AudioAnalysisFrame, elapsedTimestampMs: Long = frame.timestampMs): ByteArray {
         val buf = ByteBuffer.allocate(FRAME_BYTE_SIZE).order(ByteOrder.LITTLE_ENDIAN)
@@ -70,11 +71,17 @@ object SpectrumStreamCodec {
             val q = (v * 32767f).roundToInt().coerceIn(-32767, 32767)
             buf.putShort(q.toShort())
         }
+        buf.putFloat(frame.leftKick)
+        buf.putFloat(frame.leftSnare)
+        buf.putFloat(frame.leftHat)
+        buf.putFloat(frame.rightKick)
+        buf.putFloat(frame.rightSnare)
+        buf.putFloat(frame.rightHat)
         return buf.array()
     }
 
     fun decode(bytes: ByteArray): AudioAnalysisFrame? {
-        if (bytes.size < FRAME_BYTE_SIZE) return null
+        if (bytes.size < LEGACY_FRAME_BYTE_SIZE) return null
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         if (buf.get() != MAGIC_0 || buf.get() != MAGIC_1) return null
         if (buf.get() != STREAM_VERSION) return null
@@ -117,6 +124,14 @@ object SpectrumStreamCodec {
             waveform[i] = s / 32767f
         }
 
+        val hasStereoDrums = buf.remaining() >= 24
+        val leftKick = if (hasStereoDrums) buf.getFloat() else kick
+        val leftSnare = if (hasStereoDrums) buf.getFloat() else snare
+        val leftHat = if (hasStereoDrums) buf.getFloat() else hat
+        val rightKick = if (hasStereoDrums) buf.getFloat() else kick
+        val rightSnare = if (hasStereoDrums) buf.getFloat() else snare
+        val rightHat = if (hasStereoDrums) buf.getFloat() else hat
+
         return AudioAnalysisFrame(
             spectrum = spectrum,
             waveform = waveform,
@@ -140,6 +155,12 @@ object SpectrumStreamCodec {
             kick = kick,
             snare = snare,
             hat = hat,
+            leftKick = leftKick,
+            leftSnare = leftSnare,
+            leftHat = leftHat,
+            rightKick = rightKick,
+            rightSnare = rightSnare,
+            rightHat = rightHat,
             vocal = vocal,
             kickCount = kickCount,
             snareCount = snareCount,

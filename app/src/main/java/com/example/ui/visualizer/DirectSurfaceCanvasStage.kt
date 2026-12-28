@@ -529,6 +529,7 @@ private class DirectSurface2dThread(
                     }
                 } finally {
                     runCatching { holder.unlockCanvasAndPost(canvas) }
+                    StageFpsMeter.recordFrame()
                 }
             }
 

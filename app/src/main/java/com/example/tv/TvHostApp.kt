@@ -97,6 +97,7 @@ import com.example.ui.lyrics.ModernKineticLyricsOverlay
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.visualizer.GlobalSmokeCanvasLayer
 import com.example.ui.visualizer.GlobalSmokeLayer
+import com.example.ui.visualizer.StageFpsMeter
 import com.example.ui.visualizer.VideoFitMode
 import com.example.ui.visualizer.VisualizerStageHost
 import com.example.ui.visualizer.rememberGlobalSmokeController
@@ -149,6 +150,13 @@ fun TvHostApp(
     var trackBannerText by remember { mutableStateOf<String?>(null) }
     var lastKeyInteractMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lastTrackTitle by remember { mutableStateOf(playback.title) }
+
+    DisposableEffect(tvUi.showFpsOverlay) {
+        StageFpsMeter.isEnabled = tvUi.showFpsOverlay
+        onDispose {
+            StageFpsMeter.isEnabled = false
+        }
+    }
 
     val recordAudioLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -744,6 +752,30 @@ fun TvHostApp(
             }
         }
 
+        // 6b) Optional live rendered FPS indicator at top-left
+        if (tvUi.showFpsOverlay) {
+            val measuredFps by StageFpsMeter.currentFps.collectAsStateWithLifecycle()
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xB8090E1A),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 24.dp, top = 20.dp)
+                    .testTag("tv_fps_overlay")
+            ) {
+                Text(
+                    text = if (measuredFps > 0) "$measuredFps FPS" else "-- FPS",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFD6E2F5),
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+
         // 7) Error banner
         tvUi.errorBanner?.let { errText ->
             Surface(
@@ -751,7 +783,7 @@ fun TvHostApp(
                 color = MaterialTheme.colorScheme.errorContainer,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 48.dp, top = 34.dp)
+                    .padding(start = 48.dp, top = if (tvUi.showFpsOverlay) 58.dp else 34.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -836,6 +868,7 @@ fun TvHostApp(
             onToggleTvLyrics = viewModel::setTvLyricsUserChoice,
             onSetTvRenderEngine = viewModel::setTvRenderEngineUserChoice,
             onSetTvRenderResolution = viewModel::setTvRenderResolution,
+            onToggleFpsOverlay = viewModel::setTvShowFpsOverlay,
             onApplyRecommendedEngine = { engine ->
                 viewModel.setTvRenderEngineUserChoice(engine)
                 viewModel.setRenderEngineMode(engine)
@@ -848,6 +881,10 @@ fun TvHostApp(
             onSetTvAudioMode = { mode ->
                 noteKey()
                 viewModel.setTvAudioMode(mode)
+            },
+            onSetTvAnalysisMode = { mode ->
+                noteKey()
+                viewModel.setTvAnalysisMode(mode)
             },
             onSelectTvInputSource = { source ->
                 noteKey()

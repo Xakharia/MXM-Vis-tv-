@@ -106,7 +106,15 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
     }
 
     private val pcmState = SignalPathState(fftSize / 2)
+    private val leftPcmState = SignalPathState(fftSize / 2)
+    private val rightPcmState = SignalPathState(fftSize / 2)
     private val fftBytesState = SignalPathState(fftSize / 2)
+    private val leftReal = FloatArray(fftSize)
+    private val leftImag = FloatArray(fftSize)
+    private val rightReal = FloatArray(fftSize)
+    private val rightImag = FloatArray(fftSize)
+    private val leftMags = FloatArray(fftSize / 2)
+    private val rightMags = FloatArray(fftSize / 2)
 
     private val bandBinRanges: Array<IntRange> = Array(64) { band ->
         val minFreq = 40.0
@@ -189,8 +197,20 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             } else {
                 monoSample = 0f
             }
+            val wVal = window[i]
+            if (ch >= 2 && i < frameCount) {
+                val l = pcm[i * ch] / 32768f
+                val r = pcm[i * ch + 1] / 32768f
+                leftReal[i] = l * wVal
+                rightReal[i] = r * wVal
+            } else {
+                leftReal[i] = 0f
+                rightReal[i] = 0f
+            }
+            leftImag[i] = 0f
+            rightImag[i] = 0f
             sumSq += monoSample * monoSample
-            real[i] = monoSample * window[i]
+            real[i] = monoSample * wVal
             imag[i] = 0f
         }
 
@@ -275,6 +295,59 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             state.prevMagnitudes[i] = magnitudes[i]
         }
 
+        // True stereo L/R drum detection when interleaved stereo PCM is available
+        var outLeftKick = state.kickEnv
+        var outLeftSnare = state.snareEnv
+        var outLeftHat = state.hatEnv
+        var outRightKick = state.kickEnv
+        var outRightSnare = state.snareEnv
+        var outRightHat = state.hatEnv
+        if (isTrueStereo) {
+            fftInPlace(leftReal, leftImag)
+            fftInPlace(rightReal, rightImag)
+            leftPcmState.ensurePrevSize(half)
+            rightPcmState.ensurePrevSize(half)
+            val normDen = fftSize * 0.25f
+            for (i in 1 until half) {
+                leftMags[i] = sqrt(leftReal[i] * leftReal[i] + leftImag[i] * leftImag[i]) / normDen
+                rightMags[i] = sqrt(rightReal[i] * rightReal[i] + rightImag[i] * rightImag[i]) / normDen
+            }
+            updateDrumDetectors(
+                state = leftPcmState,
+                magnitudes = leftMags,
+                half = half,
+                binHz = binHz,
+                signalEnergy = leftRms,
+                drumSensitivity = effDrumSensitivity,
+                nowMs = nowMs,
+                kickNoiseFloor = 0.032f,
+                snareNoiseFloor = 0.024f,
+                hatNoiseFloor = 0.018f
+            )
+            updateDrumDetectors(
+                state = rightPcmState,
+                magnitudes = rightMags,
+                half = half,
+                binHz = binHz,
+                signalEnergy = rightRms,
+                drumSensitivity = effDrumSensitivity,
+                nowMs = nowMs,
+                kickNoiseFloor = 0.032f,
+                snareNoiseFloor = 0.024f,
+                hatNoiseFloor = 0.018f
+            )
+            for (i in 1 until half) {
+                leftPcmState.prevMagnitudes[i] = leftMags[i]
+                rightPcmState.prevMagnitudes[i] = rightMags[i]
+            }
+            outLeftKick = leftPcmState.kickEnv
+            outLeftSnare = leftPcmState.snareEnv
+            outLeftHat = leftPcmState.hatEnv
+            outRightKick = rightPcmState.kickEnv
+            outRightSnare = rightPcmState.snareEnv
+            outRightHat = rightPcmState.hatEnv
+        }
+
         state.fluxHistory[state.fluxIndex] = spectralFlux
         state.fluxIndex = (state.fluxIndex + 1) % state.fluxHistory.size
         val avgFlux = state.fluxHistory.average().toFloat().coerceAtLeast(0.05f)
@@ -330,6 +403,12 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             kick = state.kickEnv,
             snare = state.snareEnv,
             hat = state.hatEnv,
+            leftKick = outLeftKick,
+            leftSnare = outLeftSnare,
+            leftHat = outLeftHat,
+            rightKick = outRightKick,
+            rightSnare = outRightSnare,
+            rightHat = outRightHat,
             vocal = vocal,
             kickCount = state.kickCount,
             snareCount = state.snareCount,
@@ -485,6 +564,12 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             kick = state.kickEnv,
             snare = state.snareEnv,
             hat = state.hatEnv,
+            leftKick = state.kickEnv,
+            leftSnare = state.snareEnv,
+            leftHat = state.hatEnv,
+            rightKick = state.kickEnv,
+            rightSnare = state.snareEnv,
+            rightHat = state.hatEnv,
             vocal = vocal,
             kickCount = state.kickCount,
             snareCount = state.snareCount,

@@ -166,6 +166,19 @@ class PairingStore(context: Context) {
         prefs.edit().putString(KEY_TV_REC_ENGINE, mode.name).apply()
     }
 
+    fun getTvShowFpsOverlay(): Boolean = prefs.getBoolean(KEY_TV_SHOW_FPS, false)
+
+    fun setTvShowFpsOverlay(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TV_SHOW_FPS, enabled).apply()
+    }
+
+    fun getTvAnalysisMode(): TvAnalysisMode =
+        TvAnalysisMode.fromStoredName(prefs.getString(KEY_TV_ANALYSIS_MODE, null))
+
+    fun setTvAnalysisMode(mode: TvAnalysisMode) {
+        prefs.edit().putString(KEY_TV_ANALYSIS_MODE, mode.name).apply()
+    }
+
     // ---- Phone Controller state ----
     fun getRememberedTv(): RememberedTv? {
         val token = prefs.getString(KEY_REM_TOKEN, null) ?: return null
@@ -265,5 +278,7 @@ class PairingStore(context: Context) {
         private const val KEY_TV_RENDER_ENGINE_MODE = "tv_render_engine_mode"
         private const val KEY_TV_RENDER_RESOLUTION = "tv_render_resolution"
         private const val KEY_TV_REC_ENGINE = "tv_recommended_engine"
+        private const val KEY_TV_SHOW_FPS = "tv_show_fps_overlay"
+        private const val KEY_TV_ANALYSIS_MODE = "tv_analysis_mode"
     }
 }
