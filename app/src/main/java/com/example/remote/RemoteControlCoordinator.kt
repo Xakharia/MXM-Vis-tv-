@@ -109,6 +109,8 @@ class RemoteControlCoordinator(
     @Volatile private var isPhoneForeground: Boolean = false
     @Volatile private var pairingSheetOpen: Boolean = false
     @Volatile private var dismissedPromptTvKey: String? = null
+    @Volatile private var userDisconnectedInSession: Boolean = false
+    @Volatile private var lastAutoConnectAttemptMs: Long = 0L
     @Volatile private var lastObservedWifiFp: String? = null
     @Volatile private var phoneSessionInitialized: Boolean = false
     @Volatile private var lastPcmReceivedElapsedMs: Long = 0L
@@ -280,8 +282,7 @@ class RemoteControlCoordinator(
         } else {
             stopTvHost()
             initPhoneClientIfNeeded()
-            // Never silently connect on startup — listen only in foreground on the saved TV Wi-Fi
-            // and offer a one-tap confirmation prompt when the TV broadcasts.
+            // Passively listen in foreground and auto-connect if the remembered TV appears
             syncDiscoveryScanning()
             evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
         }
@@ -307,7 +308,8 @@ class RemoteControlCoordinator(
             maxFpsProvider = { pairingStore.getTvPerformanceProfile().maxFps },
             tvProfileProvider = { _tvUi.value.tvProfile },
             tvDiagnosticsProvider = { _tvUi.value.tvDiagnosticsSummary },
-            pcmStreamPortProvider = { _tvUi.value.pcmStreamPort }
+            pcmStreamPortProvider = { _tvUi.value.pcmStreamPort },
+            tvIdProvider = { localOriginId }
         )
         val port = server.start(RemoteConstants.DEFAULT_PORT)
         tvServer = server
@@ -523,13 +525,21 @@ class RemoteControlCoordinator(
 
     fun onTvResume() {
         if (activeRole == DeviceRole.TV_HOST) {
-            if (tvServer?.isRunning != true) {
+            val server = tvServer
+            if (server?.isRunning != true) {
                 startTvHost()
             } else {
+                val ip = RemoteDiscovery.getLocalIpv4Address()
+                val tvName = pairingStore.getTvDisplayName()
+                val port = server.boundPort
                 _tvUi.value = _tvUi.value.copy(
-                    ipAddress = RemoteDiscovery.getLocalIpv4Address(),
+                    ipAddress = ip,
+                    tvName = tvName,
+                    port = port,
                     cacheUsedMb = mediaCache.usedMb()
                 )
+                // Always restore discovery advertising after pause/resume
+                discovery.startAdvertising(localOriginId, tvName, port)
             }
         }
     }
@@ -1260,6 +1270,8 @@ class RemoteControlCoordinator(
             discovery.stopScanning()
         } else {
             dismissedPromptTvKey = null
+            userDisconnectedInSession = false
+            lastAutoConnectAttemptMs = 0L
             syncDiscoveryScanning()
             evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
         }
@@ -1291,9 +1303,8 @@ class RemoteControlCoordinator(
     private fun shouldPassiveScanForRememberedTv(): Boolean {
         val rem = pairingStore.getRememberedTv() ?: return false
         if (!rem.autoConnect) return false
-        if (_phoneUi.value.phase != ConnectionPhase.DISCONNECTED) return false
-        val currentFp = TvWifiFingerprint.current(context)
-        return TvWifiFingerprint.matchesRememberedWifi(rem.wifiFingerprint, currentFp)
+        if (userDisconnectedInSession) return false
+        return _phoneUi.value.phase == ConnectionPhase.DISCONNECTED
     }
 
     private fun syncDiscoveryScanning() {
@@ -1310,7 +1321,7 @@ class RemoteControlCoordinator(
     }
 
     private fun evaluateAutoDetectPrompt(discoveredList: List<DiscoveredTv>) {
-        if (activeRole != DeviceRole.PHONE || !isPhoneForeground || pairingSheetOpen) {
+        if (activeRole != DeviceRole.PHONE || !isPhoneForeground) {
             if (_phoneUi.value.pendingTvPrompt != null) {
                 _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
             }
@@ -1330,24 +1341,37 @@ class RemoteControlCoordinator(
             return
         }
         val currentFp = TvWifiFingerprint.current(context)
-        if (!TvWifiFingerprint.matchesRememberedWifi(rem.wifiFingerprint, currentFp)) {
-            if (_phoneUi.value.pendingTvPrompt != null) {
-                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
-            }
-            return
+        val matched = discoveredList.firstOrNull {
+            TvWifiFingerprint.matchesDiscoveredTvForAutoConnect(rem, it, currentFp)
         }
-        val matched = discoveredList.firstOrNull { TvWifiFingerprint.matchesDiscoveredTv(rem, it) }
         if (matched == null) {
-            // Reset dismissal when the TV goes offline so re-appearing triggers a fresh prompt
+            // Reset dismissal when the TV goes offline so re-appearing triggers reconnect
             dismissedPromptTvKey = null
             if (_phoneUi.value.pendingTvPrompt != null) {
                 _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
             }
             return
         }
-        if (dismissedPromptTvKey == matched.id) return
-        if (_phoneUi.value.pendingTvPrompt?.endpointKey != matched.endpointKey ||
-            _phoneUi.value.pendingTvPrompt?.name != matched.name
+        if (userDisconnectedInSession || dismissedPromptTvKey == matched.id) return
+
+        // Automatically reconnect to the remembered TV when discovered (with cooldown against thrashing)
+        val now = SystemClock.elapsedRealtime()
+        if (lastAutoConnectAttemptMs == 0L || now - lastAutoConnectAttemptMs >= 10_000L) {
+            lastAutoConnectAttemptMs = now
+            Log.i("RemoteCoordinator", "Auto-connecting remembered TV: ${matched.name} (${matched.host}:${matched.port})")
+            connectToTv(
+                host = matched.host,
+                port = matched.port,
+                tvId = matched.id,
+                tvName = matched.name,
+                token = rem.token
+            )
+            return
+        }
+
+        if (!pairingSheetOpen &&
+            (_phoneUi.value.pendingTvPrompt?.endpointKey != matched.endpointKey ||
+                _phoneUi.value.pendingTvPrompt?.name != matched.name)
         ) {
             _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = matched)
         }
@@ -1385,17 +1409,26 @@ class RemoteControlCoordinator(
         pairingCode: String? = null,
         token: String? = null
     ) {
+        val cleanHost = host.trim()
+        if (cleanHost.isBlank() || cleanHost == "0.0.0.0") {
+            _phoneUi.value = _phoneUi.value.copy(
+                lastError = "Invalid TV IP address. Check that the TV is connected to Wi-Fi.",
+                lastErrorCode = RemoteErrorCode.TV_UNREACHABLE
+            )
+            return
+        }
+        userDisconnectedInSession = false
         initPhoneClientIfNeeded()
         _phoneUi.value = _phoneUi.value.copy(
             lastError = null,
             lastErrorCode = null,
-            connectedHost = host,
+            connectedHost = cleanHost,
             connectedPort = port,
             connectedTvName = tvName,
             pendingTvPrompt = null
         )
         phoneClient?.connect(
-            host = host,
+            host = cleanHost,
             port = port,
             tvId = tvId,
             tvName = tvName,
@@ -1408,6 +1441,7 @@ class RemoteControlCoordinator(
         spectrumStreamJob?.cancel()
         stopPhonePcmStreaming()
         phoneSessionInitialized = false
+        userDisconnectedInSession = true
         phoneClient?.disconnect(clearReconnect = true)
         RemoteForegroundService.stop(context)
         dismissedPromptTvKey = pairingStore.getRememberedTv()?.id
@@ -1425,6 +1459,8 @@ class RemoteControlCoordinator(
     fun forgetRememberedTv() {
         disconnectFromTv()
         pairingStore.forgetRememberedTv()
+        userDisconnectedInSession = false
+        lastAutoConnectAttemptMs = 0L
         dismissedPromptTvKey = null
         _phoneUi.value = _phoneUi.value.copy(rememberedTv = null, pendingTvPrompt = null)
         syncDiscoveryScanning()
@@ -1433,6 +1469,10 @@ class RemoteControlCoordinator(
     fun setAutoConnect(enabled: Boolean) {
         pairingStore.setRememberedAutoConnect(enabled)
         dismissedPromptTvKey = null
+        if (enabled) {
+            userDisconnectedInSession = false
+            lastAutoConnectAttemptMs = 0L
+        }
         _phoneUi.value = _phoneUi.value.copy(
             rememberedTv = pairingStore.getRememberedTv(),
             pendingTvPrompt = if (!enabled) null else _phoneUi.value.pendingTvPrompt
@@ -2333,23 +2373,38 @@ class RemoteControlCoordinator(
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (activeRole == DeviceRole.TV_HOST) {
-                    _tvUi.value = _tvUi.value.copy(ipAddress = RemoteDiscovery.getLocalIpv4Address())
+                    val ip = RemoteDiscovery.getLocalIpv4Address()
+                    val prevIp = _tvUi.value.ipAddress
+                    _tvUi.value = _tvUi.value.copy(ipAddress = ip)
+                    if (ip != prevIp && tvServer?.isRunning == true) {
+                        discovery.startAdvertising(localOriginId, pairingStore.getTvDisplayName(), tvServer?.boundPort ?: _tvUi.value.port)
+                    }
                 } else {
                     val newFp = TvWifiFingerprint.current(context)
                     if (newFp != lastObservedWifiFp) {
                         lastObservedWifiFp = newFp
                         dismissedPromptTvKey = null
+                        userDisconnectedInSession = false
+                        lastAutoConnectAttemptMs = 0L
                     }
                     syncDiscoveryScanning()
                     evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
                 }
             }
             override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
-                if (activeRole == DeviceRole.PHONE) {
+                if (activeRole == DeviceRole.TV_HOST) {
+                    val ip = RemoteDiscovery.getLocalIpv4Address()
+                    if (ip != _tvUi.value.ipAddress && tvServer?.isRunning == true) {
+                        _tvUi.value = _tvUi.value.copy(ipAddress = ip)
+                        discovery.startAdvertising(localOriginId, pairingStore.getTvDisplayName(), tvServer?.boundPort ?: _tvUi.value.port)
+                    }
+                } else {
                     val newFp = TvWifiFingerprint.current(context)
                     if (newFp != lastObservedWifiFp) {
                         lastObservedWifiFp = newFp
                         dismissedPromptTvKey = null
+                        userDisconnectedInSession = false
+                        lastAutoConnectAttemptMs = 0L
                     }
                     syncDiscoveryScanning()
                     evaluateAutoDetectPrompt(discovery.discoveredTvs.value)
@@ -2359,6 +2414,7 @@ class RemoteControlCoordinator(
                 if (activeRole == DeviceRole.PHONE) {
                     lastObservedWifiFp = null
                     dismissedPromptTvKey = null
+                    lastAutoConnectAttemptMs = 0L
                     syncDiscoveryScanning()
                     _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
                     if (_phoneUi.value.phase == ConnectionPhase.CONNECTED) {

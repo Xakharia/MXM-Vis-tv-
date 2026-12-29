@@ -88,6 +88,7 @@ class PhoneRemoteClient(
     @Volatile private var activeVideoUploadJob: Job? = null
     @Volatile private var activeArtworkUploadJob: Job? = null
     @Volatile private var reconnectAttempt: Int = 0
+    @Volatile private var usedSavedTokenForAttempt: Boolean = false
     private var heartbeatJob: Job? = null
     private var reconnectJob: Job? = null
 
@@ -108,13 +109,18 @@ class PhoneRemoteClient(
         currentTvName = tvName
         pendingPairingCode = pairingCode?.trim()?.takeIf { it.isNotEmpty() }
         currentToken = token?.takeIf { it.isNotBlank() }
+        usedSavedTokenForAttempt = pendingPairingCode == null && !currentToken.isNullOrBlank()
         reconnectAttempt = 0
         reconnectJob?.cancel()
         openSocket(isReconnect = false)
     }
 
     fun disconnect(clearReconnect: Boolean = true) {
-        if (clearReconnect) manualDisconnect = true
+        if (clearReconnect) {
+            manualDisconnect = true
+            pendingPairingCode = null
+            usedSavedTokenForAttempt = false
+        }
         heartbeatJob?.cancel()
         reconnectJob?.cancel()
         activeUploadJob?.cancel()
@@ -193,7 +199,12 @@ class PhoneRemoteClient(
                 if (this@PhoneRemoteClient.webSocket !== webSocket) return
                 this@PhoneRemoteClient.webSocket = null
                 heartbeatJob?.cancel()
+                val detail = t.message?.takeIf { it.isNotBlank() }
+                    ?: response?.message?.takeIf { it.isNotBlank() }
+                    ?: "Could not reach TV at $host:$port"
+                Log.w(TAG, "WebSocket failure ($host:$port): $detail", t)
                 if (!manualDisconnect) {
+                    listener.onError(RemoteErrorCode.TV_UNREACHABLE, detail)
                     scheduleReconnect()
                 }
             }
@@ -203,6 +214,8 @@ class PhoneRemoteClient(
                 this@PhoneRemoteClient.webSocket = null
                 heartbeatJob?.cancel()
                 if (!manualDisconnect && code != 1000) {
+                    val detail = reason.takeIf { it.isNotBlank() } ?: "TV closed connection (code $code)"
+                    listener.onError(RemoteErrorCode.TV_UNREACHABLE, detail)
                     scheduleReconnect()
                 }
             }
@@ -212,19 +225,25 @@ class PhoneRemoteClient(
     private fun handleIncomingMessage(msg: RemoteMessage) {
         when (msg) {
             is RemoteMessage.HelloAck -> {
-                val issued = msg.token
-                if (!issued.isNullOrBlank()) {
-                    currentToken = issued
+                val issued = msg.token?.takeIf { it.isNotBlank() }
+                val effectiveToken = issued ?: currentToken
+                val resolvedTvId = msg.tvId.takeIf { it.isNotBlank() } ?: currentTvId
+                if (resolvedTvId.isNotBlank()) currentTvId = resolvedTvId
+                if (!effectiveToken.isNullOrBlank()) {
+                    currentToken = effectiveToken
                     pendingPairingCode = null
+                    usedSavedTokenForAttempt = false
                     val host = currentHost ?: return
+                    val existing = pairingStore.getRememberedTv()
                     pairingStore.saveRememberedTv(
                         RememberedTv(
-                            id = currentTvId,
+                            id = currentTvId.ifBlank { existing?.id ?: "$host:$currentPort" },
                             name = msg.tvName,
                             host = host,
                             port = currentPort,
-                            token = issued,
-                            autoConnect = pairingStore.getRememberedTv()?.autoConnect ?: true
+                            token = effectiveToken,
+                            autoConnect = existing?.autoConnect ?: true,
+                            wifiFingerprint = existing?.wifiFingerprint
                         )
                     )
                 }
@@ -248,9 +267,18 @@ class PhoneRemoteClient(
             is RemoteMessage.TransferProgress -> listener.onTransferProgress(msg.sha256, msg.bytes, msg.total)
             is RemoteMessage.ErrorMsg -> {
                 val errCode = RemoteErrorCode.entries.firstOrNull { it.name == msg.code } ?: RemoteErrorCode.UNKNOWN
-                listener.onError(errCode, msg.message)
+                val displayMessage = if (errCode == RemoteErrorCode.WRONG_CODE && usedSavedTokenForAttempt) {
+                    "Saved pairing expired — enter the 6-digit code on TV or scan QR"
+                } else {
+                    msg.message
+                }
+                if (errCode == RemoteErrorCode.WRONG_CODE && usedSavedTokenForAttempt) {
+                    currentToken = null
+                }
+                listener.onError(errCode, displayMessage)
                 if (errCode == RemoteErrorCode.WRONG_CODE || errCode == RemoteErrorCode.APPROVAL_DENIED || errCode == RemoteErrorCode.VERSION_MISMATCH) {
                     manualDisconnect = true
+                    usedSavedTokenForAttempt = false
                     listener.onPhaseChanged(
                         if (errCode == RemoteErrorCode.WRONG_CODE) ConnectionPhase.PAIRING_REQUIRED else ConnectionPhase.DISCONNECTED,
                         currentTvName

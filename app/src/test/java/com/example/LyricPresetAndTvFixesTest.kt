@@ -24,7 +24,7 @@ class LyricPresetAndTvFixesTest {
 
     @Test
     fun nineNewLyricPresetsExistAlongsideCoreStyles() {
-        assertEquals(3, LyricEngineStyle.coreStyles.size)
+        assertEquals(listOf(LyricEngineStyle.KINETIC), LyricEngineStyle.coreStyles)
         assertEquals(9, LyricEngineStyle.extendedPresets.size)
         val expected = listOf(
             LyricEngineStyle.KARAOKE_FLOW,

@@ -154,17 +154,19 @@ class ExampleRobolectricTest {
             composeRule.onAllNodesWithTag("video_brightness_slider").fetchSemanticsNodes().isEmpty()
         }
 
-        // Navigate to Lyrics: defaults to Modern Kinetic; switch to Classic to verify font family quick chip
+        // Navigate to Lyrics: defaults to Kinetic Cinema; verify removed Classic chip is gone
         composeRule.onNodeWithTag("nav_lyrics").performClick()
         composeRule.mainClock.advanceTimeBy(800)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("search_lyrics_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("lyric_engine_chip_CLASSIC").performClick()
+        composeRule.onNodeWithTag("lyric_engine_chip_CLASSIC").assertDoesNotExist()
+        composeRule.onNodeWithTag("lyric_engine_chip_MODERN").assertDoesNotExist()
+        composeRule.onNodeWithTag("lyric_engine_chip_KINETIC").assertIsDisplayed().performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.mainClock.advanceTimeBy(60)
-            composeRule.onAllNodesWithTag("lyric_font_family_chip").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("cinema_color_mode_quick").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("lyric_font_family_chip").assertIsDisplayed()
+        composeRule.onNodeWithTag("cinema_color_mode_quick").assertIsDisplayed()
 
         // Navigate to Engine settings: casting & screensaver cards removed, live preview & contextual cards shown
         composeRule.onNodeWithTag("nav_settings").performClick()

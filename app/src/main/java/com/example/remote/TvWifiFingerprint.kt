@@ -83,6 +83,21 @@ object TvWifiFingerprint {
         return remembered.host == discovered.host && remembered.port == discovered.port
     }
 
+    internal fun hasPersistentId(tv: RememberedTv): Boolean =
+        tv.id.isNotBlank() && tv.id != "${tv.host}:${tv.port}"
+
+    internal fun matchesDiscoveredTvForAutoConnect(
+        remembered: RememberedTv,
+        discovered: DiscoveredTv,
+        currentFingerprint: String?
+    ): Boolean {
+        if (hasPersistentId(remembered) && discovered.id == remembered.id) return true
+        if (remembered.host == discovered.host && remembered.port == discovered.port) {
+            return matchesRememberedWifi(remembered.wifiFingerprint, currentFingerprint)
+        }
+        return false
+    }
+
     private fun ipv4NetworkPrefix(bytes: ByteArray, prefixLength: Int): String? {
         if (bytes.size != 4) return null
         val clampedPrefix = prefixLength.coerceIn(0, 32)

@@ -248,8 +248,19 @@ class RemoteDiscovery(private val context: Context) {
 
     private fun upsertDiscovered(tv: DiscoveredTv) {
         synchronized(discoveredMap) {
-            // Merge by endpoint so NSD + UDP beacon show as a single clean entry
-            discoveredMap[tv.endpointKey] = tv
+            // Merge by endpoint so NSD + UDP beacon show as a single clean entry,
+            // while preserving the persistent UUID id from the UDP beacon.
+            val existing = discoveredMap[tv.endpointKey]
+            val merged = if (existing != null && tv.id == tv.endpointKey && existing.id != existing.endpointKey) {
+                tv.copy(
+                    id = existing.id,
+                    name = tv.name.ifBlank { existing.name },
+                    source = existing.source
+                )
+            } else {
+                tv
+            }
+            discoveredMap[tv.endpointKey] = merged
             _discoveredTvs.value = discoveredMap.values.toList()
         }
     }

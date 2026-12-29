@@ -185,7 +185,7 @@ fun LyricsScreen(
     onSelectVisualEffect: (LyricVisualEffect) -> Unit = {},
     onCycleVisualEffect: () -> Unit = {},
     onResetBigLyricPosition: () -> Unit = {},
-    lyricEngineStyle: LyricEngineStyle = LyricEngineStyle.MODERN,
+    lyricEngineStyle: LyricEngineStyle = LyricEngineStyle.KINETIC,
     modernAnimationStyle: ModernLyricAnimationStyle = ModernLyricAnimationStyle.CINEMATIC,
     modernWordMode: ModernLyricWordMode = ModernLyricWordMode.WORD_BY_WORD,
     modernWordZoomEnabled: Boolean = true,
@@ -249,22 +249,7 @@ fun LyricsScreen(
             bigLyricAnimation = bigLyricAnimation,
             modernLyricAnimationStyle = modernAnimationStyle
         ).advanceLyricModeOrStyleOnDoubleTap()
-        when (adv.engineStyle) {
-            LyricEngineStyle.CLASSIC -> {
-                onSelectEngineStyle(LyricEngineStyle.CLASSIC)
-                onSelectBigLyricAnimation(adv.bigLyricAnimation)
-            }
-            LyricEngineStyle.MODERN -> {
-                onSelectEngineStyle(LyricEngineStyle.MODERN)
-                onSelectModernAnimationStyle(adv.modernLyricAnimationStyle)
-            }
-            LyricEngineStyle.KINETIC -> {
-                onSelectEngineStyle(LyricEngineStyle.KINETIC)
-            }
-            else -> {
-                onSelectEngineStyle(adv.engineStyle)
-            }
-        }
+        onSelectEngineStyle(adv.engineStyle)
         adv
     },
     modifier: Modifier = Modifier
@@ -395,52 +380,10 @@ fun LyricsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    when (lyricEngineStyle) {
-                        LyricEngineStyle.MODERN -> MaterialTheme.colorScheme.background
-                        LyricEngineStyle.KINETIC -> Color(0xFF06070B)
-                        LyricEngineStyle.CLASSIC -> Color.Black
-                        else -> Color(0xFF06070B)
-                    }
-                )
-                .then(if (lyricEngineStyle == LyricEngineStyle.CLASSIC) Modifier.padding(24.dp) else Modifier)
+                .background(Color(0xFF06070B))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             when (lyricEngineStyle) {
-                LyricEngineStyle.MODERN -> {
-                    ModernKineticLyricsStage(
-                        lyricsState = lyricsState,
-                        playback = playback,
-                        frame = frame,
-                        animationStyle = modernAnimationStyle,
-                        wordMode = modernWordMode,
-                        wordZoomEnabled = modernWordZoomEnabled,
-                        wordZoomLevel = wordZoomLevel,
-                        wordGapScale = wordGapScale,
-                        charPreZoomEnabled = charPreZoomEnabled,
-                        neonStyle = modernNeonStyle,
-                        intensity = modernIntensity,
-                        speed = modernSpeed,
-                        animationsEnabled = modernAnimationsEnabled,
-                        albumPrimary = albumColors.first,
-                        albumSecondary = albumColors.second,
-                        isFullscreen = true,
-                        offsetXFrac = modernOffsetX,
-                        offsetYFrac = modernOffsetY,
-                        dragEnabled = modernDragEnabled,
-                        onUpdatePosition = onSetModernPosition,
-                        doubleTapStyleEnabled = modernDoubleTapStyleEnabled,
-                        onDoubleTapLyric = {
-                            val adv = currentCycleLyric()
-                            feedbackBanner = adv.feedbackLabel
-                        },
-                        onSeekToLine = onSeekTo,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .depthTwoFingerTiltGesture(true)
-                            .globalLyric3dTiltAndShadow(tiltEnabled = true, castShadows = true, weightTexture = true)
-                    )
-                }
                 LyricEngineStyle.KINETIC -> {
                     CinemaKineticLyricsStage(
                         lyricsState = lyricsState,
@@ -467,28 +410,6 @@ fun LyricsScreen(
                             .globalLyric3dTiltAndShadow(tiltEnabled = true, castShadows = false, weightTexture = false)
                     )
                 }
-                LyricEngineStyle.CLASSIC -> {
-                    LyricsListContent(
-                        lyricsState = lyricsState,
-                        playback = playback,
-                        listState = listState,
-                        isFullscreen = true,
-                        lyricFontSize = lyricFontSize,
-                        lyricFontFamily = lyricFontFamily,
-                        lyricTransitionEffect = lyricTransitionEffect,
-                        lyricVisualEffect = lyricVisualEffect,
-                        classicWordMode = classicWordMode,
-                        wordZoomLevel = wordZoomLevel,
-                        wordGapScale = wordGapScale,
-                        charPreZoomEnabled = charPreZoomEnabled,
-                        onCycleFontSize = onCycleFontSize,
-                        onCycleTransitionEffect = onCycleTransitionEffect,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .depthTwoFingerTiltGesture(true)
-                            .globalLyric3dTiltAndShadow(tiltEnabled = true, castShadows = true, weightTexture = true)
-                    )
-                }
                 else -> {
                     com.example.ui.lyrics.presets.LyricPresetHost(
                         style = lyricEngineStyle,
@@ -509,14 +430,14 @@ fun LyricsScreen(
                 onClick = { setFullscreen(false) },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(if (lyricEngineStyle != LyricEngineStyle.CLASSIC) 16.dp else 0.dp)
+                    .padding(16.dp)
                     .minimumInteractiveComponentSize()
                     .testTag("exit_fullscreen_lyrics_button")
             ) {
                 Icon(
                     Icons.Default.FullscreenExit,
                     contentDescription = "Exit fullscreen lyrics",
-                    tint = if (lyricEngineStyle == LyricEngineStyle.MODERN) MaterialTheme.colorScheme.onBackground else Color.White
+                    tint = Color.White
                 )
             }
             AnimatedVisibility(
@@ -632,7 +553,7 @@ fun LyricsScreen(
                     }
                 }
 
-                // Engine mode toggle: Modern, Kinetic, Classic + inline Presets button to reveal live visual previews
+                // Lyric style selector: Kinetic + inline Presets toggle to browse all recent visual styles
                 var showPresetGallery by remember { mutableStateOf(false) }
                 val galleryVisible = showPresetGallery || lyricEngineStyle.isExtendedPreset
                 Row(
@@ -640,21 +561,36 @@ fun LyricsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GlidingPillTabBar(
-                        items = LyricEngineStyle.coreStyles,
-                        selected = if (lyricEngineStyle in LyricEngineStyle.coreStyles) lyricEngineStyle else LyricEngineStyle.MODERN,
-                        onSelect = onSelectEngineStyle,
-                        label = { engine ->
-                            when (engine) {
-                                LyricEngineStyle.MODERN -> "Modern"
-                                LyricEngineStyle.CLASSIC -> "Classic"
-                                LyricEngineStyle.KINETIC -> "Kinetic"
-                                else -> engine.shortLabel
-                            }
+                    Surface(
+                        onClick = { onSelectEngineStyle(LyricEngineStyle.KINETIC) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (lyricEngineStyle == LyricEngineStyle.KINETIC) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
                         },
-                        itemTestTag = { engine -> "lyric_engine_chip_${engine.name}" },
-                        modifier = Modifier.weight(1f)
-                    )
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("lyric_engine_chip_KINETIC")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Kinetic",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (lyricEngineStyle == LyricEngineStyle.KINETIC) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    }
                     Surface(
                         onClick = { showPresetGallery = !showPresetGallery },
                         shape = RoundedCornerShape(14.dp),
@@ -696,103 +632,6 @@ fun LyricsScreen(
                 }
 
                 when (lyricEngineStyle) {
-                    LyricEngineStyle.MODERN -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ModernLyricAnimationStyle.entries.forEach { style ->
-                                CompactLyricControlTile(
-                                    icon = modernStyleIcon(style),
-                                    label = style.label,
-                                    selected = modernAnimationStyle == style,
-                                    onClick = { onSelectModernAnimationStyle(style) },
-                                    modifier = Modifier.weight(1f).testTag("modern_style_quick_${style.name}")
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CompactLyricControlTile(
-                                icon = Icons.Default.Subtitles,
-                                label = if (modernWordMode == ModernLyricWordMode.WORD_BY_WORD) "Word Focus" else "Line Focus",
-                                selected = modernWordMode == ModernLyricWordMode.WORD_BY_WORD,
-                                onClick = { onSelectModernWordMode(modernWordMode.next()) },
-                                modifier = Modifier.weight(1f).testTag("modern_word_mode_quick")
-                            )
-                            CompactLyricControlTile(
-                                icon = Icons.Default.SlowMotionVideo,
-                                label = if (modernAnimationsEnabled) "Motion: On" else "Motion: Off",
-                                selected = modernAnimationsEnabled,
-                                onClick = {
-                                    val next = !modernAnimationsEnabled
-                                    onSetModernAnimationsEnabled(next)
-                                    feedbackBanner = if (next) "Kinetic motion enabled" else "Kinetic motion off"
-                                },
-                                modifier = Modifier.weight(1f).testTag("modern_anim_toggle_quick")
-                            )
-                            CompactLyricControlTile(
-                                icon = Icons.AutoMirrored.Filled.List,
-                                label = if (showModernFullList) "Stage View" else "All Lines",
-                                selected = showModernFullList,
-                                onClick = { showModernFullList = !showModernFullList },
-                                modifier = Modifier.weight(1f).testTag("modern_view_mode_quick")
-                            )
-                            CompactLyricControlTile(
-                                icon = Icons.Default.Tune,
-                                label = "Intensity ${(modernIntensity * 100).toInt()}%",
-                                selected = false,
-                                onClick = { showCustomizeSheet = true },
-                                modifier = Modifier.weight(1f).testTag("modern_tune_quick")
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (modernWordMode == ModernLyricWordMode.WORD_BY_WORD) {
-                                CompactLyricControlTile(
-                                    icon = Icons.Default.CenterFocusStrong,
-                                    label = if (modernWordZoomEnabled) "Zoom: On" else "Zoom: Off",
-                                    selected = modernWordZoomEnabled,
-                                    onClick = {
-                                        val next = !modernWordZoomEnabled
-                                        onSetModernWordZoomEnabled(next)
-                                        feedbackBanner = if (next) "Word Zoom In/Out enabled" else "Word Zoom off"
-                                    },
-                                    modifier = Modifier.weight(1f).testTag("modern_word_zoom_quick")
-                                )
-                                CompactLyricControlTile(
-                                    icon = Icons.Default.Bolt,
-                                    label = modernNeonStyle.label,
-                                    selected = modernNeonStyle == ModernLyricNeonStyle.FLICKER,
-                                    onClick = {
-                                        val next = modernNeonStyle.next()
-                                        onSelectModernNeonStyle(next)
-                                        feedbackBanner = "Active Word: ${next.label}"
-                                    },
-                                    modifier = Modifier.weight(1f).testTag("modern_neon_style_quick")
-                                )
-                            }
-                            CompactLyricControlTile(
-                                icon = Icons.Default.CenterFocusStrong,
-                                label = "Reset Pos",
-                                selected = modernOffsetX != 0f || modernOffsetY != 0f,
-                                onClick = {
-                                    onResetModernPosition()
-                                    feedbackBanner = "Lyric position reset to center"
-                                },
-                                modifier = Modifier.weight(1f).testTag("reset_modern_lyric_position_chip")
-                            )
-                        }
-                    }
-                }
                 LyricEngineStyle.KINETIC -> {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -873,112 +712,6 @@ fun LyricsScreen(
                         }
                     }
                 }
-                LyricEngineStyle.CLASSIC -> {
-                    var showFxMenu by remember { mutableStateOf(false) }
-
-                    // Two-row compact grid fitting all Classic lyric controls onscreen without horizontal scroll
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            CompactLyricControlTile(
-                                icon = Icons.Default.AutoAwesomeMotion,
-                                label = bigLyricAnimation.label,
-                                selected = bigLyricAnimation != BigLyricAnimation.SCROLL_UP,
-                                onClick = onCycleBigLyricAnimation,
-                                modifier = Modifier.weight(1f).testTag("lyric_big_anim_chip")
-                            )
-                            CompactLyricControlTile(
-                                icon = Icons.Default.TextFields,
-                                label = lyricFontFamily.label,
-                                selected = lyricFontFamily != LyricFontFamily.DEFAULT,
-                                onClick = { onSelectFontFamily(lyricFontFamily.next()) },
-                                modifier = Modifier.weight(1f).testTag("lyric_font_family_chip")
-                            )
-                            CompactLyricControlTile(
-                                icon = Icons.Default.FormatSize,
-                                label = "Font: ${lyricFontSize.label}",
-                                selected = lyricFontSize != LyricFontSize.NORMAL,
-                                onClick = onCycleFontSize,
-                                modifier = Modifier.weight(1f).testTag("lyric_font_size_chip")
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            CompactLyricControlTile(
-                                icon = Icons.Default.CenterFocusStrong,
-                                label = if (classicWordMode == ModernLyricWordMode.WORD_BY_WORD) "Word Focus" else "1-Line",
-                                selected = classicWordMode == ModernLyricWordMode.WORD_BY_WORD,
-                                onClick = { onSelectClassicWordMode(classicWordMode.next()) },
-                                modifier = Modifier.weight(1f).testTag("classic_word_mode_quick")
-                            )
-                            CompactLyricControlTile(
-                                icon = Icons.Default.Animation,
-                                label = "Effect: ${lyricTransitionEffect.label}",
-                                selected = lyricTransitionEffect != LyricTransitionEffect.NORMAL,
-                                onClick = onCycleTransitionEffect,
-                                modifier = Modifier.weight(1f).testTag("lyric_effect_chip")
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
-                                CompactLyricControlTile(
-                                    icon = visualEffectIcon(lyricVisualEffect),
-                                    label = "FX: ${lyricVisualEffect.label}",
-                                    selected = lyricVisualEffect != LyricVisualEffect.NONE,
-                                    onClick = { showFxMenu = true },
-                                    modifier = Modifier.fillMaxWidth().testTag("lyric_visual_effect_chip")
-                                )
-                                DropdownMenu(
-                                    expanded = showFxMenu,
-                                    onDismissRequest = { showFxMenu = false },
-                                    containerColor = com.example.ui.components.glassContainerColor(alphaBoost = 0.14f),
-                                    border = com.example.ui.components.glassBorderStroke(width = 1.dp),
-                                    modifier = Modifier.bouncyPopOnEnter(initialScale = 0.90f, triggerKey = showFxMenu)
-                                ) {
-                                    LyricVisualEffect.entries.forEach { fx ->
-                                        DropdownMenuItem(
-                                            text = { Text(fx.label) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = visualEffectIcon(fx),
-                                                    contentDescription = null,
-                                                    tint = if (lyricVisualEffect == fx) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            },
-                                            onClick = {
-                                                onSelectVisualEffect(fx)
-                                                showFxMenu = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                            CompactLyricControlTile(
-                                icon = Icons.Default.Palette,
-                                label = "${bigLyricColor.label} ${bigLyricTransparencyPercent}%",
-                                selected = false,
-                                onClick = { showCustomizeSheet = true },
-                                modifier = Modifier.weight(1f).testTag("lyric_overlay_menu_chip")
-                            )
-                            CompactLyricControlTile(
-                                icon = Icons.Default.CenterFocusStrong,
-                                label = "Reset",
-                                selected = hasCustomBigLyricPosition,
-                                onClick = {
-                                    onResetBigLyricPosition()
-                                    feedbackBanner = "Lyric position reset to center"
-                                },
-                                modifier = Modifier.weight(1f).testTag("reset_lyric_position_chip")
-                            )
-                        }
-                    }
-                }
                 else -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1039,40 +772,6 @@ fun LyricsScreen(
         ) {
             Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                 when {
-                    lyricEngineStyle == LyricEngineStyle.MODERN && !showModernFullList -> {
-                        ModernKineticLyricsStage(
-                            lyricsState = lyricsState,
-                            playback = playback,
-                            frame = frame,
-                            animationStyle = modernAnimationStyle,
-                            wordMode = modernWordMode,
-                            wordZoomEnabled = modernWordZoomEnabled,
-                            wordZoomLevel = wordZoomLevel,
-                            wordGapScale = wordGapScale,
-                            charPreZoomEnabled = charPreZoomEnabled,
-                            neonStyle = modernNeonStyle,
-                            intensity = modernIntensity,
-                            speed = modernSpeed,
-                            animationsEnabled = modernAnimationsEnabled,
-                            albumPrimary = albumColors.first,
-                            albumSecondary = albumColors.second,
-                            isFullscreen = false,
-                            offsetXFrac = modernOffsetX,
-                            offsetYFrac = modernOffsetY,
-                            dragEnabled = modernDragEnabled,
-                            onUpdatePosition = onSetModernPosition,
-                            doubleTapStyleEnabled = modernDoubleTapStyleEnabled,
-                            onDoubleTapLyric = {
-                                val adv = currentCycleLyric()
-                                feedbackBanner = adv.feedbackLabel
-                            },
-                            onSeekToLine = onSeekTo,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .depthTwoFingerTiltGesture(true)
-                                .globalLyric3dTiltAndShadow(tiltEnabled = true, castShadows = true, weightTexture = true)
-                        )
-                    }
                     lyricEngineStyle == LyricEngineStyle.KINETIC && !showModernFullList -> {
                         CinemaKineticLyricsStage(
                             lyricsState = lyricsState,

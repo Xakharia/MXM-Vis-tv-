@@ -556,28 +556,6 @@ fun TvHostApp(
                             label = "tv_lyric_engine"
                         ) { engineStyle ->
                             when (engineStyle) {
-                                LyricEngineStyle.MODERN -> ModernKineticLyricsOverlay(
-                                    lyricsState = lyricsState,
-                                    playback = playback,
-                                    frame = activeFrameProvider(),
-                                    animationStyle = config.modernLyricAnimationStyle,
-                                    wordMode = config.modernLyricWordMode,
-                                    wordZoomEnabled = config.modernLyricWordZoomEnabled,
-                                    wordZoomLevel = config.wordZoomLevel,
-                                    wordGapScale = config.wordGapScale,
-                                    charPreZoomEnabled = config.lyricCharPreZoomEnabled,
-                                    neonStyle = config.modernLyricNeonStyle,
-                                    intensity = config.modernLyricIntensity,
-                                    speed = config.modernLyricSpeed,
-                                    animationsEnabled = config.modernLyricAnimationsEnabled,
-                                    albumPrimary = albumColors.first,
-                                    albumSecondary = albumColors.second,
-                                    compact = false,
-                                    offsetXFrac = config.modernLyricOffsetX,
-                                    offsetYFrac = config.modernLyricOffsetY,
-                                    dragEnabled = false,
-                                    modifier = Modifier.fillMaxSize()
-                                )
                                 LyricEngineStyle.KINETIC -> CinemaKineticLyricsOverlay(
                                     lyricsState = lyricsState,
                                     playback = playback,
@@ -594,19 +572,6 @@ fun TvHostApp(
                                     matchVideoMotion = config.cinemaMatchVideoMotion,
                                     isVideoBackground = config.activeStyle.isVideoBackground,
                                     compact = false,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                LyricEngineStyle.CLASSIC -> BigVisualizerLyricsOverlay(
-                                    lyricText = activeText,
-                                    config = config,
-                                    albumBitmap = albumBitmap,
-                                    albumPrimary = albumColors.first,
-                                    albumSecondary = albumColors.second,
-                                    activeLine = lyricsState.lyrics?.lines?.getOrNull(lyricsState.activeLineIndex),
-                                    allLines = lyricsState.lyrics?.lines.orEmpty(),
-                                    playback = playback,
-                                    syncOffsetMs = lyricsState.syncOffsetMs,
-                                    isSyncedLyrics = lyricsState.lyrics?.isSynced ?: true,
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 else -> com.example.ui.lyrics.presets.LyricPresetHost(

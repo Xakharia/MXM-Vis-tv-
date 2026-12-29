@@ -92,7 +92,7 @@ data class SyncedConfig(
     val globalSmokeEnabled: Boolean = true,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
-    val lyricEngineStyle: String = LyricEngineStyle.MODERN.name,
+    val lyricEngineStyle: String = LyricEngineStyle.KINETIC.name,
     val modernLyricAnimationStyle: String = ModernLyricAnimationStyle.CINEMATIC.name,
     val modernLyricWordMode: String = ModernLyricWordMode.WORD_BY_WORD.name,
     val modernLyricWordZoomEnabled: Boolean = true,

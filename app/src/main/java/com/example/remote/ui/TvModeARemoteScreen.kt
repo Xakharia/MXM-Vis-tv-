@@ -873,12 +873,16 @@ fun TvModeARemoteScreen(
                             modifier = Modifier.testTag("tv_remote_lyrics_switch")
                         )
                     }
-                    GlidingPillTabBar(
-                        items = LyricEngineStyle.coreStyles,
-                        selected = if (config.lyricEngineStyle in LyricEngineStyle.coreStyles) config.lyricEngineStyle else LyricEngineStyle.MODERN,
-                        onSelect = { eng -> onUpdateConfig { it.copy(lyricEngineStyle = eng) } },
-                        label = { it.shortLabel }
-                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(LyricEngineStyle.entries, key = { it.name }) { eng ->
+                            SquashFilterChip(
+                                selected = config.lyricEngineStyle == eng,
+                                onClick = { onUpdateConfig { it.copy(lyricEngineStyle = eng) } },
+                                label = { Text(eng.shortLabel, maxLines = 1) },
+                                modifier = Modifier.testTag("tv_remote_lyric_chip_${eng.name}")
+                            )
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,

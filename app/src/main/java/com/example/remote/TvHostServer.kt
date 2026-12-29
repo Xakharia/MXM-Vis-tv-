@@ -75,11 +75,14 @@ class TvHostServer(
     private val maxFpsProvider: () -> Int = { 60 },
     private val tvProfileProvider: () -> TvPerformanceProfile = { TvPerformanceProfile.NORMAL },
     private val tvDiagnosticsProvider: () -> String = { "" },
-    private val pcmStreamPortProvider: () -> Int = { 0 }
+    private val pcmStreamPortProvider: () -> Int = { 0 },
+    private val tvIdProvider: () -> String = { "" }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var server: EmbeddedServer<*, *>? = null
     private val activeSession = AtomicReference<DefaultWebSocketSession?>(null)
+    private val activePhoneId = AtomicReference<String?>(null)
+    private val activePhoneToken = AtomicReference<String?>(null)
     private val pendingApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
     @Volatile var boundPort: Int = RemoteConstants.DEFAULT_PORT
@@ -216,9 +219,16 @@ class TvHostServer(
             }
         }
         server = engine
-        isRunning = true
-        engine.start(wait = false)
-        Log.i(TAG, "TV Host Server started on port $port")
+        try {
+            engine.start(wait = false)
+            isRunning = true
+            Log.i(TAG, "TV Host Server started on port $port")
+        } catch (t: Throwable) {
+            isRunning = false
+            server = null
+            Log.e(TAG, "Failed to start TV Host Server on port $port", t)
+            listener.onError(RemoteErrorCode.TV_UNREACHABLE, "TV server failed to start: ${t.message ?: t::class.simpleName}")
+        }
         return port
     }
 
@@ -227,6 +237,8 @@ class TvHostServer(
         pendingApprovals.values.forEach { it.complete(false) }
         pendingApprovals.clear()
         val old = activeSession.getAndSet(null)
+        activePhoneId.set(null)
+        activePhoneToken.set(null)
         scope.launch {
             runCatching { old?.close(CloseReason(CloseReason.Codes.GOING_AWAY, "TV host stopped")) }
         }
@@ -241,6 +253,8 @@ class TvHostServer(
 
     fun disconnectActivePhone() {
         val old = activeSession.getAndSet(null)
+        activePhoneId.set(null)
+        activePhoneToken.set(null)
         scope.launch {
             runCatching { old?.close(CloseReason(CloseReason.Codes.NORMAL, "Forgotten by TV")) }
         }
@@ -309,31 +323,50 @@ class TvHostServer(
                                         return
                                     }
 
-                                    // If another phone is currently connected, ask the TV user to approve
+                                    // If another phone is currently connected, ask the TV user to approve.
+                                    // Same-phone reconnects (matching deviceId or valid active token) replace stale sockets immediately.
+                                    val incomingId = msg.deviceId.ifBlank { msg.deviceName }
                                     val existing = activeSession.get()
+                                    val isSamePhone = (!msg.deviceId.isBlank() && msg.deviceId == activePhoneId.get()) ||
+                                        (tokenValid && !msg.token.isNullOrBlank() && msg.token == activePhoneToken.get())
+                                    var closeReason: String? = null
                                     if (existing != null && existing !== session) {
-                                        val reqId = UUID.randomUUID().toString()
-                                        val deferred = CompletableDeferred<Boolean>()
-                                        pendingApprovals[reqId] = deferred
-                                        listener.onApprovalRequested(PendingApprovalRequest(reqId, msg.deviceName))
-                                        val approved = withTimeoutOrNull(30_000L) { deferred.await() } ?: false
-                                        pendingApprovals.remove(reqId)
-                                        listener.onApprovalResolved()
-                                        if (!approved) {
-                                            session.send(Frame.Text(RemoteProtocol.encode(
-                                                RemoteMessage.ErrorMsg(RemoteErrorCode.APPROVAL_DENIED.name, "Connection denied on TV")
-                                            )))
-                                            session.close(CloseReason(CloseReason.Codes.NORMAL, "Denied"))
-                                            return
+                                        if (isSamePhone) {
+                                            Log.i(TAG, "Replacing stale session for same phone: $incomingId")
+                                            closeReason = "Reconnected"
+                                        } else {
+                                            val reqId = UUID.randomUUID().toString()
+                                            val deferred = CompletableDeferred<Boolean>()
+                                            pendingApprovals[reqId] = deferred
+                                            listener.onApprovalRequested(PendingApprovalRequest(reqId, msg.deviceName))
+                                            val approved = withTimeoutOrNull(30_000L) { deferred.await() } ?: false
+                                            pendingApprovals.remove(reqId)
+                                            listener.onApprovalResolved()
+                                            if (!approved) {
+                                                session.send(Frame.Text(RemoteProtocol.encode(
+                                                    RemoteMessage.ErrorMsg(RemoteErrorCode.APPROVAL_DENIED.name, "Connection denied on TV")
+                                                )))
+                                                session.close(CloseReason(CloseReason.Codes.NORMAL, "Denied"))
+                                                return
+                                            }
+                                            closeReason = "Replaced by new phone"
                                         }
-                                        runCatching { existing.close(CloseReason(CloseReason.Codes.NORMAL, "Replaced by new phone")) }
                                     }
 
                                     val issuedToken = if (!tokenValid) pairingStore.issueNewToken() else null
+                                    val sessionToken = issuedToken ?: msg.token
+                                    activeSession.set(session)
+                                    activePhoneId.set(msg.deviceId.takeIf { it.isNotBlank() })
+                                    activePhoneToken.set(sessionToken)
                                     authenticated = true
                                     phoneName = msg.deviceName
-                                    phoneId = msg.deviceId.ifBlank { msg.deviceName }
-                                    activeSession.set(session)
+                                    phoneId = incomingId
+                                    if (existing != null && existing !== session && closeReason != null) {
+                                        val reasonToClose = closeReason
+                                        scope.launch {
+                                            runCatching { existing.close(CloseReason(CloseReason.Codes.NORMAL, reasonToClose)) }
+                                        }
+                                    }
 
                                     val ack = RemoteMessage.HelloAck(
                                         tvName = pairingStore.getTvDisplayName(),
@@ -343,7 +376,8 @@ class TvHostServer(
                                         cachedMediaHashes = mediaCache.listReadyHashes(),
                                         tvProfile = tvProfileProvider().name,
                                         tvDiagnosticsSummary = tvDiagnosticsProvider(),
-                                        pcmStreamPort = pcmStreamPortProvider()
+                                        pcmStreamPort = pcmStreamPortProvider(),
+                                        tvId = tvIdProvider()
                                     )
                                     session.send(Frame.Text(RemoteProtocol.encode(ack)))
                                     listener.onPhoneConnected(phoneName, phoneId)
@@ -356,10 +390,15 @@ class TvHostServer(
                     else -> Unit
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "WebSocket client closed: ${e.message}")
+        } catch (t: Throwable) {
+            Log.w(TAG, "WebSocket client closed: ${t.message}")
+            if (!authenticated && t !is java.io.EOFException && t !is kotlinx.coroutines.CancellationException) {
+                listener.onError(RemoteErrorCode.UNKNOWN, "Pairing connection error: ${t.message ?: t::class.simpleName}")
+            }
         } finally {
             if (activeSession.compareAndSet(session, null)) {
+                activePhoneId.set(null)
+                activePhoneToken.set(null)
                 listener.onPhoneDisconnected()
             }
         }

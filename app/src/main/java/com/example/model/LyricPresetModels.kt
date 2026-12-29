@@ -176,8 +176,6 @@ fun LyricEngineStyle.recommendedFontFamily(): LyricFontFamily = when (this) {
 }
 
 fun LyricEngineStyle.accentColorPair(): Pair<Long, Long> = when (this) {
-    LyricEngineStyle.MODERN -> 0xFF38F2FF to 0xFFFF5282
-    LyricEngineStyle.CLASSIC -> 0xFFFFFFFF to 0xFF90CAF9
     LyricEngineStyle.KINETIC -> 0xFFFFD54F to 0xFFFF5252
     LyricEngineStyle.KARAOKE_FLOW -> 0xFF00E5FF to 0xFFFFD54F
     LyricEngineStyle.KINETIC_CINEMA -> 0xFFFF3D57 to 0xFFFFFFFF

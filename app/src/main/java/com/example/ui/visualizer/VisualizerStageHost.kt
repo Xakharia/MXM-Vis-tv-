@@ -689,28 +689,6 @@ fun StageLivePreviewBox(
                         label = "preview_lyric_engine"
                     ) { engineStyle ->
                         when (engineStyle) {
-                            LyricEngineStyle.MODERN -> ModernKineticLyricsOverlay(
-                                lyricsState = resolvedPreviewLyrics,
-                                playback = effectivePlayback,
-                                frame = frameProvider(),
-                                animationStyle = config.modernLyricAnimationStyle,
-                                wordMode = config.modernLyricWordMode,
-                                wordZoomEnabled = config.modernLyricWordZoomEnabled,
-                                wordZoomLevel = config.wordZoomLevel,
-                                wordGapScale = config.wordGapScale,
-                                charPreZoomEnabled = config.lyricCharPreZoomEnabled,
-                                neonStyle = config.modernLyricNeonStyle,
-                                intensity = config.modernLyricIntensity,
-                                speed = config.modernLyricSpeed,
-                                animationsEnabled = config.modernLyricAnimationsEnabled,
-                                albumPrimary = albumColors.first,
-                                albumSecondary = albumColors.second,
-                                compact = true,
-                                offsetXFrac = config.modernLyricOffsetX,
-                                offsetYFrac = config.modernLyricOffsetY,
-                                dragEnabled = false,
-                                modifier = Modifier.fillMaxSize()
-                            )
                             LyricEngineStyle.KINETIC -> CinemaKineticLyricsOverlay(
                                 lyricsState = resolvedPreviewLyrics,
                                 playback = effectivePlayback,
@@ -727,19 +705,6 @@ fun StageLivePreviewBox(
                                 matchVideoMotion = config.cinemaMatchVideoMotion,
                                 isVideoBackground = config.activeStyle.isVideoBackground,
                                 compact = true,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            LyricEngineStyle.CLASSIC -> BigVisualizerLyricsOverlay(
-                                lyricText = previewActiveLyric.orEmpty(),
-                                config = config,
-                                albumBitmap = albumBitmap,
-                                albumPrimary = albumColors.first,
-                                albumSecondary = albumColors.second,
-                                activeLine = resolvedPreviewLyrics.lyrics?.lines?.getOrNull(effectiveActiveIndex),
-                                allLines = resolvedPreviewLyrics.lyrics?.lines.orEmpty(),
-                                playback = effectivePlayback,
-                                syncOffsetMs = resolvedPreviewLyrics.syncOffsetMs,
-                                isSyncedLyrics = true,
                                 modifier = Modifier.fillMaxSize()
                             )
                             else -> com.example.ui.lyrics.presets.LyricPresetHost(

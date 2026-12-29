@@ -52,6 +52,7 @@ import com.example.ui.components.GlidingPillTabBar
 import com.example.ui.components.SquashSwitch
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,8 +112,17 @@ fun TvConnectionSheet(
     var manualPort by remember { mutableStateOf((state.rememberedTv?.port ?: RemoteConstants.DEFAULT_PORT).toString()) }
     var pairingCodeInput by remember { mutableStateOf("") }
 
-    val awaitingCode = state.phase == ConnectionPhase.PAIRING_REQUIRED ||
-        selectedTv != null
+    LaunchedEffect(state.phase) {
+        if (state.phase == ConnectionPhase.CONNECTED) {
+            selectedTv = null
+            pairingCodeInput = ""
+        }
+    }
+
+    val awaitingCode = state.phase != ConnectionPhase.CONNECTED && (
+        state.phase == ConnectionPhase.PAIRING_REQUIRED ||
+            selectedTv != null
+        )
 
     if (showQrScanner) {
         TvQrScannerDialog(
@@ -193,14 +203,14 @@ fun TvConnectionSheet(
 
             // Friendly error banner
             if (state.lastError != null || state.lastErrorCode != null) {
-                val friendlyMessage = when (state.lastErrorCode) {
+                val friendlyMessage = state.lastError?.takeIf { it.isNotBlank() } ?: when (state.lastErrorCode) {
                     RemoteErrorCode.WRONG_CODE -> stringResource(R.string.tv_err_wrong_code)
                     RemoteErrorCode.TV_UNREACHABLE -> stringResource(R.string.tv_err_unreachable)
                     RemoteErrorCode.UNSUPPORTED_CODEC -> stringResource(R.string.tv_err_unsupported_video)
                     RemoteErrorCode.STORAGE_FULL -> stringResource(R.string.tv_err_storage_full)
                     RemoteErrorCode.NETWORK_CHANGED -> stringResource(R.string.tv_err_network_changed)
                     RemoteErrorCode.VERSION_MISMATCH -> stringResource(R.string.tv_err_version_mismatch)
-                    else -> state.lastError ?: stringResource(R.string.tv_err_unreachable)
+                    else -> stringResource(R.string.tv_err_unreachable)
                 }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -236,6 +246,56 @@ fun TvConnectionSheet(
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(16.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            // Active connecting / reconnecting status banner
+            if (state.phase == ConnectionPhase.CONNECTING || state.phase == ConnectionPhase.RECONNECTING) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tv_connecting_card")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    R.string.tv_card_reconnecting,
+                                    state.connectedTvName ?: state.rememberedTv?.name ?: "MXM Vis TV"
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            state.connectedHost?.takeIf { it.isNotBlank() }?.let { host ->
+                                Text(
+                                    text = "$host:${state.connectedPort}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                selectedTv = null
+                                onDisconnect()
+                            },
+                            modifier = Modifier.testTag("tv_connecting_cancel_button")
+                        ) {
+                            Text(stringResource(R.string.tv_button_cancel))
                         }
                     }
                 }
@@ -603,12 +663,15 @@ fun TvConnectionSheet(
                                 Text(stringResource(R.string.tv_button_cancel))
                             }
                             Button(
-                                enabled = pairingCodeInput.length == 6,
+                                enabled = pairingCodeInput.length == 6 &&
+                                    (selectedTv?.host ?: state.connectedHost ?: state.rememberedTv?.host ?: manualIp)
+                                        .let { it.isNotBlank() && it != "0.0.0.0" },
                                 onClick = {
-                                    val host = selectedTv?.host ?: state.connectedHost ?: manualIp
-                                    val port = selectedTv?.port ?: state.connectedPort
-                                    val id = selectedTv?.id ?: "$host:$port"
-                                    val name = selectedTv?.name ?: state.connectedTvName ?: "MXM Vis TV"
+                                    val host = (selectedTv?.host ?: state.connectedHost ?: state.rememberedTv?.host ?: manualIp).trim()
+                                    if (host.isBlank() || host == "0.0.0.0") return@Button
+                                    val port = selectedTv?.port ?: state.connectedPort.takeIf { it > 0 } ?: state.rememberedTv?.port ?: RemoteConstants.DEFAULT_PORT
+                                    val id = selectedTv?.id ?: state.rememberedTv?.id ?: "$host:$port"
+                                    val name = selectedTv?.name ?: state.connectedTvName ?: state.rememberedTv?.name ?: "MXM Vis TV"
                                     onConnectTv(host, port, id, name, pairingCodeInput, null)
                                 },
                                 modifier = Modifier
@@ -684,9 +747,12 @@ fun TvConnectionSheet(
                     )
                 }
             } else {
+                val remembered = state.rememberedTv
                 state.discoveredTvs.forEach { tv ->
-                    val matchesRemembered = state.rememberedTv?.id == tv.id ||
-                        (state.rememberedTv?.host == tv.host && state.rememberedTv?.port == tv.port)
+                    val matchesRemembered = remembered != null && (
+                        remembered.id == tv.id ||
+                            (remembered.host == tv.host && remembered.port == tv.port)
+                        )
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -694,8 +760,8 @@ fun TvConnectionSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (matchesRemembered && state.rememberedTv != null) {
-                                    onConnectTv(tv.host, tv.port, tv.id, tv.name, null, state.rememberedTv.token)
+                                if (matchesRemembered) {
+                                    onConnectTv(tv.host, tv.port, tv.id, tv.name, null, remembered.token)
                                 } else {
                                     selectedTv = tv
                                     pairingCodeInput = ""
@@ -729,8 +795,8 @@ fun TvConnectionSheet(
                             }
                             Button(
                                 onClick = {
-                                    if (matchesRemembered && state.rememberedTv != null) {
-                                        onConnectTv(tv.host, tv.port, tv.id, tv.name, null, state.rememberedTv.token)
+                                    if (matchesRemembered) {
+                                        onConnectTv(tv.host, tv.port, tv.id, tv.name, null, remembered.token)
                                     } else {
                                         selectedTv = tv
                                         pairingCodeInput = ""
@@ -803,14 +869,16 @@ fun TvConnectionSheet(
                         )
                     }
                     Button(
-                        enabled = manualIp.isNotBlank(),
+                        enabled = manualIp.isNotBlank() && manualIp != "0.0.0.0",
                         onClick = {
+                            val cleanIp = manualIp.trim()
+                            if (cleanIp.isBlank() || cleanIp == "0.0.0.0") return@Button
                             val port = manualPort.toIntOrNull()?.coerceIn(1, 65535)
                                 ?: RemoteConstants.DEFAULT_PORT
                             selectedTv = DiscoveredTv(
-                                id = "$manualIp:$port",
-                                name = "TV ($manualIp)",
-                                host = manualIp,
+                                id = "$cleanIp:$port",
+                                name = "TV ($cleanIp)",
+                                host = cleanIp,
                                 port = port,
                                 source = "Manual"
                             )

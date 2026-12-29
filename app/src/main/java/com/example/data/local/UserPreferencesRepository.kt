@@ -307,7 +307,7 @@ class UserPreferencesRepository(private val context: Context) {
             showLyricsOverlay = prefs[Keys.SHOW_LYRICS] ?: true,
             lyricEngineStyle = prefs[Keys.LYRIC_ENGINE_STYLE]?.let {
                 runCatching { LyricEngineStyle.valueOf(it) }.getOrNull()
-            } ?: LyricEngineStyle.MODERN,
+            } ?: LyricEngineStyle.KINETIC,
             modernLyricAnimationStyle = prefs[Keys.MODERN_LYRIC_ANIM_STYLE]?.let { saved ->
                 if (saved == "PULSE") ModernLyricAnimationStyle.PIXELATE
                 else runCatching { ModernLyricAnimationStyle.valueOf(saved) }.getOrNull()

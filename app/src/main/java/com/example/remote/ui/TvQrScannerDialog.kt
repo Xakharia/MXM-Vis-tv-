@@ -4,15 +4,21 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.ZoomState
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,17 +33,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,6 +69,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.remote.TvQrCodec
@@ -67,8 +81,11 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
  * Full-screen offline QR code scanner backed by CameraX + ZXing for instant first-time TV pairing.
@@ -126,22 +143,77 @@ fun TvQrScannerDialog(
                 }
                 val invalidText = stringResource(R.string.tv_qr_invalid)
                 var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+                var boundCamera by remember { mutableStateOf<Camera?>(null) }
+                var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+                var minZoom by remember { mutableFloatStateOf(1f) }
+                var maxZoom by remember { mutableFloatStateOf(1f) }
+                var currentZoom by remember { mutableFloatStateOf(1f) }
+
+                val applyZoom: (Float) -> Unit = { desired ->
+                    val clamped = desired.coerceIn(minZoom, maxZoom)
+                    currentZoom = clamped
+                    boundCamera?.cameraControl?.setZoomRatio(clamped)
+                }
+
+                DisposableEffect(boundCamera, lifecycleOwner) {
+                    val camera = boundCamera
+                    if (camera != null) {
+                        val observer = Observer<ZoomState> { state ->
+                            val newMin = state.minZoomRatio.coerceAtLeast(0.5f)
+                            val newMax = state.maxZoomRatio.coerceAtLeast(newMin)
+                            minZoom = newMin
+                            maxZoom = newMax
+                            currentZoom = state.zoomRatio.coerceIn(newMin, newMax)
+                        }
+                        camera.cameraInfo.zoomState.observe(lifecycleOwner, observer)
+                        onDispose {
+                            camera.cameraInfo.zoomState.removeObserver(observer)
+                        }
+                    } else {
+                        onDispose {}
+                    }
+                }
 
                 DisposableEffect(cameraExecutor) {
                     onDispose {
                         runCatching { boundProvider?.unbindAll() }
+                        boundCamera = null
                         boundProvider = null
+                        previewViewRef = null
                         cameraExecutor.shutdown()
                     }
                 }
 
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(boundCamera, minZoom, maxZoom) {
+                            detectTransformGestures { _, _, zoomChange, _ ->
+                                val cam = boundCamera ?: return@detectTransformGestures
+                                if (zoomChange != 1f && maxZoom > minZoom) {
+                                    val target = (currentZoom * zoomChange).coerceIn(minZoom, maxZoom)
+                                    currentZoom = target
+                                    cam.cameraControl.setZoomRatio(target)
+                                }
+                            }
+                        }
+                        .pointerInput(boundCamera, previewViewRef) {
+                            detectTapGestures { offset ->
+                                val cam = boundCamera ?: return@detectTapGestures
+                                val pv = previewViewRef ?: return@detectTapGestures
+                                val point = pv.meteringPointFactory.createPoint(offset.x, offset.y)
+                                val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
+                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                    .build()
+                                runCatching { cam.cameraControl.startFocusAndMetering(action) }
+                            }
+                        },
                     factory = { ctx ->
                         val previewView = PreviewView(ctx).apply {
                             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                             scaleType = PreviewView.ScaleType.FILL_CENTER
                         }
+                        previewViewRef = previewView
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                         cameraProviderFuture.addListener({
                             runCatching {
@@ -172,12 +244,24 @@ fun TvQrScannerDialog(
                                     }
                                 }
                                 provider.unbindAll()
-                                provider.bindToLifecycle(
+                                val camera = provider.bindToLifecycle(
                                     lifecycleOwner,
                                     CameraSelector.DEFAULT_BACK_CAMERA,
                                     preview,
                                     analysis
                                 )
+                                boundCamera = camera
+                                camera.cameraInfo.zoomState.value?.let { state ->
+                                    val newMin = state.minZoomRatio.coerceAtLeast(0.5f)
+                                    val newMax = state.maxZoomRatio.coerceAtLeast(newMin)
+                                    minZoom = newMin
+                                    maxZoom = newMax
+                                    currentZoom = state.zoomRatio.coerceIn(newMin, newMax)
+                                }
+                            }.onFailure { err ->
+                                mainExecutor.execute {
+                                    invalidQrMessage = "Camera unavailable: ${err.message ?: "enter the 6-digit code instead"}"
+                                }
                             }
                         }, mainExecutor)
                         previewView
@@ -209,30 +293,154 @@ fun TvQrScannerDialog(
                     drawLine(frameColor, Offset(w, h), Offset(w, h - corner), stroke, StrokeCap.Round)
                 }
 
-                // Bottom instruction pill
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.Black.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                // Bottom zoom controls and instruction pill
+                val zoomSupported = maxZoom > minZoom + 0.05f
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 24.dp, vertical = 40.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 32.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                    if (zoomSupported) {
+                        val presets = remember(minZoom, maxZoom) {
+                            listOf(1f, 2f, 3f, 5f)
+                                .filter { it in (minZoom - 0.05f)..(maxZoom + 0.05f) }
+                                .map { it.coerceIn(minZoom, maxZoom) }
+                                .distinctBy { (it * 10f).toInt() }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.Black.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("tv_qr_zoom_controls")
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    presets.forEach { preset ->
+                                        val isActive = abs(currentZoom - preset) < 0.2f
+                                        val label = if (preset == preset.toInt().toFloat()) {
+                                            "${preset.toInt()}x"
+                                        } else {
+                                            String.format(Locale.US, "%.1fx", preset)
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (isActive) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                Color.White.copy(alpha = 0.14f)
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clickable { applyZoom(preset) }
+                                                .testTag("tv_qr_zoom_chip_${label}")
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isActive) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    Color.White
+                                                },
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        text = String.format(Locale.US, "%.1fx", currentZoom),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.testTag("tv_qr_zoom_readout")
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    IconButton(
+                                        onClick = { applyZoom(currentZoom - 0.5f) },
+                                        enabled = currentZoom > minZoom + 0.01f,
+                                        modifier = Modifier.testTag("tv_qr_zoom_out_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ZoomOut,
+                                            contentDescription = stringResource(R.string.tv_qr_zoom_out),
+                                            tint = if (currentZoom > minZoom + 0.01f) Color.White else Color.White.copy(alpha = 0.35f)
+                                        )
+                                    }
+                                    Slider(
+                                        value = currentZoom.coerceIn(minZoom, maxZoom),
+                                        onValueChange = applyZoom,
+                                        valueRange = minZoom..maxZoom,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = MaterialTheme.colorScheme.primary,
+                                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("tv_qr_zoom_slider")
+                                    )
+                                    IconButton(
+                                        onClick = { applyZoom(currentZoom + 0.5f) },
+                                        enabled = currentZoom < maxZoom - 0.01f,
+                                        modifier = Modifier.testTag("tv_qr_zoom_in_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ZoomIn,
+                                            contentDescription = stringResource(R.string.tv_qr_zoom_in),
+                                            tint = if (currentZoom < maxZoom - 0.01f) Color.White else Color.White.copy(alpha = 0.35f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color.Black.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
                     ) {
-                        Text(
-                            text = invalidQrMessage ?: stringResource(R.string.tv_qr_scan_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (invalidQrMessage != null) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                Color.White
-                            },
-                            textAlign = TextAlign.Center
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = invalidQrMessage ?: stringResource(R.string.tv_qr_scan_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (invalidQrMessage != null) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    Color.White
+                                },
+                                textAlign = TextAlign.Center
+                            )
+                            if (invalidQrMessage == null && zoomSupported) {
+                                Text(
+                                    text = stringResource(R.string.tv_qr_zoom_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
             } else {

@@ -248,18 +248,6 @@ enum class LyricEngineStyle(
     val description: String = "",
     val isExtendedPreset: Boolean = false
 ) {
-    MODERN(
-        label = "Modern",
-        shortLabel = "Modern",
-        description = "Cinematic 3D depth, word-by-word neon focus, and audio-reactive typography.",
-        isExtendedPreset = false
-    ),
-    CLASSIC(
-        label = "Classic",
-        shortLabel = "Classic",
-        description = "Legacy scrolling & big overlay lyric presets.",
-        isExtendedPreset = false
-    ),
     KINETIC(
         label = "Kinetic",
         shortLabel = "Kinetic",
@@ -324,7 +312,7 @@ enum class LyricEngineStyle(
     fun next(): LyricEngineStyle = entries[(ordinal + 1) % entries.size]
 
     companion object {
-        val coreStyles: List<LyricEngineStyle> = listOf(MODERN, KINETIC, CLASSIC)
+        val coreStyles: List<LyricEngineStyle> = listOf(KINETIC)
         val extendedPresets: List<LyricEngineStyle> = entries.filter { it.isExtendedPreset }
     }
 }
@@ -502,7 +490,7 @@ data class VisualizerConfig(
     val globalSmokeEnabled: Boolean = true,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
-    val lyricEngineStyle: LyricEngineStyle = LyricEngineStyle.MODERN,
+    val lyricEngineStyle: LyricEngineStyle = LyricEngineStyle.KINETIC,
     val modernLyricAnimationStyle: ModernLyricAnimationStyle = ModernLyricAnimationStyle.CINEMATIC,
     val modernLyricWordMode: ModernLyricWordMode = ModernLyricWordMode.WORD_BY_WORD,
     val modernLyricWordZoomEnabled: Boolean = true,
@@ -591,68 +579,15 @@ data class VisualizerConfig(
     }
 
     /**
-     * Cycles modes within the active lyric style, then advances to the next style:
-     * Classic (6 animations) -> Modern (4 animations) -> Kinetic (single style) -> Classic.
+     * Cycles through Kinetic and the recent lyric preset styles on double-tap.
      */
-    fun advanceLyricModeOrStyleOnDoubleTap(): LyricDoubleTapAdvance = when (lyricEngineStyle) {
-        LyricEngineStyle.CLASSIC -> {
-            val anims = BigLyricAnimation.entries
-            val nextIdx = anims.indexOf(bigLyricAnimation) + 1
-            if (nextIdx < anims.size) {
-                val nextAnim = anims[nextIdx]
-                LyricDoubleTapAdvance(
-                    engineStyle = LyricEngineStyle.CLASSIC,
-                    bigLyricAnimation = nextAnim,
-                    modernLyricAnimationStyle = modernLyricAnimationStyle,
-                    feedbackLabel = "Classic: ${nextAnim.label}"
-                )
-            } else {
-                val firstModern = ModernLyricAnimationStyle.entries.first()
-                LyricDoubleTapAdvance(
-                    engineStyle = LyricEngineStyle.MODERN,
-                    bigLyricAnimation = bigLyricAnimation,
-                    modernLyricAnimationStyle = firstModern,
-                    feedbackLabel = "Modern: ${firstModern.label}"
-                )
-            }
-        }
-        LyricEngineStyle.MODERN -> {
-            val styles = ModernLyricAnimationStyle.entries
-            val nextIdx = styles.indexOf(modernLyricAnimationStyle) + 1
-            if (nextIdx < styles.size) {
-                val nextModern = styles[nextIdx]
-                LyricDoubleTapAdvance(
-                    engineStyle = LyricEngineStyle.MODERN,
-                    bigLyricAnimation = bigLyricAnimation,
-                    modernLyricAnimationStyle = nextModern,
-                    feedbackLabel = "Modern: ${nextModern.label}"
-                )
-            } else {
-                LyricDoubleTapAdvance(
-                    engineStyle = LyricEngineStyle.KINETIC,
-                    bigLyricAnimation = bigLyricAnimation,
-                    modernLyricAnimationStyle = modernLyricAnimationStyle,
-                    feedbackLabel = "Kinetic"
-                )
-            }
-        }
-        LyricEngineStyle.KINETIC -> {
-            val firstClassic = BigLyricAnimation.entries.first()
-            LyricDoubleTapAdvance(
-                engineStyle = LyricEngineStyle.CLASSIC,
-                bigLyricAnimation = firstClassic,
-                modernLyricAnimationStyle = modernLyricAnimationStyle,
-                feedbackLabel = "Classic: ${firstClassic.label}"
-            )
-        }
-        else -> {
-            val nextPreset = lyricEngineStyle.next()
-            LyricDoubleTapAdvance(
-                engineStyle = nextPreset,
-                bigLyricAnimation = bigLyricAnimation,
-                modernLyricAnimationStyle = modernLyricAnimationStyle,
-                feedbackLabel = nextPreset.label
-            )
-        }
+    fun advanceLyricModeOrStyleOnDoubleTap(): LyricDoubleTapAdvance {
+        val nextPreset = lyricEngineStyle.next()
+        return LyricDoubleTapAdvance(
+            engineStyle = nextPreset,
+            bigLyricAnimation = bigLyricAnimation,
+            modernLyricAnimationStyle = modernLyricAnimationStyle,
+            feedbackLabel = nextPreset.label
+        )
     }
 }

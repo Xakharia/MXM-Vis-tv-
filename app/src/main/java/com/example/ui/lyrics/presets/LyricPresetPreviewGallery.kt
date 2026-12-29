@@ -173,18 +173,14 @@ fun LyricPresetPreviewGallery(
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
-                            // Crisp representative preview for the 3 core engines
+                            // Crisp representative preview for Kinetic Cinema
                             Column(
                                 modifier = Modifier.fillMaxSize().padding(10.dp),
                                 verticalArrangement = Arrangement.Center,
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = when (style) {
-                                        LyricEngineStyle.MODERN -> "WORD GLOW"
-                                        LyricEngineStyle.KINETIC -> "CINEMA TYPE"
-                                        else -> "CLASSIC LINE"
-                                    },
+                                    text = "CINEMA TYPE",
                                     color = c1,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 13.sp,
@@ -232,7 +228,7 @@ fun LyricPresetPreviewGallery(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (style.isExtendedPreset) "Preset" else "Core",
+                            text = if (style.isExtendedPreset) "Preset" else "Kinetic",
                             color = Color.White.copy(alpha = 0.54f),
                             fontSize = 10.sp
                         )

@@ -5,7 +5,6 @@ import com.example.model.LyricWord
 import com.example.model.SyncedLyrics
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 /**
  * Pure Kotlin wire protocol encoder/decoder using Moshi.
@@ -30,7 +29,8 @@ sealed interface RemoteMessage {
         val cachedMediaHashes: List<String> = emptyList(),
         val tvProfile: String = TvPerformanceProfile.NORMAL.name,
         val tvDiagnosticsSummary: String = "",
-        val pcmStreamPort: Int = 0
+        val pcmStreamPort: Int = 0,
+        val tvId: String = ""
     ) : RemoteMessage
 
     data class StateSnapshot(
@@ -118,9 +118,7 @@ sealed interface DecodeResult {
 }
 
 object RemoteProtocol {
-    private val moshi: Moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
+    private val moshi: Moshi = Moshi.Builder().build()
 
     private val mapType = Types.newParameterizedType(
         Map::class.java,
@@ -150,6 +148,7 @@ object RemoteProtocol {
                 obj["tvProfile"] = msg.tvProfile
                 obj["tvDiagnosticsSummary"] = msg.tvDiagnosticsSummary
                 obj["pcmStreamPort"] = msg.pcmStreamPort
+                if (msg.tvId.isNotBlank()) obj["tvId"] = msg.tvId
             }
             is RemoteMessage.StateSnapshot -> {
                 obj["type"] = "state_snapshot"
@@ -286,7 +285,8 @@ object RemoteProtocol {
                     .orEmpty(),
                 tvProfile = root["tvProfile"] as? String ?: TvPerformanceProfile.NORMAL.name,
                 tvDiagnosticsSummary = root["tvDiagnosticsSummary"] as? String ?: "",
-                pcmStreamPort = (root["pcmStreamPort"] as? Number)?.toInt() ?: 0
+                pcmStreamPort = (root["pcmStreamPort"] as? Number)?.toInt() ?: 0,
+                tvId = root["tvId"] as? String ?: ""
             )
             "state_snapshot" -> {
                 val cfgMap = root["config"] as? Map<String, Any?> ?: emptyMap()

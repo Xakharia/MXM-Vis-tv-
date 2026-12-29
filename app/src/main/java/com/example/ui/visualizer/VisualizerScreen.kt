@@ -651,8 +651,7 @@ private fun VisualizerStageCard(
                             .background(Color.Black.copy(alpha = 0.35f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        val hideVideoFullscreenBtn = (config.lyricEngineStyle == LyricEngineStyle.MODERN ||
-                            config.lyricEngineStyle == LyricEngineStyle.KINETIC) &&
+                        val hideVideoFullscreenBtn = config.lyricEngineStyle == LyricEngineStyle.KINETIC &&
                             config.showLyricsOverlay &&
                             lyricsState.lyrics != null
                         if (!hideVideoFullscreenBtn) {
@@ -686,33 +685,6 @@ private fun VisualizerStageCard(
                         label = "stage_card_lyric_engine"
                     ) { engineStyle ->
                         when (engineStyle) {
-                            LyricEngineStyle.MODERN -> ModernKineticLyricsOverlay(
-                                lyricsState = lyricsState,
-                                playback = playback,
-                                frame = frameProvider(),
-                                animationStyle = config.modernLyricAnimationStyle,
-                                wordMode = config.modernLyricWordMode,
-                                wordZoomEnabled = config.modernLyricWordZoomEnabled,
-                                wordZoomLevel = config.wordZoomLevel,
-                                wordGapScale = config.wordGapScale,
-                                neonStyle = config.modernLyricNeonStyle,
-                                intensity = config.modernLyricIntensity,
-                                speed = config.modernLyricSpeed,
-                                animationsEnabled = config.modernLyricAnimationsEnabled,
-                                albumPrimary = albumColors.first,
-                                albumSecondary = albumColors.second,
-                                compact = true,
-                                offsetXFrac = config.modernLyricOffsetX,
-                                offsetYFrac = config.modernLyricOffsetY,
-                                dragEnabled = config.modernLyricDragEnabled,
-                                onUpdatePosition = onSetModernLyricPosition,
-                                doubleTapStyleEnabled = config.modernLyricDoubleTapStyleEnabled,
-                                onDoubleTapLyric = {
-                                    val adv = currentCycleLyric()
-                                    bigLyricFeedback = adv.feedbackLabel
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
                             LyricEngineStyle.KINETIC -> CinemaKineticLyricsOverlay(
                                 lyricsState = lyricsState,
                                 playback = playback,
@@ -729,24 +701,6 @@ private fun VisualizerStageCard(
                                 matchVideoMotion = config.cinemaMatchVideoMotion,
                                 isVideoBackground = config.activeStyle.isVideoBackground,
                                 compact = true,
-                                onDoubleTapLyric = {
-                                    val adv = currentCycleLyric()
-                                    bigLyricFeedback = adv.feedbackLabel
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            LyricEngineStyle.CLASSIC -> BigVisualizerLyricsOverlay(
-                                lyricText = activeLyric.orEmpty(),
-                                config = config,
-                                albumBitmap = albumBitmap,
-                                albumPrimary = albumColors.first,
-                                albumSecondary = albumColors.second,
-                                activeLine = lyricsState.lyrics.lines.getOrNull(lyricsState.activeLineIndex),
-                                allLines = lyricsState.lyrics.lines,
-                                playback = playback,
-                                syncOffsetMs = lyricsState.syncOffsetMs,
-                                isSyncedLyrics = lyricsState.lyrics.isSynced,
-                                onUpdatePosition = onSetBigLyricPosition,
                                 onDoubleTapLyric = {
                                     val adv = currentCycleLyric()
                                     bigLyricFeedback = adv.feedbackLabel
@@ -1928,36 +1882,6 @@ private fun FullscreenVisualizerStage(
                     label = "fullscreen_lyric_engine"
                 ) { engineStyle ->
                     when (engineStyle) {
-                        LyricEngineStyle.MODERN -> ModernKineticLyricsOverlay(
-                            lyricsState = lyricsState,
-                            playback = playback,
-                            frame = frameProvider(),
-                            animationStyle = config.modernLyricAnimationStyle,
-                            wordMode = config.modernLyricWordMode,
-                            wordZoomEnabled = config.modernLyricWordZoomEnabled,
-                            wordZoomLevel = config.wordZoomLevel,
-                            wordGapScale = config.wordGapScale,
-                            charPreZoomEnabled = config.lyricCharPreZoomEnabled,
-                            neonStyle = config.modernLyricNeonStyle,
-                            intensity = config.modernLyricIntensity,
-                            speed = config.modernLyricSpeed,
-                            animationsEnabled = config.modernLyricAnimationsEnabled,
-                            albumPrimary = albumColors.first,
-                            albumSecondary = albumColors.second,
-                            compact = false,
-                            offsetXFrac = config.modernLyricOffsetX,
-                            offsetYFrac = config.modernLyricOffsetY,
-                            dragEnabled = config.modernLyricDragEnabled,
-                            onUpdatePosition = onSetModernLyricPosition,
-                            doubleTapStyleEnabled = config.modernLyricDoubleTapStyleEnabled,
-                            onDoubleTapLyric = {
-                                val adv = currentCycleLyric()
-                                bigLyricFeedback = adv.feedbackLabel
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.safeDrawing)
-                        )
                         LyricEngineStyle.KINETIC -> CinemaKineticLyricsOverlay(
                             lyricsState = lyricsState,
                             playback = playback,
@@ -1974,26 +1898,6 @@ private fun FullscreenVisualizerStage(
                             matchVideoMotion = config.cinemaMatchVideoMotion,
                             isVideoBackground = config.activeStyle.isVideoBackground,
                             compact = false,
-                            onDoubleTapLyric = {
-                                val adv = currentCycleLyric()
-                                bigLyricFeedback = adv.feedbackLabel
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.safeDrawing)
-                        )
-                        LyricEngineStyle.CLASSIC -> BigVisualizerLyricsOverlay(
-                            lyricText = activeLyric.orEmpty(),
-                            config = config,
-                            albumBitmap = albumBitmap,
-                            albumPrimary = albumColors.first,
-                            albumSecondary = albumColors.second,
-                            activeLine = lyricsState.lyrics.lines.getOrNull(lyricsState.activeLineIndex),
-                            allLines = lyricsState.lyrics.lines,
-                            playback = playback,
-                            syncOffsetMs = lyricsState.syncOffsetMs,
-                            isSyncedLyrics = lyricsState.lyrics.isSynced,
-                            onUpdatePosition = onSetBigLyricPosition,
                             onDoubleTapLyric = {
                                 val adv = currentCycleLyric()
                                 bigLyricFeedback = adv.feedbackLabel

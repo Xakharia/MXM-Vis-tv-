@@ -579,36 +579,6 @@ fun CarDashboardScreen(
                                         )
                                 ) {
                                     when (config.lyricEngineStyle) {
-                                        LyricEngineStyle.MODERN -> {
-                                            ModernKineticLyricsOverlay(
-                                                lyricsState = lyricsState,
-                                                playback = playback,
-                                                frame = renderedFrameState.value,
-                                                animationStyle = config.modernLyricAnimationStyle,
-                                                wordMode = config.modernLyricWordMode,
-                                                wordZoomEnabled = config.modernLyricWordZoomEnabled,
-                                                wordZoomLevel = config.wordZoomLevel,
-                                                wordGapScale = config.wordGapScale,
-                                                charPreZoomEnabled = config.lyricCharPreZoomEnabled,
-                                                neonStyle = config.modernLyricNeonStyle,
-                                                intensity = config.modernLyricIntensity,
-                                                speed = config.modernLyricSpeed,
-                                                animationsEnabled = config.modernLyricAnimationsEnabled,
-                                                albumPrimary = albumColors.first,
-                                                albumSecondary = albumColors.second,
-                                                compact = false,
-                                                offsetXFrac = config.modernLyricOffsetX,
-                                                offsetYFrac = config.modernLyricOffsetY,
-                                                dragEnabled = config.modernLyricDragEnabled,
-                                                onUpdatePosition = onSetModernLyricPosition,
-                                                doubleTapStyleEnabled = config.modernLyricDoubleTapStyleEnabled,
-                                                onDoubleTapLyric = {
-                                                    val adv = currentCycleLyric()
-                                                    bigLyricBannerLabel = adv.feedbackLabel
-                                                },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
                                         LyricEngineStyle.KINETIC -> {
                                             CinemaKineticLyricsOverlay(
                                                 lyricsState = lyricsState,
@@ -626,26 +596,6 @@ fun CarDashboardScreen(
                                                 matchVideoMotion = config.cinemaMatchVideoMotion,
                                                 isVideoBackground = config.activeStyle.isVideoBackground,
                                                 compact = false,
-                                                onDoubleTapLyric = {
-                                                    val adv = currentCycleLyric()
-                                                    bigLyricBannerLabel = adv.feedbackLabel
-                                                },
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                        LyricEngineStyle.CLASSIC -> {
-                                            BigVisualizerLyricsOverlay(
-                                                lyricText = currentLyric.orEmpty(),
-                                                config = config,
-                                                albumBitmap = albumBitmap,
-                                                albumPrimary = albumColors.first,
-                                                albumSecondary = albumColors.second,
-                                                activeLine = lyricsState.lyrics.lines.getOrNull(activeIdx),
-                                                allLines = lyricsState.lyrics.lines,
-                                                playback = playback,
-                                                syncOffsetMs = lyricsState.syncOffsetMs,
-                                                isSyncedLyrics = lyricsState.lyrics.isSynced,
-                                                onUpdatePosition = onSetBigLyricPosition,
                                                 onDoubleTapLyric = {
                                                     val adv = currentCycleLyric()
                                                     bigLyricBannerLabel = adv.feedbackLabel
@@ -784,35 +734,6 @@ fun CarDashboardScreen(
                                             )
                                     ) {
                                         when (config.lyricEngineStyle) {
-                                            LyricEngineStyle.MODERN -> {
-                                                ModernKineticLyricsOverlay(
-                                                    lyricsState = lyricsState,
-                                                    playback = playback,
-                                                    frame = renderedFrameState.value,
-                                                    animationStyle = config.modernLyricAnimationStyle,
-                                                    wordMode = config.modernLyricWordMode,
-                                                    wordZoomEnabled = config.modernLyricWordZoomEnabled,
-                                                    wordZoomLevel = config.wordZoomLevel,
-                                                    wordGapScale = config.wordGapScale,
-                                                    neonStyle = config.modernLyricNeonStyle,
-                                                    intensity = config.modernLyricIntensity,
-                                                    speed = config.modernLyricSpeed,
-                                                    animationsEnabled = config.modernLyricAnimationsEnabled,
-                                                    albumPrimary = albumColors.first,
-                                                    albumSecondary = albumColors.second,
-                                                    compact = false,
-                                                    offsetXFrac = config.modernLyricOffsetX,
-                                                    offsetYFrac = config.modernLyricOffsetY,
-                                                    dragEnabled = config.modernLyricDragEnabled,
-                                                    onUpdatePosition = onSetModernLyricPosition,
-                                                    doubleTapStyleEnabled = config.modernLyricDoubleTapStyleEnabled,
-                                                    onDoubleTapLyric = {
-                                                        val adv = currentCycleLyric()
-                                                        bigLyricBannerLabel = adv.feedbackLabel
-                                                    },
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            }
                                             LyricEngineStyle.KINETIC -> {
                                                 CinemaKineticLyricsOverlay(
                                                     lyricsState = lyricsState,
@@ -830,26 +751,6 @@ fun CarDashboardScreen(
                                                     matchVideoMotion = config.cinemaMatchVideoMotion,
                                                     isVideoBackground = config.activeStyle.isVideoBackground,
                                                     compact = false,
-                                                    onDoubleTapLyric = {
-                                                        val adv = currentCycleLyric()
-                                                        bigLyricBannerLabel = adv.feedbackLabel
-                                                    },
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            }
-                                            LyricEngineStyle.CLASSIC -> {
-                                                BigVisualizerLyricsOverlay(
-                                                    lyricText = currentLyric.orEmpty(),
-                                                    config = config,
-                                                    albumBitmap = albumBitmap,
-                                                    albumPrimary = albumColors.first,
-                                                    albumSecondary = albumColors.second,
-                                                    activeLine = lyricsState.lyrics.lines.getOrNull(activeIdx),
-                                                    allLines = lyricsState.lyrics.lines,
-                                                    playback = playback,
-                                                    syncOffsetMs = lyricsState.syncOffsetMs,
-                                                    isSyncedLyrics = lyricsState.lyrics.isSynced,
-                                                    onUpdatePosition = onSetBigLyricPosition,
                                                     onDoubleTapLyric = {
                                                         val adv = currentCycleLyric()
                                                         bigLyricBannerLabel = adv.feedbackLabel

@@ -614,7 +614,7 @@ class ExampleUnitTest {
     @Test
     fun modernKineticEngineIsDefaultAndCyclesStylesAndModesCleanly() {
         val cfg = VisualizerConfig()
-        assertEquals(LyricEngineStyle.MODERN, cfg.lyricEngineStyle)
+        assertEquals(LyricEngineStyle.KINETIC, cfg.lyricEngineStyle)
         assertEquals(ModernLyricAnimationStyle.CINEMATIC, cfg.modernLyricAnimationStyle)
         assertEquals(ModernLyricWordMode.WORD_BY_WORD, cfg.modernLyricWordMode)
         assertEquals(ModernLyricWordMode.LINE_BY_LINE, cfg.classicWordMode)
@@ -650,9 +650,9 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun doubleTapLyricAdvancesAllClassicThenAllModernThenSingleKineticThenWraps() {
+    fun doubleTapLyricAdvancesThroughKineticAndAllRecentPresetsThenWraps() {
         var cfg = VisualizerConfig(
-            lyricEngineStyle = LyricEngineStyle.CLASSIC,
+            lyricEngineStyle = LyricEngineStyle.KINETIC,
             bigLyricAnimation = BigLyricAnimation.SCROLL_UP,
             modernLyricAnimationStyle = ModernLyricAnimationStyle.PIXELATE
         )
@@ -666,43 +666,11 @@ class ExampleUnitTest {
             return adv
         }
 
-        // Classic: 5 advances through remaining Classic animations, then 6th moves to Modern CINEMATIC
-        val expectedClassicAnims = listOf(
-            BigLyricAnimation.TOP_ZOOM_SCROLL,
-            BigLyricAnimation.FLY_IN_OUT,
-            BigLyricAnimation.ROTATE,
-            BigLyricAnimation.DISTORTION,
-            BigLyricAnimation.BOUNCE
-        )
-        expectedClassicAnims.forEach { expected ->
+        val expectedOrder = LyricEngineStyle.extendedPresets + LyricEngineStyle.KINETIC
+        expectedOrder.forEach { expected ->
             val adv = step()
-            assertEquals(LyricEngineStyle.CLASSIC, adv.engineStyle)
-            assertEquals(expected, adv.bigLyricAnimation)
+            assertEquals(expected, adv.engineStyle)
         }
-
-        val intoModern = step()
-        assertEquals(LyricEngineStyle.MODERN, intoModern.engineStyle)
-        assertEquals(ModernLyricAnimationStyle.CINEMATIC, intoModern.modernLyricAnimationStyle)
-
-        // Modern: 3 advances through remaining Modern styles, then 4th moves to Kinetic
-        val expectedModernStyles = listOf(
-            ModernLyricAnimationStyle.FLOW,
-            ModernLyricAnimationStyle.PIXELATE,
-            ModernLyricAnimationStyle.MINIMAL
-        )
-        expectedModernStyles.forEach { expected ->
-            val adv = step()
-            assertEquals(LyricEngineStyle.MODERN, adv.engineStyle)
-            assertEquals(expected, adv.modernLyricAnimationStyle)
-        }
-
-        val intoKinetic = step()
-        assertEquals(LyricEngineStyle.KINETIC, intoKinetic.engineStyle)
-
-        // Kinetic: acts as a single style -> 1 double tap wraps back to Classic SCROLL_UP
-        val backToClassic = step()
-        assertEquals(LyricEngineStyle.CLASSIC, backToClassic.engineStyle)
-        assertEquals(BigLyricAnimation.SCROLL_UP, backToClassic.bigLyricAnimation)
     }
 
     @Test
@@ -830,8 +798,6 @@ class ExampleUnitTest {
         val cfg = VisualizerConfig()
         assertEquals(
             listOf(
-                LyricEngineStyle.MODERN,
-                LyricEngineStyle.CLASSIC,
                 LyricEngineStyle.KINETIC,
                 LyricEngineStyle.KARAOKE_FLOW,
                 LyricEngineStyle.KINETIC_CINEMA,

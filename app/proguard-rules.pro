@@ -42,7 +42,12 @@
 # ZXing QR code generation
 -keep class com.google.zxing.** { *; }
 
-# Ktor / Coroutines / OkHttp optional JVM warnings
+# Ktor / WebSockets / Coroutines / OkHttp / Okio (required for R8 release builds)
+-keep class io.ktor.** { *; }
+-keep class kotlin.reflect.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
 -dontwarn io.ktor.**
 -dontwarn org.slf4j.**
 -dontwarn javax.naming.**
@@ -52,4 +57,5 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
-
+-dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
