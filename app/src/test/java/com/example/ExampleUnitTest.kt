@@ -82,7 +82,6 @@ import com.example.ui.visualizer.FireSmokeParams
 import com.example.ui.visualizer.FireSparkSystem
 import com.example.ui.visualizer.FixedTimestepStepper
 import com.example.ui.visualizer.FluidSolverMode
-import com.example.ui.visualizer.GaussianSplatGenerator
 import com.example.ui.visualizer.GlCapabilities
 import com.example.ui.visualizer.GlEngineRouting
 import com.example.ui.visualizer.GravityCalibrationMath
@@ -119,23 +118,22 @@ class ExampleUnitTest {
     @Test
     fun visualizerCollectionHas21UniqueStylesAndFavoritesFilteringWorks() {
         val styles = VisualizerStyle.entries
-        assertEquals(26, styles.size)
-        assertEquals(26, styles.map { it.index }.distinct().size)
+        assertEquals(25, styles.size)
+        assertEquals(25, styles.map { it.index }.distinct().size)
         assertEquals(VisualizerStyle.STEREO_LED_VERTICAL, styles[11])
         assertEquals(VisualizerStyle.STEREO_LED_HORIZONTAL, styles[12])
         assertEquals(VisualizerStyle.VFD_STEREO_VU, styles[13])
         assertEquals(VisualizerStyle.GOLD_WATTS_VU, styles[14])
         assertEquals(VisualizerStyle.VIDEO_BACKGROUND, styles[15])
         assertEquals(VisualizerStyle.DEPTH_STAGE, styles[16])
-        assertEquals(VisualizerStyle.GAUSSIAN_3D_SPLAT, styles[17])
-        assertEquals(VisualizerStyle.STEREO_NEON_DOTS, styles[18])
-        assertEquals(VisualizerStyle.STEREO_VFD_TAPE, styles[19])
-        assertEquals(VisualizerStyle.SAPPHIRE_WISP, styles[20])
-        assertEquals(VisualizerStyle.BLUE_SHIFT_CAPSULES, styles[21])
-        assertEquals(VisualizerStyle.ELECTRIC_PLANET, styles[22])
-        assertEquals(VisualizerStyle.CYBER_SANTA, styles[23])
-        assertEquals(VisualizerStyle.STAR_TUNNEL, styles[24])
-        assertEquals(VisualizerStyle.CRIMSON_STORM, styles[25])
+        assertEquals(VisualizerStyle.STEREO_NEON_DOTS, styles[17])
+        assertEquals(VisualizerStyle.STEREO_VFD_TAPE, styles[18])
+        assertEquals(VisualizerStyle.SAPPHIRE_WISP, styles[19])
+        assertEquals(VisualizerStyle.BLUE_SHIFT_CAPSULES, styles[20])
+        assertEquals(VisualizerStyle.ELECTRIC_PLANET, styles[21])
+        assertEquals(VisualizerStyle.CYBER_SANTA, styles[22])
+        assertEquals(VisualizerStyle.STAR_TUNNEL, styles[23])
+        assertEquals(VisualizerStyle.CRIMSON_STORM, styles[24])
         assertEquals(22, VisualizerStyle.SAPPHIRE_WISP.index)
         assertEquals(23, VisualizerStyle.BLUE_SHIFT_CAPSULES.index)
         assertEquals(24, VisualizerStyle.ELECTRIC_PLANET.index)
@@ -157,9 +155,9 @@ class ExampleUnitTest {
         assertTrue(VisualizerStyle.STEREO_VFD_TAPE.supportsAlbumArtBackdrop)
         assertTrue(VisualizerStyle.VIDEO_BACKGROUND.isVideoBackground)
         assertTrue(VisualizerStyle.DEPTH_STAGE.isDepthStage)
-        assertTrue(VisualizerStyle.GAUSSIAN_3D_SPLAT.isGaussianSplat)
 
         val removedNames = setOf(
+            "GAUSSIAN_3D_SPLAT",
             "STEREO_CONSOLE_GREEN",
             "STORM_VIOLET_ROSE",
             "STORM_CYBER_BLUE",
@@ -181,13 +179,13 @@ class ExampleUnitTest {
         assertTrue(styles.none { it.name in removedNames })
 
         val cfgAll = VisualizerConfig(favoriteStyleIndices = setOf(2, 5, 14, 16, 20), favoritesOnlyMode = false)
-        assertEquals(26, cfgAll.displayableStyles().size)
+        assertEquals(25, cfgAll.displayableStyles().size)
 
         val cfgFavOnly = cfgAll.copy(favoritesOnlyMode = true)
         assertEquals(listOf(2, 5, 14, 16), cfgFavOnly.displayableStyles().map { it.index })
 
         val cfgEmptyFavFallback = VisualizerConfig(favoriteStyleIndices = emptySet(), favoritesOnlyMode = true)
-        assertEquals(26, cfgEmptyFavFallback.displayableStyles().size)
+        assertEquals(25, cfgEmptyFavFallback.displayableStyles().size)
     }
 
     @Test
@@ -1566,8 +1564,8 @@ class ExampleUnitTest {
 
         val defaults = VisualizerConfig()
         assertTrue(defaults.playerMenuGlassEnabled)
-        assertTrue(defaults.stereo3dDepthEnabled)
-        assertEquals(1.0f, defaults.gaussianSplatDensity, 0.001f)
+        assertFalse(defaults.stereo3dDepthEnabled)
+        assertFalse(defaults.tiltEnabled)
 
         // All non-video styles default to OpenGL ES 3.0+ when OPENGL engine mode is selected
         for (style in VisualizerStyle.entries) {
@@ -1584,9 +1582,6 @@ class ExampleUnitTest {
         val depthStd = VisualizerConfig(styleIndex = VisualizerStyle.DEPTH_STAGE.index, renderEngineMode = RenderEngineMode.STANDARD)
         assertEquals(RenderEngineMode.OPENGL, GlEngineRouting.resolveEffectiveEngine(depthStd, glStartupFailed = false))
         assertEquals(RenderEngineMode.STANDARD, GlEngineRouting.resolveEffectiveEngine(depthStd, glStartupFailed = true))
-
-        val splatStd = VisualizerConfig(styleIndex = VisualizerStyle.GAUSSIAN_3D_SPLAT.index, renderEngineMode = RenderEngineMode.STANDARD)
-        assertEquals(RenderEngineMode.OPENGL, GlEngineRouting.resolveEffectiveEngine(splatStd, glStartupFailed = false))
 
         // Capability struct reports ES 3.x & compute capability accurately
         val es30 = GlCapabilities(esMajor = 3, esMinor = 0, hasEs3 = true, hasCompute = false)
@@ -1610,7 +1605,6 @@ class ExampleUnitTest {
     fun stereo3dTiltNeedleShadowsUncroppedArtworkAndCapabilityFlagsWork() {
         // Style capability flags drive clean contextual menus
         assertFalse(VisualizerStyle.DEPTH_STAGE.supportsGlowBlur)
-        assertFalse(VisualizerStyle.GAUSSIAN_3D_SPLAT.supportsGlowBlur)
         assertTrue(VisualizerStyle.VFD_STEREO_VU.supportsAlbumArtBackdrop)
         assertTrue(VisualizerStyle.GOLD_WATTS_VU.supportsAlbumArtBackdrop)
         assertTrue(VisualizerStyle.CLASSIC_BARS.supportsFrequencyTilt)
@@ -1666,61 +1660,19 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun gaussianSplatGeneratorCreatesBucketSorted50kCloud() {
-        val side = 32
-        val total = side * side
-        val luma = FloatArray(total) { idx ->
-            val x = (idx % side) / (side - 1f)
-            val y = (idx / side) / (side - 1f)
-            (0.2f + 0.6f * x * y).coerceIn(0f, 1f)
+    fun bpmEstimatorLocksOnto120BpmSteadyPulse() {
+        val estimator = com.example.audio.BpmEstimator()
+        var lastBpm = 0f
+        var sawPulse = false
+        for (i in 0..300) {
+            val tMs = i * 20L
+            val isKick = (tMs % 500L == 0L)
+            val snap = estimator.update(nowMs = tMs, isOnset = isKick, signalEnergy = if (isKick) 0.8f else 0.25f)
+            lastBpm = snap.estimatedBpm
+            if (snap.bpmPulse > 0.5f) sawPulse = true
         }
-        val rgb = FloatArray(total * 3) { idx ->
-            luma[idx / 3]
-        }
-
-        val cloud = GaussianSplatGenerator.generateFromField(
-            rgb = rgb,
-            luma = luma,
-            fieldSide = side,
-            artworkAspect = 1.25f,
-            splatCount = GaussianSplatGenerator.DEFAULT_SPLAT_COUNT
-        )
-        assertEquals(50_000, cloud.splatCount)
-        assertEquals(GaussianSplatGenerator.FLOATS_PER_SPLAT, cloud.floatsPerSplat)
-        assertEquals(50_000 * GaussianSplatGenerator.FLOATS_PER_SPLAT, cloud.floats.size)
-        assertEquals(1.25f, cloud.artworkAspect, 0.001f)
-
-        // Verify bucket-sorted depth order (non-decreasing depth bucket progression across quarters)
-        val stride = cloud.floatsPerSplat
-        val firstDepth = cloud.floats[2]
-        val midDepth = cloud.floats[(cloud.splatCount / 2) * stride + 2]
-        val lastDepth = cloud.floats[(cloud.splatCount - 1) * stride + 2]
-        assertTrue("Expected sorted depth progression $firstDepth <= $midDepth <= $lastDepth", firstDepth <= midDepth + 0.02f && midDepth <= lastDepth + 0.02f)
-
-        val directBuf = GaussianSplatGenerator.toDirectFloatBuffer(cloud)
-        assertEquals(cloud.floats.size, directBuf.remaining())
-
-        // Outer border pixels attenuate 3D extrusion depth smoothly relative to center without harsh zero-pinch distortion
-        var edgeDepthSum = 0f
-        var edgeCount = 0
-        var centerDepthSum = 0f
-        var centerCount = 0
-        for (i in 0 until cloud.splatCount) {
-            val nx = cloud.floats[i * stride]
-            val ny = cloud.floats[i * stride + 1]
-            val d = cloud.floats[i * stride + 2]
-            if (kotlin.math.abs(nx) > 0.96f || kotlin.math.abs(ny) > 0.96f) {
-                edgeDepthSum += d
-                edgeCount++
-            } else if (kotlin.math.abs(nx) < 0.25f && kotlin.math.abs(ny) < 0.25f) {
-                centerDepthSum += d
-                centerCount++
-            }
-        }
-        assertTrue(edgeCount > 100 && centerCount > 100)
-        val edgeAvg = edgeDepthSum / edgeCount
-        val centerAvg = centerDepthSum / centerCount
-        assertTrue("Edge 3D depth ($edgeAvg) should taper smoothly below center ($centerAvg)", edgeAvg < centerAvg * 0.85f)
+        assertTrue("Expected estimated BPM near 120, got $lastBpm", lastBpm in 115f..125f)
+        assertTrue("Expected BPM pulse to trigger", sawPulse)
     }
 
     @Test
@@ -2281,34 +2233,6 @@ class ExampleUnitTest {
             measureWordWidth = { w, sp -> w.length * sp * 0.58f }
         )
         assertTrue("Multi-line text fitter stays readable >= 20sp ($multiLineTextSp)", multiLineTextSp >= 20f)
-    }
-
-    @Test
-    fun gaussianSmoothDepthRemovesStepCliffsWhilePreservingRelief() {
-        val side = 48
-        // Sharp synthetic step edge in luma (0 vs 1): smooth depth estimator must avoid harsh vertical cliffs
-        val luma = FloatArray(side * side) { idx ->
-            val x = idx % side
-            val y = idx / side
-            if (x in 16..31 && y in 16..31) 1.0f else 0.0f
-        }
-        val smoothDepth = GaussianSplatGenerator.estimateSmoothGaussianDepth(luma, side)
-        assertEquals(side * side, smoothDepth.size)
-
-        var maxAdjacentDelta = 0f
-        for (y in 1 until side - 1) {
-            for (x in 1 until side - 1) {
-                val c = smoothDepth[y * side + x]
-                val right = smoothDepth[y * side + (x + 1)]
-                val down = smoothDepth[(y + 1) * side + x]
-                maxAdjacentDelta = max(maxAdjacentDelta, kotlin.math.abs(c - right))
-                maxAdjacentDelta = max(maxAdjacentDelta, kotlin.math.abs(c - down))
-            }
-        }
-        assertTrue("Smooth Gaussian depth prevents sharp Z tearing cliffs ($maxAdjacentDelta)", maxAdjacentDelta < 0.14f)
-        val centerDepth = smoothDepth[(side / 2) * side + (side / 2)]
-        val outerDepth = smoothDepth[2 * side + 2]
-        assertTrue("Center foreground relief remains ahead of dark outer background ($centerDepth > $outerDepth)", centerDepth > outerDepth + 0.10f)
     }
 
     @Test

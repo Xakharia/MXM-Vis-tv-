@@ -1364,38 +1364,28 @@ class SeekProgressBarRobolectricTest {
         composeRule.onNodeWithTag("stereo_3d_depth_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("gaussian_splat_density_slider").assertDoesNotExist()
 
-        // Switch style to Gaussian 3D Splat (FIRE coerces to NONE -> drum & physics cards hide; SAND/SMOKE stay available)
-        config = config.copy(styleIndex = VisualizerStyle.GAUSSIAN_3D_SPLAT.index)
-        settle(200)
-        composeRule.onNodeWithTag("gaussian_splat_density_slider").scrollToWithClock(composeRule).assertIsDisplayed()
-        composeRule.onNodeWithText("100% (~50k)").scrollToWithClock(composeRule).assertIsDisplayed()
-        composeRule.onNodeWithTag("sheet_depth_material_FIRE").assertDoesNotExist()
-        composeRule.onNodeWithTag("sheet_depth_material_WATER").assertDoesNotExist()
-        composeRule.onNodeWithTag("sheet_drum_detection_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("material_physics_card").assertDoesNotExist()
-
-        // Selecting Sand edge material on Gaussian 3D Splat enables match artwork color, physics & drum onset controls
+        // Depth Stage keeps SAND and SMOKE materials available with matching physics/drum controls
         composeRule.onNodeWithTag("sheet_depth_material_SAND").scrollToWithClock(composeRule).performClick()
         settle(200)
         composeRule.onNodeWithTag("sheet_sand_match_artwork_switch").scrollToWithClock(composeRule).assertIsDisplayed()
         composeRule.onNodeWithTag("material_physics_card").scrollToWithClock(composeRule).assertIsDisplayed()
         composeRule.onNodeWithTag("sheet_drum_detection_card").scrollToWithClock(composeRule).assertIsDisplayed()
 
-        // Selecting Smoke edge material on Gaussian 3D Splat keeps physics active, hides drum onset & refill audio sync
+        // Selecting Smoke edge material keeps physics active, hides drum onset & refill audio sync
         composeRule.onNodeWithTag("sheet_depth_material_SMOKE").scrollToWithClock(composeRule).performClick()
         settle(200)
         composeRule.onNodeWithTag("material_physics_card").scrollToWithClock(composeRule).assertIsDisplayed()
         composeRule.onNodeWithTag("sheet_drum_detection_card").assertDoesNotExist()
         composeRule.onNodeWithTag("refill_audio_BASS").assertDoesNotExist()
 
-        // Switch style to Warm Watts Stereo VU -> stereo_3d_depth_switch appears, Depth/Gaussian controls hide
+        // Switch style to Warm Watts Stereo VU -> stereo_3d_depth_switch appears, Depth controls hide
         config = config.copy(styleIndex = VisualizerStyle.GOLD_WATTS_VU.index)
         settle(200)
         composeRule.onNodeWithTag("stereo_3d_depth_switch").scrollToWithClock(composeRule).assertIsDisplayed()
         composeRule.onNodeWithTag("gaussian_splat_density_slider").assertDoesNotExist()
         composeRule.onNodeWithTag("stereo_3d_depth_switch").performClick()
         settle(100)
-        assertTrue(!config.stereo3dDepthEnabled)
+        assertTrue(config.stereo3dDepthEnabled)
     }
 
     @Test

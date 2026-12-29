@@ -430,7 +430,10 @@ fun TvHostApp(
         }
     }
 
-    CompositionLocalProvider(com.example.ui.components.LocalGlassStyleConfig provides tvGlassConfig) {
+    CompositionLocalProvider(
+        com.example.ui.components.LocalGlassStyleConfig provides tvGlassConfig,
+        com.example.ui.visualizer.LocalAppTiltEnabled provides (stageConfig.tiltEnabled && tvUi.tvProfile.tiltEnabled)
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()

@@ -566,6 +566,8 @@ private class UnifiedGlRenderThread(
         val kickRingRLoc = GLES20.glGetUniformLocation(programId, "uKickRingR")
         val kickRingALoc = GLES20.glGetUniformLocation(programId, "uKickRingA")
         val kickReactLoc = GLES20.glGetUniformLocation(programId, "uKickReact")
+        val wallTimeLoc = GLES20.glGetUniformLocation(programId, "uWallTimeSec")
+        val artRectLoc = GLES20.glGetUniformLocation(programId, "uArtRect")
     }
 
     private val stagePrograms = HashMap<Int, StageShaderProgram>()
@@ -1034,7 +1036,7 @@ private class UnifiedGlRenderThread(
             peaks[i] = if (v >= peaks[i]) v else (peaks[i] - 0.012f).coerceAtLeast(v)
         }
 
-        val tiltAllowed = !snap.isTvHost || snap.tvProfile.tiltEnabled
+        val tiltAllowed = snap.config.tiltEnabled && (!snap.isTvHost || snap.tvProfile.tiltEnabled)
         val depth3dAllowed = !snap.isTvHost || snap.tvProfile.depth3dEnabled
         val calGrav = if (tiltAllowed) gravityProvider() else CalibratedGravity()
         val tiltMovementAmount = if (!tiltAllowed) {
@@ -1108,7 +1110,9 @@ private class UnifiedGlRenderThread(
             style == VisualizerStyle.STEREO_LED_VERTICAL ||
             style == VisualizerStyle.STEREO_LED_HORIZONTAL ||
             style == VisualizerStyle.STEREO_VFD_TAPE ||
-            style == VisualizerStyle.WINAMP_PEAK
+            style == VisualizerStyle.WINAMP_PEAK ||
+            (style == VisualizerStyle.ELECTRIC_PLANET && h > w) ||
+            (style == VisualizerStyle.BLUE_SHIFT_CAPSULES && w > h * 1.02f)
         val isCenteredArtStyle = isSplitVu || isFramedArtStyle || isOrbitLayeredArtStyle
         val artAlpha = snap.config.effectiveAlbumArtVisibility
 
@@ -1141,6 +1145,22 @@ private class UnifiedGlRenderThread(
             }
         }
 
+        val activeArtAspect = if (hasAlbumTexture) {
+            albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
+        } else {
+            prevAlbumTexWidth.toFloat() / prevAlbumTexHeight.toFloat().coerceAtLeast(1f)
+        }
+        val activeArtRect = when {
+            style == VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), activeArtAspect)
+            style == VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(w.toFloat(), h.toFloat(), activeArtAspect)
+            style == VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(w.toFloat(), h.toFloat(), activeArtAspect)
+            style == VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(w.toFloat(), h.toFloat(), activeArtAspect)
+            style == VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(w.toFloat(), h.toFloat(), activeArtAspect)
+            style == VisualizerStyle.ELECTRIC_PLANET -> computeElectricPlanetArtRect(w.toFloat(), h.toFloat(), activeArtAspect)
+            style == VisualizerStyle.BLUE_SHIFT_CAPSULES -> computeBlueShiftArtRect(w.toFloat(), h.toFloat(), activeArtAspect)
+            else -> fitRectCenteredInBox(0f, 0f, w.toFloat(), h.toFloat(), activeArtAspect)
+        }
+
         if (!isCenteredArtStyle && artAlpha > 0.005f && (hasAlbumTexture || isCrossfadingArt)) {
             if (isCrossfadingArt) {
                 val prevAspect = prevAlbumTexWidth.toFloat() / prevAlbumTexHeight.toFloat().coerceAtLeast(1f)
@@ -1154,20 +1174,7 @@ private class UnifiedGlRenderThread(
                 blitSingleArtTexture(albumTextureId, currRect, currA)
             }
         } else if (isFramedArtStyle && artAlpha > 0.005f && (hasAlbumTexture || isCrossfadingArt)) {
-            val activeAspect = if (hasAlbumTexture) {
-                albumTexWidth.toFloat() / albumTexHeight.toFloat().coerceAtLeast(1f)
-            } else {
-                prevAlbumTexWidth.toFloat() / prevAlbumTexHeight.toFloat().coerceAtLeast(1f)
-            }
-            val centerRect = when (style) {
-                VisualizerStyle.STEREO_NEON_DOTS -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), activeAspect)
-                VisualizerStyle.STEREO_LED_VERTICAL -> computeStereoVertArtRect(w.toFloat(), h.toFloat(), activeAspect)
-                VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(w.toFloat(), h.toFloat(), activeAspect)
-                VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(w.toFloat(), h.toFloat(), activeAspect)
-                VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(w.toFloat(), h.toFloat(), activeAspect)
-                else -> computeNeonDotsArtRect(w.toFloat(), h.toFloat(), activeAspect)
-            }
-            drawPositionedAlbumArt(centerRect, artAlpha)
+            drawPositionedAlbumArt(activeArtRect, artAlpha)
         }
 
         val stereo3d = style.isStereoMeter && snap.config.stereo3dDepthEnabled && tiltAllowed && depth3dAllowed
@@ -1215,7 +1222,13 @@ private class UnifiedGlRenderThread(
                 crtKickRingState.step(audioFrame.kick, audioFrame.kickCount, dtSec)
             }
             if (style.index in 23..27) {
-                kickReactorState.step(audioFrame.kick, audioFrame.kickCount, dtSec)
+                kickReactorState.step(
+                    kickStrength = audioFrame.kick,
+                    rawKickCount = audioFrame.kickCount,
+                    dtSec = dtSec,
+                    bpmPulse = audioFrame.bpmPulse,
+                    estimatedBpm = audioFrame.estimatedBpm
+                )
             }
 
             val stageProg = getOrCompileStageProgram(style.index) ?: return
@@ -1304,6 +1317,17 @@ private class UnifiedGlRenderThread(
                         kickReactorState.kickStep.toFloat(),
                         kickReactorState.warpOffset
                     )
+                }
+                if (stageProg.wallTimeLoc >= 0) {
+                    val wallSec = ((System.nanoTime() / 1_000_000_000.0) % 3600.0).toFloat()
+                    GLES20.glUniform1f(stageProg.wallTimeLoc, wallSec)
+                }
+                if (stageProg.artRectLoc >= 0) {
+                    val u0 = (activeArtRect.left / w.toFloat()).coerceIn(0f, 1f)
+                    val u1 = (activeArtRect.right / w.toFloat()).coerceIn(u0 + 0.01f, 1f)
+                    val v0 = (1f - activeArtRect.bottom / h.toFloat()).coerceIn(0f, 1f)
+                    val v1 = (1f - activeArtRect.top / h.toFloat()).coerceIn(v0 + 0.01f, 1f)
+                    GLES20.glUniform4f(stageProg.artRectLoc, u0, v0, u1, v1)
                 }
             }
 

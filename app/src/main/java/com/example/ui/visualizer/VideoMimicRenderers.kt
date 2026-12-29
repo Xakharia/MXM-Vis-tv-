@@ -51,9 +51,20 @@ class KickReactorState {
     val lightingMode: Int
         get() = Math.floorMod(kickStepInternal, 4)
 
-    fun step(kickStrength: Float, rawKickCount: Int, dtSec: Float) {
+    private var prevBpmPulse: Float = 0f
+
+    fun step(
+        kickStrength: Float,
+        rawKickCount: Int,
+        dtSec: Float,
+        bpmPulse: Float = 0f,
+        estimatedBpm: Float = 0f
+    ) {
         val dt = dtSec.coerceIn(0.001f, 0.1f)
         val clampedKick = kickStrength.coerceIn(0f, 1f)
+        val bpmDrive = if (estimatedBpm >= 60f) bpmPulse.coerceIn(0f, 1f) else 0f
+        val bpmBeatCross = bpmDrive > 0.85f && prevBpmPulse <= 0.85f
+        prevBpmPulse = bpmDrive
 
         val newCountKick = lastRawKickCount >= 0 && rawKickCount > lastRawKickCount
         if (lastRawKickCount < 0) {
@@ -73,8 +84,13 @@ class KickReactorState {
             shiftTarget = if ((kickStepInternal and 1) == 1) 1f else 0f
             kickPulse = maxOf(kickPulse, clampedKick)
             warpOffset = (warpOffset + 0.25f) % 1000f
+        } else if (bpmBeatCross && kickPulse < 0.45f) {
+            // Keep reactions steady and rhythmic via estimated BPM when transient hits are soft
+            kickPulse = maxOf(kickPulse, bpmDrive * 0.76f)
+            warpOffset = (warpOffset + 0.18f) % 1000f
         } else {
-            kickPulse = maxOf(clampedKick * 0.9f, kickPulse * exp(-dt * 4.2f))
+            val blendedFloor = maxOf(clampedKick * 0.9f, bpmDrive * 0.52f)
+            kickPulse = maxOf(blendedFloor, kickPulse * exp(-dt * 4.2f))
         }
 
         val shiftFollow = 1f - exp(-dt * 5.8f)
@@ -89,6 +105,7 @@ class KickReactorState {
         kickPulse = 0f
         kickShift = 0f
         warpOffset = 0f
+        prevBpmPulse = 0f
     }
 }
 
@@ -98,102 +115,190 @@ private fun hashFloat(seed: Int): Float {
     return ((x xor (x shr 16)) and 0x7FFFFFFF).toFloat() / 2147483647f
 }
 
+private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0).coerceAtLeast(1e-5f)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+private fun currentWallTimeSec(): Float {
+    return ((System.nanoTime() / 1_000_000_000.0) % 3600.0).toFloat()
+}
+
+private fun scaleBrightness(c: Color, factor: Float): Color {
+    return Color(
+        red = (c.red * factor).coerceIn(0f, 1f),
+        green = (c.green * factor).coerceIn(0f, 1f),
+        blue = (c.blue * factor).coerceIn(0f, 1f),
+        alpha = c.alpha
+    )
+}
+
+/**
+ * 10-second-per-stop color loop for Volt Planet:
+ * original electric blue -> orange -> red -> green -> back to original.
+ */
+private fun voltPlanetLoopColor(wallTimeSec: Float): Color {
+    val origBlue = Color(0xFF1A7AFF)
+    val orange = Color(0xFFFF7A14)
+    val red = Color(0xFFFF1E2D)
+    val green = Color(0xFF18E66B)
+    val cyc = (wallTimeSec % 40f) / 10f
+    val idx = floor(cyc).toInt().coerceIn(0, 3)
+    val blend = smoothStep(0.65f, 1.0f, cyc - idx)
+    return when (idx) {
+        0 -> lerp(origBlue, orange, blend)
+        1 -> lerp(orange, red, blend)
+        2 -> lerp(red, green, blend)
+        else -> lerp(green, origBlue, blend)
+    }
+}
+
+/**
+ * Smooth 5-color loop for Crimson Storm:
+ * original crimson/rose -> blue -> red -> gold -> orange -> back to original.
+ */
+private fun crimsonStormLoopColor(wallTimeSec: Float): Triple<Color, Color, Color> {
+    val origDeep = Color(0xFF18040B)
+    val origMid = Color(0xFF561028)
+    val origRim = Color(0xFFA8364C)
+    val stops = arrayOf(
+        Triple(origDeep, origMid, origRim),
+        Triple(Color(0xFF040B1F), Color(0xFF0C2E78), Color(0xFF2E88FF)), // blue
+        Triple(Color(0xFF1D0202), Color(0xFF700808), Color(0xFFFF2424)), // red
+        Triple(Color(0xFF1C1404), Color(0xFF6E500A), Color(0xFFFFC936)), // gold
+        Triple(Color(0xFF1D0A02), Color(0xFF783008), Color(0xFFFF7A1E))  // orange
+    )
+    val cyc = (wallTimeSec % 40f) / 8f
+    val idx = floor(cyc).toInt().coerceIn(0, 4)
+    val nextIdx = (idx + 1) % 5
+    val blend = smoothStep(0.45f, 1.0f, cyc - idx)
+    val a = stops[idx]
+    val b = stops[nextIdx]
+    return Triple(
+        lerp(a.first, b.first, blend),
+        lerp(a.second, b.second, blend),
+        lerp(a.third, b.third, blend)
+    )
+}
+
 /**
  * Video 1: Blue Shift Gradients / Displacement VIII
- * 76 overlapping translucent frosted-glass capsule pills on pure black.
- * Kicks toggle the entire cluster between magenta-violet and electric cobalt-blue,
- * flare bright specular pill rims, and push vertical displacement outward.
+ * Static translucent frosted-glass capsule pills on pure black.
+ * Reacts strictly via color shift and light/rim flares (no motion/drift), rendered 50% darker,
+ * and split onto the left & right sides of the album art in landscape mode without overlapping.
  */
 internal fun DrawScope.drawBlueShiftCapsules(
     frame: AudioAnalysisFrame,
     phase: Float,
     intensity: Float,
-    reactor: KickReactorState
+    reactor: KickReactorState,
+    artAspect: Float = 1f
 ) {
     val w = size.width
     val h = size.height
     drawRect(color = Color.Black)
 
-    val cx = w * 0.5f
-    val cy = h * 0.5f
-    val clusterRx = min(w * 0.36f, h * 0.28f)
-    val clusterRy = h * 0.42f
-    val vocalBlue = ((frame.mid * 0.7f + frame.bass * 0.2f) > 0.55f)
+    val isLandscape = w > h * 1.02f
+    val artRect = if (isLandscape) computeBlueShiftArtRect(w, h, artAspect) else Rect(0f, 0f, w, h)
+    val vocalBlue = ((frame.mid * 0.7f + frame.vocal * 0.5f + frame.bass * 0.2f) > 0.52f)
     val blueMix = (reactor.kickShift * 0.85f + if (vocalBlue) 0.25f else 0f).coerceIn(0f, 1f)
-    val kickPush = reactor.kickPulse * intensity.coerceIn(0.4f, 1.8f)
     val spec = frame.spectrum
+    val inten = intensity.coerceIn(0.4f, 1.8f)
 
-    val violetCore = Color(0xFF8B2CFF)
-    val magentaEdge = Color(0xFFFF3DA8)
-    val blueCore = Color(0xFF1A6BFF)
-    val cyanEdge = Color(0xFF42DCFF)
+    // 50% darker base palette
+    val violetCore = scaleBrightness(Color(0xFF8B2CFF), 0.5f)
+    val magentaEdge = scaleBrightness(Color(0xFFFF3DA8), 0.5f)
+    val blueCore = scaleBrightness(Color(0xFF1A6BFF), 0.5f)
+    val cyanEdge = scaleBrightness(Color(0xFF42DCFF), 0.5f)
 
     val baseCore = lerp(violetCore, blueCore, blueMix)
     val baseEdge = lerp(magentaEdge, cyanEdge, blueMix)
+    val litWhite = scaleBrightness(Color.White, 0.5f)
 
-    for (i in 0 until 76) {
-        val u = hashFloat(i * 17 + 3) * 2f - 1f
-        val v = hashFloat(i * 31 + 11) * 2f - 1f
-        // Concentrate smoothly into an oval silhouette
-        val ovalScale = 1f / maxOf(1f, sqrt(u * u + v * v))
-        val nx = u * (0.45f + 0.55f * hashFloat(i * 43 + 7)) * ovalScale
-        val ny = v * (0.45f + 0.55f * hashFloat(i * 59 + 19)) * ovalScale
+    fun drawPillCluster(zoneLeft: Float, zoneRight: Float, startIdx: Int, endIdx: Int) {
+        val zoneW = (zoneRight - zoneLeft).coerceAtLeast(8f)
+        val cx = (zoneLeft + zoneRight) * 0.5f
+        val cy = h * 0.5f
+        val clusterRx = if (isLandscape) zoneW * 0.44f else min(w * 0.36f, h * 0.28f)
+        val clusterRy = h * 0.42f
 
-        val bandIdx = (i * spec.size / 76).coerceIn(0, (spec.size - 1).coerceAtLeast(0))
-        val bandEnergy = if (spec.isNotEmpty()) (spec[bandIdx] * intensity).coerceIn(0f, 1.4f) else 0.2f
-        val flareHash = sin(phase * (1.2f + hashFloat(i * 13) * 1.6f) + i * 1.7f + reactor.kickStep * 2.1f)
-        val isLit = (flareHash > 0.76f) || (i % 7 == (reactor.kickStep % 7) && reactor.kickPulse > 0.25f)
+        val clipSave = drawContext.canvas
+        clipSave.save()
+        clipSave.clipRect(zoneLeft, 0f, zoneRight, h)
 
-        val pillW = (clusterRx * (0.14f + 0.14f * hashFloat(i * 71 + 5))).coerceAtLeast(10f)
-        val pillH = (clusterRy * (0.20f + 0.28f * hashFloat(i * 97 + 13)) * (0.85f + bandEnergy * 0.35f + kickPush * 0.14f)).coerceAtLeast(24f)
+        for (i in startIdx until endIdx) {
+            val u = hashFloat(i * 17 + 3) * 2f - 1f
+            val v = hashFloat(i * 31 + 11) * 2f - 1f
+            val ovalScale = 1f / maxOf(1f, sqrt(u * u + v * v))
+            val nx = u * (0.45f + 0.55f * hashFloat(i * 43 + 7)) * ovalScale
+            val ny = v * (0.45f + 0.55f * hashFloat(i * 59 + 19)) * ovalScale
 
-        val dispY = sin(phase * 0.9f + i * 0.7f) * h * 0.018f * (1f + kickPush * 1.3f)
-        val px = cx + nx * clusterRx * (1f + kickPush * 0.08f) - pillW * 0.5f
-        val py = cy + ny * clusterRy * (1f + kickPush * 0.06f) + dispY - pillH * 0.5f
+            val bandIdx = (i * spec.size / 76).coerceIn(0, (spec.size - 1).coerceAtLeast(0))
+            val bandEnergy = if (spec.isNotEmpty()) (spec[bandIdx] * inten).coerceIn(0f, 1.4f) else 0.15f
+            val kickHit = reactor.kickPulse.coerceIn(0f, 1.2f)
+            val flareBoost = (bandEnergy * 0.72f + kickHit * if (i % 6 == (reactor.kickStep % 6)) 0.9f else 0.25f)
+            val isLit = flareBoost > 0.62f || frame.beatIntensity > 0.65f && (i % 5 == 0)
 
-        val tintShift = hashFloat(i * 23 + 29)
-        val fillCol = lerp(baseCore, baseEdge, tintShift * 0.7f + (if (isLit) 0.3f else 0f))
-        val fillAlpha = (0.10f + bandEnergy * 0.18f + (if (isLit) 0.20f else 0f)).coerceIn(0.06f, 0.58f)
+            // Fixed geometry: zero drift, zero scaling/position movement
+            val pillW = (clusterRx * (0.20f + 0.18f * hashFloat(i * 71 + 5))).coerceAtLeast(8f)
+            val pillH = (clusterRy * (0.20f + 0.26f * hashFloat(i * 97 + 13))).coerceAtLeast(22f)
+            val px = cx + nx * clusterRx - pillW * 0.5f
+            val py = cy + ny * clusterRy - pillH * 0.5f
 
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    fillCol.copy(alpha = fillAlpha * 1.15f),
-                    fillCol.copy(alpha = fillAlpha * 0.25f),
-                    fillCol.copy(alpha = fillAlpha * 0.85f)
+            val tintShift = hashFloat(i * 23 + 29)
+            val fillCol = lerp(baseCore, baseEdge, (tintShift * 0.7f + if (isLit) 0.3f else 0f).coerceIn(0f, 1f))
+            val fillAlpha = ((0.10f + bandEnergy * 0.20f + if (isLit) 0.18f else 0f) * 0.5f).coerceIn(0.03f, 0.34f)
+
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        fillCol.copy(alpha = (fillAlpha * 1.15f).coerceIn(0f, 1f)),
+                        fillCol.copy(alpha = fillAlpha * 0.25f),
+                        fillCol.copy(alpha = fillAlpha * 0.85f)
+                    ),
+                    startY = py,
+                    endY = py + pillH
                 ),
-                startY = py,
-                endY = py + pillH
-            ),
-            topLeft = Offset(px, py),
-            size = Size(pillW, pillH),
-            cornerRadius = CornerRadius(pillW * 0.5f, pillW * 0.5f)
-        )
+                topLeft = Offset(px, py),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(pillW * 0.5f, pillW * 0.5f)
+            )
 
-        val rimColor = if (isLit) lerp(baseEdge, Color.White, 0.55f + reactor.kickPulse * 0.35f) else baseEdge
-        val rimAlpha = (0.26f + bandEnergy * 0.35f + (if (isLit) 0.42f else 0f)).coerceIn(0.18f, 0.98f)
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    rimColor.copy(alpha = rimAlpha),
-                    baseCore.copy(alpha = rimAlpha * 0.25f),
-                    rimColor.copy(alpha = rimAlpha * 0.8f)
+            val rimColor = if (isLit) lerp(baseEdge, litWhite, (0.45f + kickHit * 0.4f).coerceIn(0f, 1f)) else baseEdge
+            val rimAlpha = ((0.28f + bandEnergy * 0.42f + if (isLit) 0.45f else 0f) * 0.5f).coerceIn(0.10f, 0.56f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        rimColor.copy(alpha = rimAlpha),
+                        baseCore.copy(alpha = rimAlpha * 0.25f),
+                        rimColor.copy(alpha = rimAlpha * 0.8f)
+                    ),
+                    startY = py,
+                    endY = py + pillH
                 ),
-                startY = py,
-                endY = py + pillH
-            ),
-            topLeft = Offset(px, py),
-            size = Size(pillW, pillH),
-            cornerRadius = CornerRadius(pillW * 0.5f, pillW * 0.5f),
-            style = Stroke(width = if (isLit) 2.2f else 1.2f)
-        )
+                topLeft = Offset(px, py),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(pillW * 0.5f, pillW * 0.5f),
+                style = Stroke(width = if (isLit) 2.0f else 1.2f)
+            )
+        }
+        clipSave.restore()
+    }
+
+    if (isLandscape) {
+        drawPillCluster(0f, artRect.left, 0, 38)
+        drawPillCluster(artRect.right, w, 38, 76)
+    } else {
+        drawPillCluster(0f, w, 0, 76)
     }
 }
 
 /**
  * Video 2: Electric Planet (Space)
- * Curved obsidian planet limb against pure black space with cyan atmospheric rim
- * and jagged electric-blue energy fissures surging outward on every kick.
+ * Curved obsidian planet limb against pure black space with atmospheric rim
+ * and jagged energy fissures surging on kicks. In portrait mode, renders strictly
+ * inside the bottom 50% of the screen (leaving top 50% for album art) and cycles
+ * palette every 10 seconds: original blue -> orange -> red -> green -> original.
  */
 internal fun DrawScope.drawElectricPlanet(
     frame: AudioAnalysisFrame,
@@ -205,30 +310,50 @@ internal fun DrawScope.drawElectricPlanet(
     val h = size.height
     drawRect(color = Color.Black)
 
-    val kick = reactor.kickPulse * intensity.coerceIn(0.4f, 1.8f)
-    val planetRadius = min(w, h) * (0.98f + kick * 0.035f)
-    val center = Offset(w * 0.92f, h * 0.50f)
+    val isPortrait = h > w
+    val topBound = if (isPortrait) h * 0.5f else 0f
+    val zoneH = h - topBound
+    val canvas = drawContext.canvas
+    canvas.save()
+    canvas.clipRect(0f, topBound, w, h)
 
-    // Subtle deep-space stars
+    val baseCol = voltPlanetLoopColor(currentWallTimeSec())
+    val highlightCol = lerp(baseCol, Color.White, 0.45f)
+    val deepCol = scaleBrightness(baseCol, 0.35f)
+    val bodyTint = lerp(Color(0xFF03050A), deepCol, 0.35f)
+
+    val kick = reactor.kickPulse * intensity.coerceIn(0.4f, 1.8f)
+    val planetRadius = if (isPortrait) {
+        min(w * 0.86f, zoneH * 1.18f) * (1f + kick * 0.03f)
+    } else {
+        min(w, h) * (0.98f + kick * 0.035f)
+    }
+    val center = if (isPortrait) {
+        Offset(w * 0.5f, h + planetRadius * 0.24f)
+    } else {
+        Offset(w * 0.92f, h * 0.50f)
+    }
+
+    // Subtle deep-space stars inside the planet half
     for (s in 0 until 45) {
         val sx = hashFloat(s * 37 + 1) * w
-        val sy = hashFloat(s * 53 + 7) * h
+        val sy = topBound + hashFloat(s * 53 + 7) * zoneH
         val twinkle = 0.25f + 0.55f * (0.5f + 0.5f * sin(phase * 1.4f + s * 2.1f))
         drawCircle(
-            color = Color(0xFFB5ECFF).copy(alpha = twinkle * 0.55f),
+            color = highlightCol.copy(alpha = twinkle * 0.50f),
             radius = 1.0f + hashFloat(s * 11) * 1.3f,
             center = Offset(sx, sy)
         )
     }
 
-    // Blazing cyan-blue atmospheric corona halo
+    // Blazing atmospheric corona halo
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 Color.Transparent,
-                Color(0xFF0A4BFF).copy(alpha = (0.36f + kick * 0.28f).coerceIn(0f, 0.78f)),
-                Color(0xFF56DCFF).copy(alpha = (0.68f + kick * 0.28f).coerceIn(0f, 0.98f)),
-                Color(0xFF0C5BFF).copy(alpha = 0.16f + kick * 0.12f),
+                baseCol.copy(alpha = (0.36f + kick * 0.28f).coerceIn(0f, 0.78f)),
+                highlightCol.copy(alpha = (0.64f + kick * 0.28f).coerceIn(0f, 0.95f)),
+                baseCol.copy(alpha = 0.16f + kick * 0.12f),
                 Color.Transparent
             ),
             center = center,
@@ -243,8 +368,8 @@ internal fun DrawScope.drawElectricPlanet(
         brush = Brush.radialGradient(
             colors = listOf(
                 Color(0xFF03050A),
-                Color(0xFF050B1C),
-                Color(0xFF0B245C)
+                Color(0xFF05080F),
+                bodyTint
             ),
             center = center,
             radius = planetRadius
@@ -255,8 +380,9 @@ internal fun DrawScope.drawElectricPlanet(
 
     // Electric tectonic lightning fissures across the visible curved hemisphere
     val shockRadius = (reactor.warpOffset * 0.45f) % 1f
+    val arcStart = if (isPortrait) PI.toFloat() * 1.12f else PI.toFloat() * 0.62f
     for (v in 0 until 9) {
-        val baseAngle = PI.toFloat() * (0.62f + v * 0.095f)
+        val baseAngle = arcStart + v * 0.095f * PI.toFloat()
         val path = Path()
         val steps = 16
         var started = false
@@ -279,29 +405,30 @@ internal fun DrawScope.drawElectricPlanet(
         val crackEnergy = (0.38f + frame.bass * 0.45f + kick * 0.65f + waveHit * 0.45f).coerceIn(0.25f, 1.0f)
         drawPath(
             path = path,
-            color = Color(0xFF1E78FF).copy(alpha = crackEnergy * 0.62f),
+            color = baseCol.copy(alpha = crackEnergy * 0.62f),
             style = Stroke(width = 7f + kick * 6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         drawPath(
             path = path,
-            color = lerp(Color(0xFF5CE1FF), Color.White, (crackEnergy - 0.35f).coerceIn(0f, 1f)),
+            color = lerp(highlightCol, Color.White, (crackEnergy - 0.35f).coerceIn(0f, 1f)),
             style = Stroke(width = 2.0f + kick * 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 
     // Razor-sharp glowing atmosphere rim arc
     drawCircle(
-        color = lerp(Color(0xFF3CCBFF), Color.White, (kick * 0.45f).coerceIn(0f, 0.8f)),
+        color = lerp(highlightCol, Color.White, (kick * 0.45f).coerceIn(0f, 0.8f)),
         radius = planetRadius,
         center = center,
         style = Stroke(width = 3.5f + kick * 3.5f)
     )
+    canvas.restore()
 }
 
 /**
- * Video 3: Glowing Neon Cyberpunk Santa Claus
- * Rotating stylized segmented mecha-Santa bust on pure black with glowing red/orange
- * neon conduit tubes and dramatic kick-alternating strobe lighting presets.
+ * Video 3: Neon Frequency Lines (formerly Cyber Santa)
+ * Stripped down strictly to 4 glowing horizontal neon lines, each reacting
+ * independently to a dedicated frequency: Kick, Snare, Hi-Hat, and Vocal.
  */
 internal fun DrawScope.drawCyberSanta(
     frame: AudioAnalysisFrame,
@@ -313,187 +440,53 @@ internal fun DrawScope.drawCyberSanta(
     val h = size.height
     drawRect(color = Color.Black)
 
-    val cx = w * 0.5f
-    val cy = h * 0.52f
-    val s = min(w, h) * 0.34f * (1f + reactor.kickPulse * 0.055f * intensity.coerceIn(0.4f, 1.6f))
-    val yaw = sin(phase * 0.9f + reactor.kickStep * 0.8f) * 0.32f
-    val shiftX = yaw * s * 0.42f
-    val mode = reactor.lightingMode
-    // Alternate between Full Armor, Wireframe Silhouette, Left Rim Strobe, and Visor Flash on every kick
-    val armorAlpha = when (mode) {
-        0 -> 0.92f
-        1 -> 0.14f
-        2 -> 0.48f
-        else -> 0.62f
-    }
-    val neonBoost = (0.72f + reactor.kickPulse * 0.55f * intensity.coerceIn(0.5f, 1.6f)).coerceIn(0.5f, 1.4f)
-    val neonRed = Color(0xFFFF361C)
-    val neonOrange = Color(0xFFFF8C2B)
-
-    // Back glowing crimson ambient aura
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                neonRed.copy(alpha = (0.28f * neonBoost).coerceIn(0f, 0.55f)),
-                Color.Transparent
-            ),
-            center = Offset(cx + shiftX * 0.3f, cy),
-            radius = s * 1.65f
-        ),
-        radius = s * 1.65f,
-        center = Offset(cx + shiftX * 0.3f, cy)
+    val inten = intensity.coerceIn(0.4f, 1.8f)
+    val levels = floatArrayOf(
+        maxOf(frame.kick, reactor.kickPulse * 0.7f).coerceIn(0f, 1f),
+        frame.snare.coerceIn(0f, 1f),
+        frame.hat.coerceIn(0f, 1f),
+        frame.vocal.coerceIn(0f, 1f)
     )
-
-    // Segmented metallic chin & lower chassis
-    drawRoundRect(
-        brush = Brush.horizontalGradient(
-            colors = listOf(
-                Color(0xFF280606).copy(alpha = armorAlpha),
-                Color(0xFF9C1616).copy(alpha = armorAlpha),
-                Color(0xFF1D0404).copy(alpha = armorAlpha)
-            ),
-            startX = cx - s * 0.68f,
-            endX = cx + s * 0.68f
-        ),
-        topLeft = Offset(cx - s * 0.62f + shiftX * 0.4f, cy - s * 0.05f),
-        size = Size(s * 1.24f, s * 0.88f),
-        cornerRadius = CornerRadius(s * 0.38f, s * 0.38f)
+    val lineColors = arrayOf(
+        Color(0xFFFF2424), // Kick: vivid crimson-red
+        Color(0xFFFF9624), // Snare: electric amber-orange
+        Color(0xFF28E6FF), // Hi-Hat: bright cyan
+        Color(0xFFFF46C8)  // Vocal: hot magenta-pink
     )
+    val freqs = floatArrayOf(2.4f, 4.8f, 9.5f, 3.6f)
+    val speeds = floatArrayOf(1.6f, 2.5f, 4.4f, 2.1f)
+    val steps = 56
+    val maxAmp = h * 0.085f
 
-    // Mecha buckle mouthplate
-    drawRoundRect(
-        color = Color(0xFFDADADA).copy(alpha = armorAlpha * 0.9f),
-        topLeft = Offset(cx - s * 0.32f + shiftX * 0.85f, cy + s * 0.16f),
-        size = Size(s * 0.64f, s * 0.42f),
-        cornerRadius = CornerRadius(s * 0.12f, s * 0.12f),
-        style = Stroke(width = s * 0.09f)
-    )
-
-    // Segmented metallic Santa hat cone
-    val hatPath = Path().apply {
-        moveTo(cx - s * 0.72f + shiftX * 0.3f, cy - s * 0.38f)
-        quadraticTo(cx - s * 0.12f + shiftX * 0.6f, cy - s * 1.28f, cx + s * 0.56f - shiftX * 0.35f, cy - s * 0.96f)
-        quadraticTo(cx + s * 0.72f + shiftX * 0.2f, cy - s * 0.58f, cx + s * 0.72f + shiftX * 0.3f, cy - s * 0.38f)
-        close()
-    }
-    drawPath(
-        path = hatPath,
-        brush = Brush.linearGradient(
-            colors = listOf(
-                Color(0xFF420606).copy(alpha = armorAlpha),
-                Color(0xFFD41E22).copy(alpha = armorAlpha),
-                Color(0xFF280304).copy(alpha = armorAlpha)
-            ),
-            start = Offset(cx - s * 0.7f, cy - s),
-            end = Offset(cx + s * 0.7f, cy - s * 0.35f)
-        )
-    )
-    // Hat white fur rim & pom-pom
-    drawRoundRect(
-        color = Color(0xFFECEFF4).copy(alpha = armorAlpha),
-        topLeft = Offset(cx - s * 0.76f + shiftX * 0.3f, cy - s * 0.48f),
-        size = Size(s * 1.52f, s * 0.22f),
-        cornerRadius = CornerRadius(s * 0.11f, s * 0.11f)
-    )
-    drawCircle(
-        color = Color(0xFFF5F8FF).copy(alpha = maxOf(armorAlpha, 0.45f)),
-        radius = s * 0.17f,
-        center = Offset(cx + s * 0.62f - shiftX * 0.4f, cy - s * 0.88f)
-    )
-
-    // Sculpted chrome mustache
-    val leftStache = Path().apply {
-        moveTo(cx + shiftX * 0.95f, cy - s * 0.02f)
-        cubicTo(
-            cx - s * 0.32f + shiftX * 0.8f, cy - s * 0.14f,
-            cx - s * 0.78f + shiftX * 0.6f, cy + s * 0.06f,
-            cx - s * 0.88f + shiftX * 0.45f, cy + s * 0.20f
-        )
-        quadraticTo(
-            cx - s * 0.42f + shiftX * 0.7f, cy + s * 0.30f,
-            cx + shiftX * 0.95f, cy + s * 0.10f
-        )
-        close()
-    }
-    val rightStache = Path().apply {
-        moveTo(cx + shiftX * 0.95f, cy - s * 0.02f)
-        cubicTo(
-            cx + s * 0.32f + shiftX * 0.8f, cy - s * 0.14f,
-            cx + s * 0.78f + shiftX * 0.6f, cy + s * 0.06f,
-            cx + s * 0.88f + shiftX * 0.45f, cy + s * 0.20f
-        )
-        quadraticTo(
-            cx + s * 0.42f + shiftX * 0.7f, cy + s * 0.30f,
-            cx + shiftX * 0.95f, cy + s * 0.10f
-        )
-        close()
-    }
-    drawPath(leftStache, color = Color(0xFFE8ECF2).copy(alpha = armorAlpha))
-    drawPath(rightStache, color = Color(0xFFE8ECF2).copy(alpha = armorAlpha))
-
-    // Glowing red-orange visor eyes (always bright even in silhouette kick mode!)
-    val eyeGlow = (0.75f + reactor.kickPulse * 0.4f).coerceIn(0.6f, 1f)
-    val leftEye = Offset(cx - s * 0.28f + shiftX * 0.85f, cy - s * 0.16f)
-    val rightEye = Offset(cx + s * 0.28f + shiftX * 0.85f, cy - s * 0.16f)
-    for (eye in listOf(leftEye, rightEye)) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color.White, neonRed.copy(alpha = eyeGlow), Color.Transparent),
-                center = eye,
-                radius = s * 0.22f
-            ),
-            radius = s * 0.22f,
-            center = eye
-        )
-        drawCircle(color = Color.White, radius = s * 0.055f, center = eye)
-    }
-
-    // Orbiting neon red-orange conduit tubes
-    for (wIdx in 0 until 5) {
-        val tubePhase = phase * (1.2f + wIdx * 0.18f) + reactor.kickStep * 0.9f
-        val tubePath = Path().apply {
-            val yBase = cy + s * (0.20f + wIdx * 0.13f)
-            moveTo(cx - s * 0.68f + shiftX * 0.5f, yBase - s * 0.12f)
-            cubicTo(
-                cx - s * 0.28f + sin(tubePhase) * s * 0.2f, yBase + s * 0.34f,
-                cx + s * 0.28f + cos(tubePhase) * s * 0.2f, yBase + s * 0.26f,
-                cx + s * 0.68f + shiftX * 0.5f, yBase - s * 0.10f
-            )
+    for (i in 0 until 4) {
+        val level = (levels[i] * inten).coerceIn(0f, 1.4f)
+        val yBase = h * (0.20f + i * 0.20f)
+        val path = Path()
+        for (s in 0..steps) {
+            val u = s.toFloat() / steps.toFloat()
+            val x = u * w
+            val env = sin(u * PI.toFloat())
+            val wave = sin(u * freqs[i] * PI.toFloat() + phase * speeds[i] + i * 1.3f) *
+                (0.35f + 0.65f * sin(u * freqs[i] * 0.5f * PI.toFloat() - phase * 1.2f))
+            val y = yBase + wave * maxAmp * level * env
+            if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        val c = lineColors[i]
+        val glowAlpha = (0.18f + level * 0.55f).coerceIn(0.14f, 0.90f)
         drawPath(
-            path = tubePath,
-            color = neonRed.copy(alpha = (0.55f * neonBoost).coerceIn(0.25f, 0.95f)),
-            style = Stroke(width = 7f + reactor.kickPulse * 4f, cap = StrokeCap.Round)
+            path = path,
+            color = c.copy(alpha = glowAlpha * 0.55f),
+            style = Stroke(width = 14f + level * 14f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
         drawPath(
-            path = tubePath,
-            color = lerp(neonOrange, Color.White, (reactor.kickPulse * 0.5f).coerceIn(0f, 0.7f)),
-            style = Stroke(width = 2.4f, cap = StrokeCap.Round)
+            path = path,
+            color = c.copy(alpha = (0.45f + level * 0.55f).coerceIn(0.35f, 1f)),
+            style = Stroke(width = 5f + level * 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
-    }
-
-    // Rim strobe flash on modes 2 & 3
-    if (mode >= 2 && reactor.kickPulse > 0.18f) {
-        val flashSide = if (mode == 2) w * 0.15f else w * 0.85f
-        drawRect(
-            brush = Brush.horizontalGradient(
-                colors = if (mode == 2) {
-                    listOf(Color.White.copy(alpha = reactor.kickPulse * 0.20f), Color.Transparent)
-                } else {
-                    listOf(Color.Transparent, Color.White.copy(alpha = reactor.kickPulse * 0.20f))
-                },
-                startX = 0f,
-                endX = w
-            )
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(neonOrange.copy(alpha = reactor.kickPulse * 0.22f), Color.Transparent),
-                center = Offset(flashSide, cy - s * 0.3f),
-                radius = s * 1.4f
-            ),
-            radius = s * 1.4f,
-            center = Offset(flashSide, cy - s * 0.3f)
+        drawPath(
+            path = path,
+            color = lerp(c, Color.White, (0.45f + level * 0.4f).coerceIn(0.4f, 0.92f)),
+            style = Stroke(width = 1.8f + level * 1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }
@@ -520,7 +513,6 @@ internal fun DrawScope.drawStarTunnel(
     val twistDir = if ((reactor.kickStep and 1) == 0) 1f else -1f
     val baseRot = phase * 0.16f + twistDir * reactor.kickPulse * 0.14f
 
-    // Scrolling concentric 5-pointed star metallic corridor ribs
     val ringCount = 12
     for (i in 0 until ringCount) {
         val rawZ = ((i.toFloat() / ringCount.toFloat()) - (reactor.warpOffset * 0.55f) % 1f + 1f) % 1f
@@ -551,7 +543,6 @@ internal fun DrawScope.drawStarTunnel(
         )
     }
 
-    // Perspective laser rails shooting straight from the star core
     for (p in 0 until 10) {
         val ang = baseRot + (p * PI.toFloat() / 5f) - PI.toFloat() * 0.5f
         val ex = cx + cos(ang) * maxR * 1.25f
@@ -568,7 +559,6 @@ internal fun DrawScope.drawStarTunnel(
         )
     }
 
-    // Flying neon curved wire arcs whipping past the camera
     for (a in 0 until 4) {
         val arcZ = ((a * 0.25f) + reactor.warpOffset * 0.9f) % 1f
         val arcR = min(w, h) * (0.08f + arcZ * arcZ * 0.85f)
@@ -585,7 +575,6 @@ internal fun DrawScope.drawStarTunnel(
         }
     }
 
-    // Blazing white-pink star core at the vanishing point
     val coreRadius = min(w, h) * (0.14f + kick * 0.09f)
     drawCircle(
         brush = Brush.radialGradient(
@@ -605,8 +594,8 @@ internal fun DrawScope.drawStarTunnel(
 
 /**
  * Video 5: Feel the Thunderstorm (Crimson Storm)
- * Billowing crimson/rose-magenta storm clouds illuminated from inside by jagged
- * branching golden-white lightning strikes triggered on every kick.
+ * Minimum default brightness atmospheric storm clouds with branching lightning
+ * looping smoothly: original crimson/rose -> blue -> red -> gold -> orange -> original.
  */
 internal fun DrawScope.drawCrimsonStorm(
     frame: AudioAnalysisFrame,
@@ -616,50 +605,53 @@ internal fun DrawScope.drawCrimsonStorm(
 ) {
     val w = size.width
     val h = size.height
-    val kick = reactor.kickPulse * intensity.coerceIn(0.4f, 1.8f)
+    val kick = reactor.kickPulse * intensity.coerceIn(0.35f, 1.5f)
+    val (deepCol, midCol, rimCol) = crimsonStormLoopColor(currentWallTimeSec())
+    val minBright = 0.24f
 
-    // Deep plum-burgundy storm canyon background
+    // Very dark moody storm canyon background (minimum brightness by default)
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF280515),
-                Color(0xFF541028),
-                Color(0xFF1D040E)
+                scaleBrightness(deepCol, 0.55f),
+                scaleBrightness(midCol, minBright),
+                scaleBrightness(deepCol, 0.45f)
             )
         )
     )
 
-    // Internal lightning flash glow behind the cloud canyon
+    // Restrained internal lightning glow behind cloud canyon
     val boltCenterX = w * (0.38f + 0.28f * hashFloat(reactor.kickStep * 19 + 7))
+    val glowHighlight = lerp(rimCol, Color.White, 0.35f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFFFFF4CC).copy(alpha = (0.38f + kick * 0.58f).coerceIn(0f, 0.98f)),
-                Color(0xFFFF7A30).copy(alpha = (0.28f + kick * 0.42f).coerceIn(0f, 0.85f)),
-                Color(0xFFC82850).copy(alpha = 0.24f),
+                glowHighlight.copy(alpha = (0.08f + kick * 0.22f).coerceIn(0f, 0.36f)),
+                rimCol.copy(alpha = (0.06f + kick * 0.16f).coerceIn(0f, 0.28f)),
+                midCol.copy(alpha = 0.08f),
                 Color.Transparent
             ),
             center = Offset(boltCenterX, h * 0.45f),
-            radius = maxOf(w, h) * (0.55f + kick * 0.22f)
+            radius = maxOf(w, h) * (0.52f + kick * 0.18f)
         ),
-        radius = maxOf(w, h) * 0.77f,
+        radius = maxOf(w, h) * 0.72f,
         center = Offset(boltCenterX, h * 0.45f)
     )
 
-    // Billowing crimson-rose volumetric cloud banks along left & right canyon walls
+    // Billowing volumetric cloud banks tinted by active loop palette
     for (c in 0 until 26) {
         val side = if (c % 2 == 0) -1f else 1f
         val driftY = ((hashFloat(c * 23 + 3) + phase * 0.025f) % 1f) * h * 1.25f - h * 0.12f
         val distFromCanyon = 0.16f + 0.34f * hashFloat(c * 41 + 9)
         val cx = boltCenterX + side * w * distFromCanyon + sin(phase * 0.5f + c) * w * 0.025f
         val r = min(w, h) * (0.14f + 0.16f * hashFloat(c * 67 + 5)) * (1f + kick * 0.06f)
-        val lit = (0.25f + kick * 0.65f + frame.bass * 0.20f).coerceIn(0.2f, 1.0f)
+        val lit = (0.12f + kick * 0.35f + frame.bass * 0.10f).coerceIn(0.08f, 0.52f)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    lerp(Color(0xFFD65670), Color(0xFFFFC09A), lit * 0.45f).copy(alpha = 0.88f),
-                    Color(0xFF7D1B3B).copy(alpha = 0.86f),
-                    Color(0xFF280515).copy(alpha = 0.42f),
+                    scaleBrightness(lerp(rimCol, Color.White, lit * 0.28f), minBright + lit * 0.42f).copy(alpha = 0.85f),
+                    scaleBrightness(midCol, minBright + 0.08f).copy(alpha = 0.82f),
+                    scaleBrightness(deepCol, 0.65f).copy(alpha = 0.45f),
                     Color.Transparent
                 ),
                 center = Offset(cx - side * r * 0.22f, driftY),
@@ -670,8 +662,8 @@ internal fun DrawScope.drawCrimsonStorm(
         )
     }
 
-    // Jagged branching golden-white lightning bolt firing on kicks
-    val boltAlpha = (0.35f + kick * 0.85f).coerceIn(0.22f, 1f)
+    // Restrained branching lightning bolt firing on kicks
+    val boltAlpha = (0.12f + kick * 0.36f).coerceIn(0.08f, 0.52f)
     val mainBolt = Path()
     var bx = boltCenterX
     var by = 0f
@@ -695,24 +687,24 @@ internal fun DrawScope.drawCrimsonStorm(
             }
             drawPath(
                 path = branch,
-                color = Color(0xFFFF8C3A).copy(alpha = boltAlpha * 0.65f),
-                style = Stroke(width = 5f + kick * 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                color = rimCol.copy(alpha = boltAlpha * 0.55f),
+                style = Stroke(width = 4.5f + kick * 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
             drawPath(
                 path = branch,
-                color = Color(0xFFFFF4D6).copy(alpha = boltAlpha * 0.9f),
-                style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                color = lerp(rimCol, Color.White, 0.65f).copy(alpha = boltAlpha * 0.85f),
+                style = Stroke(width = 1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
         }
     }
     drawPath(
         path = mainBolt,
-        color = Color(0xFFFF7A2F).copy(alpha = boltAlpha * 0.58f),
-        style = Stroke(width = 14f + kick * 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        color = rimCol.copy(alpha = boltAlpha * 0.50f),
+        style = Stroke(width = 12f + kick * 8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
     drawPath(
         path = mainBolt,
-        color = Color(0xFFFFF9E0).copy(alpha = boltAlpha),
-        style = Stroke(width = 3.2f + kick * 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        color = lerp(rimCol, Color.White, 0.72f).copy(alpha = boltAlpha),
+        style = Stroke(width = 2.6f + kick * 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 }

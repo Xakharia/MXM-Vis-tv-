@@ -19,14 +19,14 @@ class VisualizerUpdatesTest {
     }
 
     @Test
-    fun winampPeakLayout_portrait_artIsOneThirdAndNeverCollidesWithMeter() {
+    fun winampPeakLayout_portrait_artAndMeterSplitHalfAndHalf() {
         val layout = computeWinampPeakLayout(width = 1080f, height = 2400f)
         assertTrue(layout.isPortrait)
         assertTrue("Art bottom (${layout.artBottom}) must stay above meter top (${layout.meterTop})", layout.artBottom < layout.meterTop)
         val artRatio = layout.artBottom / 2400f
-        assertTrue("Art zone should be roughly 1/3 height, was $artRatio", artRatio in 0.30f..0.34f)
+        assertTrue("Art zone should be roughly 50% height, was $artRatio", artRatio in 0.45f..0.52f)
         val meterRatio = (layout.meterBottom - layout.meterTop) / 2400f
-        assertTrue("Meter zone should be roughly 2/3 height, was $meterRatio", meterRatio in 0.56f..0.63f)
+        assertTrue("Meter zone should be roughly 50% height, was $meterRatio", meterRatio in 0.44f..0.52f)
     }
 
     @Test

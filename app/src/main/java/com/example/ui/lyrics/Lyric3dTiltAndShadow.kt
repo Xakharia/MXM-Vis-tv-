@@ -93,6 +93,9 @@ fun Modifier.globalLyric3dTiltAndShadow(
 ): Modifier {
     if (!tiltEnabled && !castShadows && !weightTexture) return this
     return composed {
+        if (!com.example.ui.visualizer.LocalAppTiltEnabled.current) {
+            return@composed this
+        }
         var yawRad by remember { mutableFloatStateOf(0f) }
         var pitchRad by remember { mutableFloatStateOf(0f) }
         val currentDepthStrength by rememberUpdatedState(depthStrength.coerceIn(0f, 2f))

@@ -53,7 +53,6 @@ class PowerSavingTest {
             albumArtVisibility = 0.7f,
             depthStrength = 0.8f,
             smokeDensity = 1.1f,
-            gaussianSplatDensity = 1.2f,
             stereo3dDepthEnabled = true,
             globalSmokeEnabled = true,
             modernLyricAnimationsEnabled = true,

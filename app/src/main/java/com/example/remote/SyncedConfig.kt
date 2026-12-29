@@ -63,8 +63,8 @@ data class SyncedConfig(
     val sandBassPulseStrength: Float = 1.0f,
     val fireOrigin: String = FireOrigin.SIDES_AND_TOP.name,
     val smokeDensity: Float = 0.30f,
-    val gaussianSplatDensity: Float = 1.0f,
-    val stereo3dDepthEnabled: Boolean = true,
+    val tiltEnabled: Boolean = false,
+    val stereo3dDepthEnabled: Boolean = false,
     val playerMenuGlassEnabled: Boolean = true,
     val unfocusedMenuBlurEnabled: Boolean = true,
     val unfocusedMenuBlurDp: Float = 8f,
@@ -92,7 +92,6 @@ data class SyncedConfig(
     val globalSmokeEnabled: Boolean = true,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
-    val showClockOverlay: Boolean = true,
     val lyricEngineStyle: String = LyricEngineStyle.MODERN.name,
     val modernLyricAnimationStyle: String = ModernLyricAnimationStyle.CINEMATIC.name,
     val modernLyricWordMode: String = ModernLyricWordMode.WORD_BY_WORD.name,
@@ -177,7 +176,7 @@ fun VisualizerConfig.toSyncedConfig(
     sandBassPulseStrength = sandBassPulseStrength,
     fireOrigin = fireOrigin.name,
     smokeDensity = smokeDensity,
-    gaussianSplatDensity = gaussianSplatDensity,
+    tiltEnabled = tiltEnabled,
     stereo3dDepthEnabled = stereo3dDepthEnabled,
     playerMenuGlassEnabled = playerMenuGlassEnabled,
     unfocusedMenuBlurEnabled = unfocusedMenuBlurEnabled,
@@ -206,7 +205,6 @@ fun VisualizerConfig.toSyncedConfig(
     globalSmokeEnabled = globalSmokeEnabled,
     showTrackOverlay = showTrackOverlay,
     showLyricsOverlay = showLyricsOverlay,
-    showClockOverlay = showClockOverlay,
     lyricEngineStyle = lyricEngineStyle.name,
     modernLyricAnimationStyle = modernLyricAnimationStyle.name,
     modernLyricWordMode = modernLyricWordMode.name,
@@ -293,7 +291,7 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
         sandBassPulseStrength = synced.sandBassPulseStrength.coerceIn(0.2f, 2f),
         fireOrigin = safeEnum(synced.fireOrigin, fireOrigin),
         smokeDensity = synced.smokeDensity.coerceIn(0f, 1.5f),
-        gaussianSplatDensity = synced.gaussianSplatDensity.coerceIn(0.6f, 1.4f),
+        tiltEnabled = synced.tiltEnabled,
         stereo3dDepthEnabled = synced.stereo3dDepthEnabled,
         playerMenuGlassEnabled = synced.playerMenuGlassEnabled,
         unfocusedMenuBlurEnabled = synced.unfocusedMenuBlurEnabled,
@@ -328,7 +326,6 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
         globalSmokeEnabled = synced.globalSmokeEnabled,
         showTrackOverlay = synced.showTrackOverlay,
         showLyricsOverlay = synced.showLyricsOverlay,
-        showClockOverlay = synced.showClockOverlay,
         lyricEngineStyle = safeEnum(synced.lyricEngineStyle, lyricEngineStyle),
         modernLyricAnimationStyle = safeEnum(synced.modernLyricAnimationStyle, modernLyricAnimationStyle),
         modernLyricWordMode = safeEnum(synced.modernLyricWordMode, modernLyricWordMode),
@@ -408,7 +405,7 @@ object SyncedConfigCodec {
         "sandBassPulseStrength" to cfg.sandBassPulseStrength,
         "fireOrigin" to cfg.fireOrigin,
         "smokeDensity" to cfg.smokeDensity,
-        "gaussianSplatDensity" to cfg.gaussianSplatDensity,
+        "tiltEnabled" to cfg.tiltEnabled,
         "stereo3dDepthEnabled" to cfg.stereo3dDepthEnabled,
         "playerMenuGlassEnabled" to cfg.playerMenuGlassEnabled,
         "unfocusedMenuBlurEnabled" to cfg.unfocusedMenuBlurEnabled,
@@ -437,7 +434,6 @@ object SyncedConfigCodec {
         "globalSmokeEnabled" to cfg.globalSmokeEnabled,
         "showTrackOverlay" to cfg.showTrackOverlay,
         "showLyricsOverlay" to cfg.showLyricsOverlay,
-        "showClockOverlay" to cfg.showClockOverlay,
         "lyricEngineStyle" to cfg.lyricEngineStyle,
         "modernLyricAnimationStyle" to cfg.modernLyricAnimationStyle,
         "modernLyricWordMode" to cfg.modernLyricWordMode,
@@ -571,7 +567,7 @@ object SyncedConfigCodec {
                 "sandBassPulseStrength" -> c.copy(sandBassPulseStrength = v.asFloat(c.sandBassPulseStrength))
                 "fireOrigin" -> c.copy(fireOrigin = v.asString(c.fireOrigin))
                 "smokeDensity" -> c.copy(smokeDensity = v.asFloat(c.smokeDensity))
-                "gaussianSplatDensity" -> c.copy(gaussianSplatDensity = v.asFloat(c.gaussianSplatDensity))
+                "tiltEnabled" -> c.copy(tiltEnabled = v.asBoolean(c.tiltEnabled))
                 "stereo3dDepthEnabled" -> c.copy(stereo3dDepthEnabled = v.asBoolean(c.stereo3dDepthEnabled))
                 "playerMenuGlassEnabled" -> c.copy(playerMenuGlassEnabled = v.asBoolean(c.playerMenuGlassEnabled))
                 "unfocusedMenuBlurEnabled" -> c.copy(unfocusedMenuBlurEnabled = v.asBoolean(c.unfocusedMenuBlurEnabled))
@@ -600,7 +596,6 @@ object SyncedConfigCodec {
                 "globalSmokeEnabled" -> c.copy(globalSmokeEnabled = v.asBoolean(c.globalSmokeEnabled))
                 "showTrackOverlay" -> c.copy(showTrackOverlay = v.asBoolean(c.showTrackOverlay))
                 "showLyricsOverlay" -> c.copy(showLyricsOverlay = v.asBoolean(c.showLyricsOverlay))
-                "showClockOverlay" -> c.copy(showClockOverlay = v.asBoolean(c.showClockOverlay))
                 "lyricEngineStyle" -> c.copy(lyricEngineStyle = v.asString(c.lyricEngineStyle))
                 "modernLyricAnimationStyle" -> c.copy(modernLyricAnimationStyle = v.asString(c.modernLyricAnimationStyle))
                 "modernLyricWordMode" -> c.copy(modernLyricWordMode = v.asString(c.modernLyricWordMode))

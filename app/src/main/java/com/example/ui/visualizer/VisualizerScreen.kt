@@ -585,9 +585,11 @@ private fun VisualizerStageCard(
         albumBitmap = albumBitmap,
         paused = hasActivePreview
     )
-    val allowTiltGesture = config.activeStyle.isDepthFamily ||
-        (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
-        (config.showLyricsOverlay && lyricsState.lyrics != null)
+    val allowTiltGesture = config.tiltEnabled && (
+        config.activeStyle.isDepthFamily ||
+            (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
+            (config.showLyricsOverlay && lyricsState.lyrics != null)
+        )
 
     Surface(
         modifier = modifier
@@ -672,7 +674,7 @@ private fun VisualizerStageCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .depthLyricOverlayTilt(
-                        enabled = true,
+                        enabled = config.tiltEnabled,
                         depthStrength = config.depthStrength
                     )
             ) {
@@ -1195,7 +1197,7 @@ private fun VisualizerCustomizationSheet(
                 onUpdateConfig = onUpdateConfig,
                 tagPrefix = "sheet_"
             )
-        } else if (!style.isVideoBackground && !style.isGaussianSplat) {
+        } else if (!style.isVideoBackground) {
             Text("Color Palette", style = MaterialTheme.typography.labelLarge)
             VisualizerColorPaletteSelector(
                 selectedScheme = config.colorScheme,
@@ -1323,9 +1325,6 @@ private fun VisualizerCustomizationSheet(
         }
         ToggleRow("Fullscreen Synced Lyrics", config.showLyricsOverlay) { checked ->
             onUpdateConfig { it.copy(showLyricsOverlay = checked) }
-        }
-        ToggleRow("Fullscreen Digital Clock", config.showClockOverlay) { checked ->
-            onUpdateConfig { it.copy(showClockOverlay = checked) }
         }
 
         if (!style.isVideoBackground) {
@@ -1837,22 +1836,14 @@ private fun FullscreenVisualizerStage(
 ) {
     val currentCycleLyric by rememberUpdatedState(onCycleLyricOnDoubleTap)
     var showHud by remember { mutableStateOf(true) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var dragAccum by remember { mutableFloatStateOf(0f) }
     var bigLyricFeedback by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
     LaunchedEffect(bigLyricFeedback) {
         if (bigLyricFeedback != null) {
             delay(1600)
             bigLyricFeedback = null
         }
     }
-    val clockStr = remember(nowMs) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMs)) }
     val activeIdx = lyricsState.activeLineIndex
     val activeLyric = lyricsState.lyrics?.lines?.getOrNull(activeIdx)?.text
 
@@ -1862,9 +1853,11 @@ private fun FullscreenVisualizerStage(
         albumBitmap = albumBitmap,
         paused = hasActivePreview
     )
-    val allowTiltGesture = config.activeStyle.isDepthFamily ||
-        (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
-        (config.showLyricsOverlay && lyricsState.lyrics != null)
+    val allowTiltGesture = config.tiltEnabled && (
+        config.activeStyle.isDepthFamily ||
+            (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
+            (config.showLyricsOverlay && lyricsState.lyrics != null)
+        )
 
     Box(
         modifier = Modifier
@@ -1924,7 +1917,7 @@ private fun FullscreenVisualizerStage(
                 modifier = Modifier
                     .fillMaxSize()
                     .depthLyricOverlayTilt(
-                        enabled = true,
+                        enabled = config.tiltEnabled,
                         depthStrength = config.depthStrength
                     )
             ) {
@@ -2142,9 +2135,6 @@ private fun FullscreenVisualizerStage(
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (config.showClockOverlay) {
-                    Text(clockStr, fontFamily = JetBrainsMonoFontFamily, fontSize = 24.sp, color = Color.White.copy(alpha = 0.9f))
-                }
                 if (config.showTrackOverlay) {
                     Text(playback.title, style = MaterialTheme.typography.headlineSmall, color = Color.White)
                     Text(playback.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.78f))

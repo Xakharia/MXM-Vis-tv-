@@ -222,15 +222,20 @@ internal object DepthTiltController {
 }
 
 /**
+ * Global tilt/parallax gate controlled by Settings (OFF by default across the entire app).
+ */
+val LocalAppTiltEnabled = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
  * Intercepts two-finger drag and optional pinch-zoom gestures on the stage surface
- * to tilt/zoom the 3D Depth & Gaussian camera while leaving single-finger swipes untouched.
+ * to tilt/zoom the 3D Depth camera while leaving single-finger swipes untouched.
  */
 fun Modifier.depthTwoFingerTiltGesture(
     enabled: Boolean,
     enablePinchZoom: Boolean = false
-): Modifier {
-    if (!enabled) return this
-    return this.pointerInput(enablePinchZoom) {
+): Modifier = if (!enabled) this else this.composed {
+    if (!LocalAppTiltEnabled.current) return@composed this
+    this.pointerInput(enablePinchZoom) {
         awaitPointerEventScope {
             var prevCenterX = 0f
             var prevCenterY = 0f
@@ -537,11 +542,7 @@ internal object DepthFieldProcessor {
         val side = gridSide.coerceIn(24, 160)
         val total = side * side
         val safeLuma = if (luma.size == total) luma else FloatArray(total) { idx -> luma.getOrElse(idx) { 0.5f } }
-        val depth = if (smoothForGaussian) {
-            GaussianSplatGenerator.estimateSmoothGaussianDepth(safeLuma, side)
-        } else {
-            estimateDepthFromLumaWithCenterBias(safeLuma, side, blurRadius = 2)
-        }
+        val depth = estimateDepthFromLumaWithCenterBias(safeLuma, side, blurRadius = if (smoothForGaussian) 4 else 2)
         val (sandHeight, sandCavity) = buildSandCollisionAndCavityMaps(safeLuma, depth, side)
         val vertices = FloatArray(total * IMAGE_FLOATS_PER_VERTEX)
         var ptr = 0

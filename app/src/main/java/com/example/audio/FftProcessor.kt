@@ -139,6 +139,8 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
 
     private val pcmAutoNorm = AutoSensitivityNormalizer()
     private val fftAutoNorm = AutoSensitivityNormalizer(targetRms = 0.16f)
+    private val pcmBpmEstimator = BpmEstimator()
+    private val fftBpmEstimator = BpmEstimator()
 
     fun processPcm16(
         pcm: ShortArray,
@@ -397,6 +399,11 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         val mid = averageRange(outSpectrum, 12, 40)
         val treble = averageRange(outSpectrum, 40, 64)
         val vocal = computeBandEnergyNormalized(magnitudes, half, binHz, 300f, 3000f, effSensitivity, gain = 14f)
+        val bpmSnap = pcmBpmEstimator.update(
+            nowMs = nowMs,
+            isOnset = isBeat || state.kickEnv >= 0.99f,
+            signalEnergy = rms
+        )
 
         return AudioAnalysisFrame(
             spectrum = outSpectrum,
@@ -431,6 +438,9 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             kickCount = state.kickCount,
             snareCount = state.snareCount,
             hatCount = state.hatCount,
+            estimatedBpm = bpmSnap.estimatedBpm,
+            bpmPhase = bpmSnap.bpmPhase,
+            bpmPulse = bpmSnap.bpmPulse,
             timestampMs = nowMs
         )
     }
@@ -568,6 +578,11 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
         val monoRmsLvl = dbToMeterLevel(monoRmsDb)
 
         val vocal = computeBandEnergyNormalized(magnitudes, half, binHz, 300f, 3000f, effSensitivity, gain = 12f)
+        val bpmSnap = fftBpmEstimator.update(
+            nowMs = nowMs,
+            isOnset = isBeat || state.kickEnv >= 0.99f,
+            signalEnergy = fullRms
+        )
 
         return AudioAnalysisFrame(
             spectrum = outSpectrum,
@@ -602,6 +617,9 @@ class FftProcessor(private val fftSize: Int = 1024, private val sampleRate: Int 
             kickCount = state.kickCount,
             snareCount = state.snareCount,
             hatCount = state.hatCount,
+            estimatedBpm = bpmSnap.estimatedBpm,
+            bpmPhase = bpmSnap.bpmPhase,
+            bpmPulse = bpmSnap.bpmPulse,
             timestampMs = nowMs
         )
     }

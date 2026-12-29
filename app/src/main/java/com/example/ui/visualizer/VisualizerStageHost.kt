@@ -108,7 +108,7 @@ fun VisualizerStageHost(
         glStartupFailed = glStartupFailed || localGlFailure
     )
 
-    val tiltAllowed = !isTvHost || tvProfile.tiltEnabled
+    val tiltAllowed = config.tiltEnabled && (!isTvHost || tvProfile.tiltEnabled)
     val depth3dAllowed = !isTvHost || tvProfile.depth3dEnabled
     val needsNonDepthGravity = tiltAllowed && !config.activeStyle.isDepthFamily && (
         (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled && depth3dAllowed) ||
@@ -192,7 +192,7 @@ fun VisualizerStageHost(
                     albumBitmap = albumBitmap,
                     albumColors = albumColors,
                     paused = paused,
-                    tiltEnabled = !isTvHost || (tvProfile.tiltEnabled && tvProfile.depth3dEnabled),
+                    tiltEnabled = tiltAllowed && depth3dAllowed,
                     onGlStartupFailed = { msg ->
                         localGlFailure = true
                         onGlStartupFailed(msg)
@@ -324,13 +324,17 @@ fun VisualizerStageHost(
                     config.activeStyle == VisualizerStyle.GOLD_WATTS_VU
                 val isOrbitLayeredArtStyle = config.activeStyle == VisualizerStyle.PARTICLE_CONSTELLATION ||
                     config.activeStyle == VisualizerStyle.PSYCHEDELIC_PLASMA
-                val isFramedArtStyle = config.activeStyle == VisualizerStyle.STEREO_NEON_DOTS ||
-                    config.activeStyle == VisualizerStyle.STEREO_LED_VERTICAL ||
-                    config.activeStyle == VisualizerStyle.STEREO_LED_HORIZONTAL ||
-                    config.activeStyle == VisualizerStyle.STEREO_VFD_TAPE ||
-                    config.activeStyle == VisualizerStyle.WINAMP_PEAK
-                val isCenteredArtStyle = isSplitVuStyle || isFramedArtStyle || isOrbitLayeredArtStyle
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val stageW = constraints.maxWidth.toFloat()
+                    val stageH = constraints.maxHeight.toFloat()
+                    val isFramedArtStyle = config.activeStyle == VisualizerStyle.STEREO_NEON_DOTS ||
+                        config.activeStyle == VisualizerStyle.STEREO_LED_VERTICAL ||
+                        config.activeStyle == VisualizerStyle.STEREO_LED_HORIZONTAL ||
+                        config.activeStyle == VisualizerStyle.STEREO_VFD_TAPE ||
+                        config.activeStyle == VisualizerStyle.WINAMP_PEAK ||
+                        (config.activeStyle == VisualizerStyle.ELECTRIC_PLANET && stageH > stageW) ||
+                        (config.activeStyle == VisualizerStyle.BLUE_SHIFT_CAPSULES && stageW > stageH * 1.02f)
+                    val isCenteredArtStyle = isSplitVuStyle || isFramedArtStyle || isOrbitLayeredArtStyle
                     val splitVu = isSplitVuStyle
                     val artAlpha = config.effectiveAlbumArtVisibility
                     val calG = if (needsNonDepthGravity) readGravity() else CalibratedGravity()
@@ -448,13 +452,23 @@ fun VisualizerStageHost(
                                     artworkAspect = artAspect
                                 )
                                 VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(
-                                    width = constraints.maxWidth.toFloat(),
-                                    height = constraints.maxHeight.toFloat(),
+                                    width = stageW,
+                                    height = stageH,
+                                    artworkAspect = artAspect
+                                )
+                                VisualizerStyle.ELECTRIC_PLANET -> computeElectricPlanetArtRect(
+                                    width = stageW,
+                                    height = stageH,
+                                    artworkAspect = artAspect
+                                )
+                                VisualizerStyle.BLUE_SHIFT_CAPSULES -> computeBlueShiftArtRect(
+                                    width = stageW,
+                                    height = stageH,
                                     artworkAspect = artAspect
                                 )
                                 else -> StereoTiltMath.computeTvCenterAlbumRect(
-                                    width = constraints.maxWidth.toFloat(),
-                                    height = constraints.maxHeight.toFloat(),
+                                    width = stageW,
+                                    height = stageH,
                                     artworkAspect = artAspect
                                 )
                             }
@@ -650,9 +664,11 @@ fun StageLivePreviewBox(
                 modifier = Modifier
                     .fillMaxSize()
                     .depthTwoFingerTiltGesture(
-                        enabled = config.activeStyle.isDepthFamily ||
-                            (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
-                            showLyricsPreview,
+                        enabled = config.tiltEnabled && (
+                            config.activeStyle.isDepthFamily ||
+                                (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
+                                showLyricsPreview
+                            ),
                         enablePinchZoom = config.activeStyle.isDepthFamily
                     )
             )
@@ -662,7 +678,7 @@ fun StageLivePreviewBox(
                     modifier = Modifier
                         .fillMaxSize()
                         .depthLyricOverlayTilt(
-                            enabled = true,
+                            enabled = config.tiltEnabled,
                             depthStrength = config.depthStrength
                         )
                 ) {

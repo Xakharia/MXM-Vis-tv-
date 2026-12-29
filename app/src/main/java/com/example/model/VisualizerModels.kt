@@ -39,15 +39,14 @@ enum class VisualizerStyle(
     GOLD_WATTS_VU(14, "Warm Watts Stereo VU", VisualizerCategory.RETRO, "Vintage golden-amber WATTS/dB stereo meters (stacked in portrait, side-by-side in landscape)"),
     VIDEO_BACKGROUND(15, "Video Background", VisualizerCategory.VIDEO, "Fullscreen seamless looped video background"),
     DEPTH_STAGE(16, "Depth Stage", VisualizerCategory.DEPTH, "OpenGL 3D depth-mapped particle & atmospheric material stage"),
-    GAUSSIAN_3D_SPLAT(17, "Gaussian 3D Splat", VisualizerCategory.DEPTH, "OpenGL 3D volumetric Gaussian splatting from album art depth"),
     STEREO_NEON_DOTS(18, "Neon Dots Stereo", VisualizerCategory.RETRO, "Vertical tapered neon dot bars (Cyan Left, Amber Right)"),
     STEREO_VFD_TAPE(19, "Tape Deck VFD", VisualizerCategory.RETRO, "Fluorescent ice-cyan & red -40 to +10 dB twin horizontal peak meter"),
     SAPPHIRE_WISP(22, "Sapphire Wisp", VisualizerCategory.RADIAL, "Symmetrical sapphire wisp energy portal reacting to bass, snare, hi-hat & vocals"),
-    BLUE_SHIFT_CAPSULES(23, "Blue Shift Pills", VisualizerCategory.PSYCHEDELIC, "76 overlapping frosted glass pills shifting violet-pink to electric blue on kicks"),
-    ELECTRIC_PLANET(24, "Volt Planet", VisualizerCategory.RADIAL, "Dark obsidian planet limb etched with pulsing electric-blue lightning fissures"),
-    CYBER_SANTA(25, "Cyber Santa", VisualizerCategory.PSYCHEDELIC, "Rotating neon-wired cyberpunk Santa bust with kick-triggered strobe sweeps"),
+    BLUE_SHIFT_CAPSULES(23, "Blue Shift Pills", VisualizerCategory.PSYCHEDELIC, "76 static frosted glass pills reacting with color & light to music"),
+    ELECTRIC_PLANET(24, "Volt Planet", VisualizerCategory.RADIAL, "Dark obsidian planet limb etched with cycling lightning fissures"),
+    CYBER_SANTA(25, "Cyber Santa", VisualizerCategory.PSYCHEDELIC, "Four neon lines reacting independently to kick, snare, hi-hat, and vocal"),
     STAR_TUNNEL(26, "Crimson Star Tunnel", VisualizerCategory.RADIAL, "Endless 5-point metallic red neon star tunnel surging forward on every kick"),
-    CRIMSON_STORM(27, "Crimson Storm", VisualizerCategory.PSYCHEDELIC, "Billowing crimson storm clouds lit by branching golden lightning on kicks");
+    CRIMSON_STORM(27, "Crimson Storm", VisualizerCategory.PSYCHEDELIC, "Moody cycling storm clouds lit by branching lightning on kicks");
 
     val isStereoMeter: Boolean
         get() = this == STEREO_LED_VERTICAL ||
@@ -63,20 +62,17 @@ enum class VisualizerStyle(
     val isDepthStage: Boolean
         get() = this == DEPTH_STAGE
 
-    val isGaussianSplat: Boolean
-        get() = this == GAUSSIAN_3D_SPLAT
-
     val isDepthFamily: Boolean
-        get() = this == DEPTH_STAGE || this == GAUSSIAN_3D_SPLAT
+        get() = this == DEPTH_STAGE
 
     val isReactiveStemStyle: Boolean
         get() = this == SAPPHIRE_WISP
 
     val supportsGlowBlur: Boolean
-        get() = !isVideoBackground && !isDepthStage && !isGaussianSplat
+        get() = !isVideoBackground && !isDepthStage
 
     val supportsFrequencyTilt: Boolean
-        get() = !isVideoBackground && !isDepthStage && !isGaussianSplat && !isStereoMeter && !isReactiveStemStyle &&
+        get() = !isVideoBackground && !isDepthStage && !isStereoMeter && !isReactiveStemStyle &&
             this != OSCILLOSCOPE && this != CRT_PHOSPHOR && this != PSYCHEDELIC_PLASMA
 
     val supportsAnimationSpeed: Boolean
@@ -492,8 +488,8 @@ data class VisualizerConfig(
     val sandBassPulseStrength: Float = 1.0f,
     val fireOrigin: FireOrigin = FireOrigin.SIDES_AND_TOP,
     val smokeDensity: Float = 0.30f,
-    val gaussianSplatDensity: Float = 1.0f,
-    val stereo3dDepthEnabled: Boolean = true,
+    val tiltEnabled: Boolean = false,
+    val stereo3dDepthEnabled: Boolean = false,
     val playerMenuGlassEnabled: Boolean = true,
     val unfocusedMenuBlurEnabled: Boolean = true,
     val unfocusedMenuBlurDp: Float = 8f,
@@ -506,7 +502,6 @@ data class VisualizerConfig(
     val globalSmokeEnabled: Boolean = true,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
-    val showClockOverlay: Boolean = true,
     val lyricEngineStyle: LyricEngineStyle = LyricEngineStyle.MODERN,
     val modernLyricAnimationStyle: ModernLyricAnimationStyle = ModernLyricAnimationStyle.CINEMATIC,
     val modernLyricWordMode: ModernLyricWordMode = ModernLyricWordMode.WORD_BY_WORD,

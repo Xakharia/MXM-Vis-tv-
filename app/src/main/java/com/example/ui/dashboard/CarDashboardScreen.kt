@@ -308,9 +308,11 @@ fun CarDashboardScreen(
                     val landscapeMaxW = (maxWidth * 0.44f).coerceAtLeast(180.dp)
                     val landscapeMaxH = (maxHeight * 0.44f).coerceAtLeast(110.dp)
 
-                    val allowTiltGesture = config.activeStyle.isDepthFamily ||
-                        (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
-                        (config.showLyricsOverlay && lyricsState.lyrics != null)
+                    val allowTiltGesture = config.tiltEnabled && (
+                        config.activeStyle.isDepthFamily ||
+                            (config.activeStyle.isStereoMeter && config.stereo3dDepthEnabled) ||
+                            (config.showLyricsOverlay && lyricsState.lyrics != null)
+                        )
                     val dashboardSmokeController = rememberGlobalSmokeController(
                         config = config,
                         albumBitmap = albumBitmap,
@@ -572,7 +574,7 @@ fun CarDashboardScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .depthLyricOverlayTilt(
-                                            enabled = true,
+                                            enabled = config.tiltEnabled,
                                             depthStrength = config.depthStrength
                                         )
                                 ) {
@@ -777,7 +779,7 @@ fun CarDashboardScreen(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .depthLyricOverlayTilt(
-                                                enabled = true,
+                                                enabled = config.tiltEnabled,
                                                 depthStrength = config.depthStrength
                                             )
                                     ) {

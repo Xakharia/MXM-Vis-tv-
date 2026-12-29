@@ -756,9 +756,17 @@ fun TvModeARemoteScreen(
                         }
                         item {
                             SquashFilterChip(
-                                selected = config.showClockOverlay,
-                                onClick = { onUpdateConfig { it.copy(showClockOverlay = !it.showClockOverlay) } },
-                                label = { Text("Clock") }
+                                selected = config.tiltEnabled,
+                                onClick = {
+                                    onUpdateConfig {
+                                        val next = !it.tiltEnabled
+                                        it.copy(
+                                            tiltEnabled = next,
+                                            stereo3dDepthEnabled = if (next) it.stereo3dDepthEnabled else false
+                                        )
+                                    }
+                                },
+                                label = { Text("3D Tilt") }
                             )
                         }
                     }

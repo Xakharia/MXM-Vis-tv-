@@ -95,7 +95,7 @@ data class PowerSavingConfig(
             albumArtVisibility = if (oledBlackBgEnabled) 0f else base.albumArtVisibility,
             depthStrength = if (reduceShaderQualityEnabled) base.depthStrength.coerceAtMost(0.10f) else base.depthStrength,
             smokeDensity = if (reduceShaderQualityEnabled) base.smokeDensity.coerceAtMost(0.35f) else base.smokeDensity,
-            gaussianSplatDensity = if (reduceShaderQualityEnabled) base.gaussianSplatDensity.coerceAtMost(0.60f) else base.gaussianSplatDensity,
+            tiltEnabled = if (reduceShaderQualityEnabled) false else base.tiltEnabled,
             stereo3dDepthEnabled = if (reduceShaderQualityEnabled) false else base.stereo3dDepthEnabled,
             globalSmokeEnabled = if (reduceShaderQualityEnabled) false else base.globalSmokeEnabled,
             modernLyricAnimationsEnabled = if (disableLyricMotionEnabled) false else base.modernLyricAnimationsEnabled,

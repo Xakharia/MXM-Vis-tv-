@@ -23,16 +23,20 @@ internal fun DrawScope.drawPsychedelicPlasma(
     palette: VisualizerPalette,
     intensity: Float,
     phase: Float,
-    layerMode: Int = 0
+    layerMode: Int = 0,
+    artAspect: Float = 1f
 ) {
-    // 3 distinct drum plasmas: 0 = Kick (red-orange), 1 = Snare (cyan-blue), 2 = Hi-Hat (violet-magenta)
-    // Slow dreamy orbit, soft original plasma glow/blur, clear gaps between orbs
-    val minDim = min(size.width, size.height)
-    val isPortrait = size.height > size.width
-    val orbitRx = size.width * (if (isPortrait) 0.30f else 0.29f)
-    val orbitRy = size.height * (if (isPortrait) 0.27f else 0.28f)
-    val centerX = size.width * 0.5f
-    val centerY = size.height * 0.5f
+    // Render strictly over the artwork image only (never behind/outside artwork bounds)
+    if (layerMode == 1) return
+
+    val artRect = fitRectCenteredInBox(0f, 0f, size.width, size.height, artAspect)
+    val artW = artRect.width.coerceAtLeast(1f)
+    val artH = artRect.height.coerceAtLeast(1f)
+    val minArtDim = min(artW, artH)
+    val centerX = artRect.left + artW * 0.5f
+    val centerY = artRect.top + artH * 0.5f
+    val orbitRx = artW * 0.27f
+    val orbitRy = artH * 0.27f
     val drumLevels = floatArrayOf(
         maxOf(frame.kick, frame.bass * 0.25f).coerceIn(0f, 1f),
         maxOf(frame.snare, frame.mid * 0.20f).coerceIn(0f, 1f),
@@ -45,41 +49,70 @@ internal fun DrawScope.drawPsychedelicPlasma(
     )
     val tau = (PI * 2.0).toFloat()
 
-    for (i in 0 until 3) {
-        val ang = phase * 0.18f + i * (tau / 3f)
-        val nz = sin(phase * 0.15f + i * (tau / 3f))
-        val inLayer = (layerMode == 0) ||
-            (layerMode == 1 && nz < 0f) ||
-            (layerMode == 2 && nz >= 0f)
-        if (!inLayer) continue
+    val canvas = drawContext.canvas
+    canvas.save()
+    canvas.clipRect(artRect.left, artRect.top, artRect.right, artRect.bottom)
 
+    var avgR = 0f
+    var avgG = 0f
+    var avgB = 0f
+    for (i in 0 until 3) {
+        val ang = phase * 0.22f + i * (tau / 3f)
         val drumE = drumLevels[i]
         val cx = centerX + cos(ang) * orbitRx
-        val cy = centerY + sin(ang) * orbitRy
-        val depthScale = 0.80f + 0.28f * (nz * 0.5f + 0.5f)
-        val depthBright = 0.72f + 0.32f * (nz * 0.5f + 0.5f)
-        val r = minDim * (0.145f + drumE * 0.105f) * depthScale * (0.88f + 0.12f * intensity.coerceAtMost(1.5f))
+        val cy = centerY + sin(ang * 1.15f) * orbitRy
+        // Bigger, softer, velvety plasma clouds moving strictly over the artwork
+        val r = minArtDim * (0.42f + drumE * 0.20f) * (0.90f + 0.10f * intensity.coerceAtMost(1.5f))
         val c = colors[i]
-        val softAlpha = ((0.46f + drumE * 0.42f) * depthBright).coerceIn(0.24f, 0.88f)
+        val softAlpha = (0.28f + drumE * 0.34f).coerceIn(0.18f, 0.62f)
         val orbCenter = Offset(cx, cy)
 
-        // Lush soft blurred plasma glow aura with gentle feathered fade
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    lerp(c, Color.White, 0.45f).copy(alpha = (softAlpha * 0.82f).coerceIn(0f, 0.90f)),
-                    c.copy(alpha = softAlpha * 0.72f),
+                    lerp(c, Color.White, 0.34f).copy(alpha = (softAlpha * 0.68f).coerceIn(0f, 0.72f)),
+                    c.copy(alpha = softAlpha * 0.56f),
                     c.copy(alpha = softAlpha * 0.28f),
-                    c.copy(alpha = softAlpha * 0.08f),
+                    c.copy(alpha = softAlpha * 0.10f),
                     Color.Transparent
                 ),
                 center = orbCenter,
-                radius = r * 1.35f
+                radius = r
             ),
-            radius = r * 1.35f,
+            radius = r,
             center = orbCenter
         )
+        val w = 0.32f + drumE * 0.68f
+        avgR += c.red * w
+        avgG += c.green * w
+        avgB += c.blue * w
     }
+
+    // Glossy diagonal artwork reflection sheen lit by the drifting plasma colors
+    val sheenColor = Color(
+        red = (avgR / 3f).coerceIn(0f, 1f),
+        green = (avgG / 3f).coerceIn(0f, 1f),
+        blue = (avgB / 3f).coerceIn(0f, 1f),
+        alpha = 0.16f
+    )
+    val shift = sin(phase * 0.32f) * artW * 0.22f
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                sheenColor,
+                Color.White.copy(alpha = 0.08f),
+                sheenColor.copy(alpha = 0.05f),
+                Color.Transparent
+            ),
+            start = Offset(artRect.left + shift, artRect.top),
+            end = Offset(artRect.right + shift, artRect.bottom)
+        ),
+        topLeft = Offset(artRect.left, artRect.top),
+        size = Size(artW, artH)
+    )
+
+    canvas.restore()
 }
 
 internal fun DrawScope.drawWinampPeak(
@@ -295,8 +328,10 @@ internal fun DrawScope.drawPixelMatrix(
 ) {
     val cols = 16
     val rows = 12
+    val topY = size.height * 0.5f
+    val halfH = size.height * 0.5f
     val cellW = size.width / cols
-    val cellH = size.height / rows
+    val cellH = halfH / rows
     val radius = min(cellW, cellH) * 0.34f
     for (c in 0 until cols) {
         val mag = (spec[(c * spec.size) / cols] * intensity).coerceIn(0f, 1f)
@@ -305,7 +340,7 @@ internal fun DrawScope.drawPixelMatrix(
             val rowFromBottom = rows - 1 - r
             val lit = rowFromBottom < litRows
             val cx = (c + 0.5f) * cellW
-            val cy = (r + 0.5f) * cellH
+            val cy = topY + (r + 0.5f) * cellH
             val dotCenter = Offset(cx, cy)
             val color = lerp(palette.primary, palette.secondary, rowFromBottom / rows.toFloat())
             if (lit) {
@@ -925,21 +960,20 @@ internal fun DrawScope.drawStereoLedVertical(
     val redOff = Color(0xFF470C16).copy(alpha = 0.34f)
 
     val dbs = floatArrayOf(stereo.leftDb, stereo.rightDb)
-    val mainLevels = floatArrayOf(stereo.left, stereo.right)
-    val mainPeaks = floatArrayOf(stereo.leftPeak, stereo.rightPeak)
+    val vocalLevel = frame.vocal.coerceIn(0f, 1f)
     val leftLevels = floatArrayOf(
-        mainLevels[0],
+        vocalLevel,
         frame.leftKick.coerceIn(0f, 1f),
         frame.leftSnare.coerceIn(0f, 1f)
     )
     val rightLevels = floatArrayOf(
         frame.rightSnare.coerceIn(0f, 1f),
         frame.rightKick.coerceIn(0f, 1f),
-        mainLevels[1]
+        vocalLevel
     )
-    val leftTypes = intArrayOf(0, 1, 2)   // Main, K, S
-    val rightTypes = intArrayOf(2, 1, 0)  // S, K, Main
-    val typeLabels = arrayOf("", "K", "S")
+    val leftTypes = intArrayOf(0, 1, 2)   // Vocal, K, S
+    val rightTypes = intArrayOf(2, 1, 0)  // S, K, Vocal
+    val typeLabels = arrayOf("V", "K", "S")
 
     for (ch in 0..1) {
         val clusterX = clusterStarts[ch]
@@ -978,7 +1012,7 @@ internal fun DrawScope.drawStereoLedVertical(
             val fullLit = kotlin.math.floor(litExact).toInt().coerceIn(0, segCount)
             val rawFrac = (litExact - fullLit).coerceIn(0f, 1f)
             val smoothFrac = rawFrac * rawFrac * (3f - 2f * rawFrac)
-            val peakVal = if (type == 0) mainPeaks[ch].coerceIn(0f, 1f) else 0f
+            val peakVal = 0f
             val hasPeak = peakVal > 0.01f
             val peakSeg = (peakVal * (segCount - 1)).toInt().coerceIn(0, segCount - 1)
             val peakAlpha = ((peakVal - 0.01f) / 0.05f).coerceIn(0f, 1f)
@@ -1033,7 +1067,7 @@ internal fun DrawScope.drawStereoLedVertical(
                 )
             }
 
-            if (!isGlowPass && type != 0) {
+            if (!isGlowPass) {
                 val tagPaint = StereoLedPaints.tickPaint
                 tagPaint.textSize = (colWidth * 0.58f).coerceIn(10f, 16f)
                 drawContext.canvas.nativeCanvas.drawText(
@@ -1053,7 +1087,7 @@ internal fun DrawScope.drawStereoLedVertical(
             drawContext.canvas.nativeCanvas.drawText(
                 formatDbReadout(dbs[ch]),
                 mainX + colWidth / 2f,
-                meterTop + meterHeight + bezelPad + dbPaint.textSize + 8f,
+                meterTop + meterHeight + bezelPad + dbPaint.textSize + 22f,
                 dbPaint
             )
         }

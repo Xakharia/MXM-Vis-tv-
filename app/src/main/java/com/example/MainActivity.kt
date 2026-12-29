@@ -203,7 +203,10 @@ class MainActivity : ComponentActivity() {
                     window.attributes = reset
                 }
             }
-            CompositionLocalProvider(LocalPowerSavingRuntime provides renderParams) {
+            CompositionLocalProvider(
+                LocalPowerSavingRuntime provides renderParams,
+                com.example.ui.visualizer.LocalAppTiltEnabled provides effectiveConfig.tiltEnabled
+            ) {
                 AAVisualizerTheme(
                     themeStyle = effectiveConfig.themeStyle,
                     accentHex = effectiveConfig.customAccentHex,

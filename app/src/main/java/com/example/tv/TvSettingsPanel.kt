@@ -339,7 +339,7 @@ fun TvSettingsPanel(
                             if (tvUi.tvProfile.depth3dEnabled) {
                                 VisualizerStyle.entries
                             } else {
-                                VisualizerStyle.entries.filterNot { it == VisualizerStyle.DEPTH_STAGE || it == VisualizerStyle.GAUSSIAN_3D_SPLAT }
+                                VisualizerStyle.entries.filterNot { it == VisualizerStyle.DEPTH_STAGE }
                             }
                         }
                         LazyVerticalGrid(
@@ -464,13 +464,6 @@ fun TvSettingsPanel(
                                     title = "Show Track Overlay",
                                     checked = config.showTrackOverlay,
                                     onToggle = { onUpdateConfig { it.copy(showTrackOverlay = !it.showTrackOverlay) } }
-                                )
-                            }
-                            item {
-                                TvToggleRow(
-                                    title = "Show Clock Overlay",
-                                    checked = config.showClockOverlay,
-                                    onToggle = { onUpdateConfig { it.copy(showClockOverlay = !it.showClockOverlay) } }
                                 )
                             }
                         }
@@ -678,13 +671,18 @@ fun TvSettingsPanel(
                                 )
                             }
                             item {
-                                TvSliderRow(
-                                    title = "Gaussian Splat Density",
-                                    value = config.gaussianSplatDensity,
-                                    valueRange = 0.6f..1.4f,
-                                    step = 0.1f,
-                                    valueText = "%.1fx".format(Locale.US, config.gaussianSplatDensity),
-                                    onChange = { v -> onUpdateConfig { it.copy(gaussianSplatDensity = v) } }
+                                TvToggleRow(
+                                    title = "3D Tilt & Parallax",
+                                    checked = config.tiltEnabled,
+                                    onToggle = {
+                                        onUpdateConfig {
+                                            val next = !it.tiltEnabled
+                                            it.copy(
+                                                tiltEnabled = next,
+                                                stereo3dDepthEnabled = if (next) it.stereo3dDepthEnabled else false
+                                            )
+                                        }
+                                    }
                                 )
                             }
                             item {

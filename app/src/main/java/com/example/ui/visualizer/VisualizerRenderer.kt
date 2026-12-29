@@ -137,7 +137,13 @@ fun VisualizerCanvas(
                 crtKickRings.step(curFrame.kick, curFrame.kickCount, frameDtHolder[0])
             }
             if (config.activeStyle.index in 23..27) {
-                kickReactor.step(curFrame.kick, curFrame.kickCount, frameDtHolder[0])
+                kickReactor.step(
+                    kickStrength = curFrame.kick,
+                    rawKickCount = curFrame.kickCount,
+                    dtSec = frameDtHolder[0],
+                    bpmPulse = curFrame.bpmPulse,
+                    estimatedBpm = curFrame.estimatedBpm
+                )
             }
             renderVisualizerFrame(
                 frame = curFrame,
@@ -558,7 +564,12 @@ internal fun DrawScope.renderVisualizerFrame(
         VisualizerStyle.OSCILLOSCOPE -> drawOscilloscope(frame.waveform, palette, intensity, frame.beatIntensity)
         VisualizerStyle.RIBBON_FLOW -> drawRibbonFlow(spec, frame.waveform, palette, intensity, phase)
         VisualizerStyle.PARTICLE_CONSTELLATION -> drawParticleConstellation(spec, palette, intensity, phase, frame.beatIntensity, layerMode)
-        VisualizerStyle.PSYCHEDELIC_PLASMA -> drawPsychedelicPlasma(frame, palette, intensity, phase, layerMode)
+        VisualizerStyle.PSYCHEDELIC_PLASMA -> {
+            val artAspect = albumImageBitmap?.let { bmp ->
+                bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
+            } ?: 1f
+            drawPsychedelicPlasma(frame, palette, intensity, phase, layerMode, artAspect)
+        }
         VisualizerStyle.WINAMP_PEAK -> drawWinampPeak(spec, peaks, palette, intensity, glow)
         VisualizerStyle.CRT_PHOSPHOR -> drawCrtPhosphor(frame.waveform, palette, intensity, phase, crtKickRings)
         VisualizerStyle.PIXEL_MATRIX -> drawPixelMatrix(spec, palette, intensity)
@@ -651,12 +662,18 @@ internal fun DrawScope.renderVisualizerFrame(
             intensity = intensity,
             phase = phase
         )
-        VisualizerStyle.BLUE_SHIFT_CAPSULES -> drawBlueShiftCapsules(
-            frame = frame,
-            phase = phase,
-            intensity = intensity,
-            reactor = kickReactor ?: KickReactorState()
-        )
+        VisualizerStyle.BLUE_SHIFT_CAPSULES -> {
+            val artAspect = albumImageBitmap?.let { bmp ->
+                bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
+            } ?: 1f
+            drawBlueShiftCapsules(
+                frame = frame,
+                phase = phase,
+                intensity = intensity,
+                reactor = kickReactor ?: KickReactorState(),
+                artAspect = artAspect
+            )
+        }
         VisualizerStyle.ELECTRIC_PLANET -> drawElectricPlanet(
             frame = frame,
             phase = phase,
@@ -683,7 +700,6 @@ internal fun DrawScope.renderVisualizerFrame(
         )
         VisualizerStyle.VIDEO_BACKGROUND -> Unit
         VisualizerStyle.DEPTH_STAGE -> Unit
-        VisualizerStyle.GAUSSIAN_3D_SPLAT -> Unit
     }
 }
 
@@ -708,8 +724,8 @@ private fun DrawScope.drawClassicBars(
     val bars = 40
     val gap = size.width * 0.008f
     val baseBarW = (size.width - gap * (bars + 1)) / bars
-    val maxH = size.height * 0.86f
-    val baseBottomY = size.height * 0.93f
+    val maxH = size.height * 0.90f
+    val baseBottomY = size.height
     val tx = gravityX.coerceIn(-1f, 1f)
     val ty = gravityY.coerceIn(-1f, 1f)
     val bevelDx = (if (kotlin.math.abs(tx) < 0.12f) 0.16f else -tx * 0.42f) * baseBarW

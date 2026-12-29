@@ -176,7 +176,7 @@ internal fun computeWinampPeakLayout(width: Float, height: Float): WinampPeakLay
     val pad = minDim * 0.03f
     val gap = minDim * 0.03f
     return if (isPortrait) {
-        val splitY = safeH / 3f
+        val splitY = safeH * 0.50f
         WinampPeakLayout(
             artLeft = pad,
             artTop = pad,
@@ -185,7 +185,7 @@ internal fun computeWinampPeakLayout(width: Float, height: Float): WinampPeakLay
             meterLeft = pad,
             meterTop = (splitY + gap * 0.5f).coerceAtMost(safeH - 2f),
             meterRight = (safeW - pad).coerceAtLeast(pad + 1f),
-            meterBottom = (safeH * 0.94f).coerceAtLeast(splitY + gap * 0.5f + 1f),
+            meterBottom = (safeH - pad).coerceAtLeast(splitY + gap * 0.5f + 1f),
             isPortrait = true
         )
     } else {
@@ -453,17 +453,14 @@ internal fun computeStereoHorizLayout(width: Float, height: Float): StereoHorizL
     val aspect = safeW / safeH
     val isPortrait = aspect < 1.0f
 
-    val meterW = if (isPortrait) aspect * 0.68f else min(aspect * 0.62f, 1.05f)
-    val rowH = if (isPortrait) aspect * 0.105f else 0.074f
-    val bezelPad = rowH * 0.22f
-    val innerGap = if (isPortrait) aspect * 0.048f else 0.038f
-    val artSlotHalfH = if (isPortrait) min(0.24f, aspect * 0.48f) else 0.285f
-    val rowCenterOffset = min(
-        artSlotHalfH + innerGap + bezelPad + rowH * 0.5f,
-        0.5f - bezelPad - 0.045f - rowH * 0.5f
-    )
-    val artHalfH = (rowCenterOffset - rowH * 0.5f - bezelPad - innerGap).coerceAtLeast(0.08f)
-    val artHalfW = min(aspect * 0.42f, meterW * 0.5f + 0.04f)
+    val meterW = if (isPortrait) aspect * 0.82f else min(aspect * 0.72f, 1.35f)
+    val rowH = if (isPortrait) aspect * 0.0525f else 0.037f
+    val bezelPad = rowH * 0.28f
+    val innerGap = if (isPortrait) aspect * 0.032f else 0.026f
+    val edgeMargin = 0.024f
+    val rowCenterOffset = (0.5f - edgeMargin - bezelPad - rowH * 0.5f).coerceAtLeast(0.18f)
+    val artHalfH = (rowCenterOffset - rowH * 0.5f - bezelPad - innerGap).coerceAtLeast(0.12f)
+    val artHalfW = if (isPortrait) aspect * 0.47f else min(aspect * 0.46f, artHalfH * 1.45f)
 
     val meterWidthPx = meterW * safeH
     val rowHeightPx = rowH * safeH
@@ -494,6 +491,59 @@ internal fun computeStereoHorizArtRect(
 ): androidx.compose.ui.geometry.Rect {
     val l = computeStereoHorizLayout(width, height)
     return fitRectCenteredInBox(l.artLeft, l.artTop, l.artRight, l.artBottom, artworkAspect)
+}
+
+/**
+ * Portrait split rect for Volt Planet (style 24): album artwork fills the top 50%,
+ * planet renders strictly in the bottom 50%. In landscape, artwork fits centered full-screen.
+ */
+internal fun computeElectricPlanetArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val isPortrait = safeH > safeW
+    return if (isPortrait) {
+        val pad = min(safeW, safeH) * 0.03f
+        fitRectCenteredInBox(
+            boxLeft = pad,
+            boxTop = pad,
+            boxRight = (safeW - pad).coerceAtLeast(pad + 1f),
+            boxBottom = (safeH * 0.50f - pad * 0.5f).coerceAtLeast(pad + 1f),
+            artworkAspect = artworkAspect
+        )
+    } else {
+        fitRectCenteredInBox(0f, 0f, safeW, safeH, artworkAspect)
+    }
+}
+
+/**
+ * Landscape split rect for Blue Shift Pills (style 23): keeps centered album artwork clear
+ * while splitting the pills cleanly onto the left and right sides.
+ */
+internal fun computeBlueShiftArtRect(
+    width: Float,
+    height: Float,
+    artworkAspect: Float
+): androidx.compose.ui.geometry.Rect {
+    val safeW = width.coerceAtLeast(1f)
+    val safeH = height.coerceAtLeast(1f)
+    val isLandscape = safeW > safeH * 1.02f
+    return if (isLandscape) {
+        val boxW = min(safeW * 0.42f, safeH * 0.88f)
+        val boxH = safeH * 0.88f
+        fitRectCenteredInBox(
+            boxLeft = (safeW - boxW) * 0.5f,
+            boxTop = (safeH - boxH) * 0.5f,
+            boxRight = (safeW + boxW) * 0.5f,
+            boxBottom = (safeH + boxH) * 0.5f,
+            artworkAspect = artworkAspect
+        )
+    } else {
+        fitRectCenteredInBox(0f, 0f, safeW, safeH, artworkAspect)
+    }
 }
 
 internal data class TapeDeckLayout(

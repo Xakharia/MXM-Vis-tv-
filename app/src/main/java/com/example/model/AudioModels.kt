@@ -75,6 +75,9 @@ data class AudioAnalysisFrame(
     val kickCount: Int = 0,
     val snareCount: Int = 0,
     val hatCount: Int = 0,
+    val estimatedBpm: Float = 0f,
+    val bpmPhase: Float = 0f,
+    val bpmPulse: Float = 0f,
     val timestampMs: Long = System.currentTimeMillis()
 ) {
     override fun equals(other: Any?): Boolean {
@@ -100,7 +103,10 @@ data class AudioAnalysisFrame(
             vocal == other.vocal &&
             kickCount == other.kickCount &&
             snareCount == other.snareCount &&
-            hatCount == other.hatCount
+            hatCount == other.hatCount &&
+            estimatedBpm == other.estimatedBpm &&
+            bpmPhase == other.bpmPhase &&
+            bpmPulse == other.bpmPulse
     }
 
     override fun hashCode(): Int {
@@ -123,6 +129,9 @@ data class AudioAnalysisFrame(
         result = 31 * result + kickCount
         result = 31 * result + snareCount
         result = 31 * result + hatCount
+        result = 31 * result + estimatedBpm.hashCode()
+        result = 31 * result + bpmPhase.hashCode()
+        result = 31 * result + bpmPulse.hashCode()
         return result
     }
 }

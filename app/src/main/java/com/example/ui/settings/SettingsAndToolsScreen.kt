@@ -568,6 +568,41 @@ fun SettingsAndToolsScreen(
             }
         }
 
+        // Global 3D Tilt & Parallax toggle (OFF by default across the entire app)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            modifier = Modifier.testTag("global_tilt_settings_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("3D Tilt & Parallax", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Enable motion-sensor tilting for bars, lyrics, stereo meters, and depth stage",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                SquashSwitch(
+                    checked = config.tiltEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateConfig {
+                            it.copy(
+                                tiltEnabled = enabled,
+                                stereo3dDepthEnabled = if (enabled) it.stereo3dDepthEnabled else false
+                            )
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_global_tilt_switch")
+                )
+            }
+        }
+
         // Stereo 3D Depth & Tilting Needle Shadows (only shown while a stereo meter is active)
         if (style.isStereoMeter) {
             Surface(
@@ -618,7 +653,7 @@ fun SettingsAndToolsScreen(
             ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (style.isGaussianSplat) "Gaussian 3D Splat" else "Depth Stage",
+                            text = "Depth Stage",
                             style = MaterialTheme.typography.titleMedium
                         )
                         DepthStageSettingsSection(

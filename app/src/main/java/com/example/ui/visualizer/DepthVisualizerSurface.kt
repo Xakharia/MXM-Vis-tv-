@@ -76,8 +76,6 @@ internal data class DepthRenderState(
     val sandBassPulseMode: SandBassPulseMode = SandBassPulseMode.RIPPLE,
     val sandBassPulseStrength: Float = 1.0f,
     val fireOrigin: FireOrigin = FireOrigin.SIDES_AND_TOP,
-    val isGaussianSplat: Boolean = false,
-    val gaussianSplatDensity: Float = 1.0f,
     val smokeDensity: Float = 0.30f,
     val sandAmount: Float = 1.0f,
     val sandWeight: Float = 1.0f,
@@ -126,14 +124,7 @@ fun DepthVisualizerSurface(
     val sandCfg = config.sandPhysics
 
     sensorTracker?.tiltSensitivity = config.depthTiltSensitivity.coerceIn(0.2f, 2.5f)
-    val effectiveDepthMaterial = if (config.activeStyle.isGaussianSplat) {
-        when (config.depthMaterial) {
-            DepthMaterial.SAND, DepthMaterial.SMOKE -> config.depthMaterial
-            else -> DepthMaterial.NONE
-        }
-    } else {
-        config.depthMaterial
-    }
+    val effectiveDepthMaterial = config.depthMaterial
     val powerParams = com.example.model.LocalPowerSavingRuntime.current
     val effectiveDepthFps = powerParams.maxFpsOverride?.let { cap ->
         config.targetFps.coerceIn(15, cap.coerceIn(15, 60))
@@ -165,8 +156,6 @@ fun DepthVisualizerSurface(
             sandBassPulseMode = config.sandBassPulseMode,
             sandBassPulseStrength = config.sandBassPulseStrength.coerceIn(0.2f, 2.0f),
             fireOrigin = config.fireOrigin,
-            isGaussianSplat = config.activeStyle.isGaussianSplat,
-            gaussianSplatDensity = config.gaussianSplatDensity.coerceIn(0.60f, 1.40f),
             smokeDensity = config.smokePhysics.amount.coerceIn(0.1f, 1.5f),
             sandAmount = sandCfg.amount.coerceIn(0.1f, 1.5f),
             sandWeight = sandCfg.weight.coerceIn(0.2f, 2.5f),
@@ -199,9 +188,8 @@ fun DepthVisualizerSurface(
     controller.onGlFailed = { msg -> currentGlFailed?.invoke(msg) }
     controller.setExternalPaused(paused)
 
-    // Build sharp bottom album-art textured mesh asynchronously whenever artwork, style, or fallback colors change
+    // Build sharp bottom album-art textured mesh asynchronously whenever artwork or fallback colors change
     LaunchedEffect(
-        config.activeStyle.isGaussianSplat,
         albumBitmap,
         palette.primary.red,
         palette.primary.green,
@@ -212,42 +200,16 @@ fun DepthVisualizerSurface(
     ) {
         val primaryArr = floatArrayOf(palette.primary.red, palette.primary.green, palette.primary.blue)
         val secondaryArr = floatArrayOf(palette.secondary.red, palette.secondary.green, palette.secondary.blue)
-        val smoothGaussian = config.activeStyle.isGaussianSplat
         val mesh = withContext(Dispatchers.Default) {
             DepthFieldProcessor.buildImageMesh(
                 albumBitmap = albumBitmap,
                 primaryRgb = primaryArr,
                 secondaryRgb = secondaryArr,
                 gridSide = DepthFieldProcessor.IMAGE_MESH_SIDE,
-                smoothForGaussian = smoothGaussian
+                smoothForGaussian = false
             )
         }
         controller.updateImageMesh(mesh)
-    }
-
-    // Build 50,000 volumetric 3D Gaussian splats asynchronously whenever Gaussian 3D Splat style is active
-    LaunchedEffect(
-        config.activeStyle.isGaussianSplat,
-        albumBitmap,
-        palette.primary.red,
-        palette.primary.green,
-        palette.primary.blue,
-        palette.secondary.red,
-        palette.secondary.green,
-        palette.secondary.blue
-    ) {
-        if (!config.activeStyle.isGaussianSplat) return@LaunchedEffect
-        val primaryArr = floatArrayOf(palette.primary.red, palette.primary.green, palette.primary.blue)
-        val secondaryArr = floatArrayOf(palette.secondary.red, palette.secondary.green, palette.secondary.blue)
-        val cloud = withContext(Dispatchers.Default) {
-            GaussianSplatGenerator.generateFromBitmap(
-                albumBitmap = albumBitmap,
-                primaryRgb = primaryArr,
-                secondaryRgb = secondaryArr,
-                splatCount = GaussianSplatGenerator.MAX_SPLAT_COUNT
-            )
-        }
-        controller.updateGaussianCloud(cloud)
     }
 
     LaunchedEffect(config.targetFps, config.styleIndex) {
@@ -369,12 +331,6 @@ private class DepthSurfaceController {
     @Volatile
     private var meshVersion: Long = 0L
 
-    @Volatile
-    private var latestGaussianCloud: GaussianSplatCloudData? = null
-
-    @Volatile
-    private var gaussianCloudVersion: Long = 0L
-
     private var lifecycleActive = true
     private var viewVisible = true
     private var active = true
@@ -392,13 +348,6 @@ private class DepthSurfaceController {
         latestImageMesh = mesh
         meshVersion++
         renderThread?.submitImageMesh(mesh, meshVersion)
-    }
-
-    @Synchronized
-    fun updateGaussianCloud(cloud: GaussianSplatCloudData) {
-        latestGaussianCloud = cloud
-        gaussianCloudVersion++
-        renderThread?.submitGaussianCloud(cloud, gaussianCloudVersion)
     }
 
     @Synchronized
@@ -426,7 +375,6 @@ private class DepthSurfaceController {
             onGlFailed = onGlFailed
         )
         latestImageMesh?.let { thread.submitImageMesh(it, meshVersion) }
-        latestGaussianCloud?.let { thread.submitGaussianCloud(it, gaussianCloudVersion) }
         thread.setPaused(!shouldRenderLocked())
         thread.start()
         renderThread = thread
@@ -504,16 +452,6 @@ private class DepthGlRenderThread(
 
     private var uploadedMeshVersion: Long = -1L
 
-    @Volatile
-    private var pendingGaussianCloud: GaussianSplatCloudData? = null
-
-    @Volatile
-    private var pendingCloudVersion: Long = -1L
-
-    private var uploadedCloudVersion: Long = -1L
-    private var hasGaussianCloud = false
-    private var cloudArtworkAspect = 1.0f
-
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -554,7 +492,6 @@ private class DepthGlRenderThread(
     private var currentSandCavities: FloatArray? = null
     private var currentFieldSide: Int = DepthFieldProcessor.IMAGE_MESH_SIDE
     private var currentArtworkAspect = 1.0f
-    private val gaussianSplatRenderer = GaussianSplatRenderer()
 
     // Stable Fluids (Fire & Smoke) state: 128x256 in portrait, 256x128 in landscape
     private var fireSmokeWorker: DepthFireSmokeWorker? = null
@@ -689,14 +626,6 @@ private class DepthGlRenderThread(
         }
     }
 
-    fun submitGaussianCloud(cloud: GaussianSplatCloudData, version: Long) {
-        pauseLock.withLock {
-            pendingGaussianCloud = cloud
-            pendingCloudVersion = version
-            pauseCondition.signalAll()
-        }
-    }
-
     fun setPaused(pause: Boolean) {
         pauseLock.withLock {
             paused = pause
@@ -773,15 +702,6 @@ private class DepthGlRenderThread(
                 if (meshCandidate != null && meshVer != uploadedMeshVersion) {
                     uploadImageMesh(meshCandidate)
                     uploadedMeshVersion = meshVer
-                }
-
-                val cloudCandidate = pendingGaussianCloud
-                val cloudVer = pendingCloudVersion
-                if (cloudCandidate != null && cloudVer != uploadedCloudVersion) {
-                    gaussianSplatRenderer.uploadCloud(cloudCandidate)
-                    cloudArtworkAspect = cloudCandidate.artworkAspect.coerceIn(0.35f, 3.0f)
-                    hasGaussianCloud = true
-                    uploadedCloudVersion = cloudVer
                 }
 
                 drawFrame(state, phaseRad, dtSec)
@@ -1065,8 +985,6 @@ private class DepthGlRenderThread(
 
         initFluidTexture()
 
-        gaussianSplatRenderer.init(isEs3)
-
         // Upload initial sharp fallback gradient image mesh immediately
         val fallback = DepthFieldProcessor.buildImageMesh(
             albumBitmap = null,
@@ -1170,15 +1088,12 @@ private class DepthGlRenderThread(
     private fun computeSmokeQuadDims(
         stageScaleX: Float,
         stageScaleY: Float,
-        isGaussianSplat: Boolean,
         isLandscape: Boolean,
         vpHalfW: Float,
         vpHalfH: Float
     ): Pair<Float, Float> {
         return if (isLandscape) {
             vpHalfW to vpHalfH
-        } else if (isGaussianSplat) {
-            (stageScaleX * 1.62f) to (stageScaleY * 1.18f)
         } else {
             (stageScaleX * 1.56f) to (stageScaleY * 1.48f)
         }
@@ -1320,11 +1235,7 @@ private class DepthGlRenderThread(
 
         val effDepth = state.depthStrength.coerceIn(0.0f, 2.0f)
         val camDist = 2.05f
-        val stageAspect = if (state.isGaussianSplat && hasGaussianCloud) {
-            cloudArtworkAspect
-        } else {
-            currentArtworkAspect
-        }
+        val stageAspect = currentArtworkAspect
         val (stageScaleX, stageScaleY) = DepthFieldProcessor.computeUncroppedPlaneDims(
             artworkAspect = stageAspect,
             viewportAspect = viewportAspect,
@@ -1337,7 +1248,7 @@ private class DepthGlRenderThread(
             depthStrength = effDepth,
             camDist = camDist
         )
-        val sideEmissionOnly = state.isGaussianSplat && !isLandscape
+        val sideEmissionOnly = false
 
         val rawGx = calGravity.gx + DepthTiltController.dragTiltX * 1.15f
         val rawGy = calGravity.gy + DepthTiltController.dragTiltY * 1.15f
@@ -1348,19 +1259,12 @@ private class DepthGlRenderThread(
         val gNormZ = (rawGz / gLen).coerceIn(-1f, -0.05f)
 
         // Advance ONLY the active material simulation solver; keep inactive workers paused
-        val activeMat = if (state.isGaussianSplat) {
-            when (state.depthMaterial) {
-                DepthMaterial.SAND, DepthMaterial.SMOKE -> state.depthMaterial
-                else -> DepthMaterial.NONE
-            }
-        } else {
-            state.depthMaterial
-        }
+        val activeMat = state.depthMaterial
         if (activeMat == DepthMaterial.SAND) {
-            val sandBoundX = when {
-                isLandscape -> (vpHalfW / stageScaleX.coerceAtLeast(0.05f)).coerceAtLeast(SandPbdSimulation.WALL_LIMIT)
-                state.isGaussianSplat -> SandPbdSimulation.SIDE_OUTFLOW_LIMIT
-                else -> SandPbdSimulation.WALL_LIMIT
+            val sandBoundX = if (isLandscape) {
+                (vpHalfW / stageScaleX.coerceAtLeast(0.05f)).coerceAtLeast(SandPbdSimulation.WALL_LIMIT)
+            } else {
+                SandPbdSimulation.WALL_LIMIT
             }
             val sandBoundY = if (isLandscape) {
                 (vpHalfH / stageScaleY.coerceAtLeast(0.05f)).coerceAtLeast(SandPbdSimulation.WALL_LIMIT)
@@ -1479,7 +1383,6 @@ private class DepthGlRenderThread(
             val (smokeQuadW, smokeQuadH) = computeSmokeQuadDims(
                 stageScaleX = stageScaleX,
                 stageScaleY = stageScaleY,
-                isGaussianSplat = state.isGaussianSplat,
                 isLandscape = isLandscape,
                 vpHalfW = vpHalfW,
                 vpHalfH = vpHalfH
@@ -1497,7 +1400,7 @@ private class DepthGlRenderThread(
                 thickness = cfg.thickness,
                 refillSpeed = cfg.refillSpeed,
                 intensity = state.intensity,
-                sideOutflowOnly = (state.isGaussianSplat && !isLandscape && mode == FluidSolverMode.SMOKE),
+                sideOutflowOnly = false,
                 fireOrigin = state.fireOrigin,
                 artRectUMin = 0.5f - artHalfU,
                 artRectVMin = 0.5f - artHalfV,
@@ -1547,11 +1450,7 @@ private class DepthGlRenderThread(
         val minDim = minOf(surfaceWidth, surfaceHeight).coerceAtLeast(200).toFloat()
         val artVisibility = state.artworkVisibility.coerceIn(0f, 1f)
         if (artVisibility > 0.005f) {
-            val baseArtAlpha = if (state.isGaussianSplat) {
-                (state.transparency * artVisibility).coerceIn(0f, 1f)
-            } else {
-                artVisibility
-            }
+            val baseArtAlpha = artVisibility
             GLES20.glUseProgram(imageProgramId)
             GLES20.glUniformMatrix4fv(imgMvpLoc, 1, false, mvpMatrix, 0)
             GLES20.glUniform1f(imgDepthLoc, effDepth)
@@ -1583,25 +1482,6 @@ private class DepthGlRenderThread(
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
             GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-
-            if (state.isGaussianSplat && hasGaussianCloud) {
-                gaussianSplatRenderer.draw(
-                    mvpMatrix = mvpMatrix,
-                    planeScaleX = stageScaleX,
-                    planeScaleY = stageScaleY,
-                    depthStrength = effDepth,
-                    densityFraction = state.gaussianSplatDensity,
-                    brightness = state.brightness,
-                    alpha = (state.transparency * artVisibility * 0.65f).coerceIn(0f, 1f),
-                    bass = state.bass,
-                    beat = state.beatIntensity,
-                    hat = maxOf(state.hat, hatFlashEnv),
-                    phase = phase,
-                    tiltYaw = camYaw,
-                    tiltPitch = camPitch,
-                    minViewportDimPx = minDim
-                )
-            }
         }
 
         // =====================================================================
@@ -1619,7 +1499,7 @@ private class DepthGlRenderThread(
         }
 
         val effHat = maxOf(state.hat, hatFlashEnv).coerceIn(0f, 1f)
-        val sideOutflowFlag = if (state.isGaussianSplat && !isLandscape) 1f else 0f
+        val sideOutflowFlag = 0f
 
         GLES20.glDepthMask(false)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -1795,7 +1675,6 @@ private class DepthGlRenderThread(
                     val (quadW, quadH) = computeSmokeQuadDims(
                         stageScaleX = stageScaleX,
                         stageScaleY = stageScaleY,
-                        isGaussianSplat = state.isGaussianSplat,
                         isLandscape = isLandscape,
                         vpHalfW = vpHalfW,
                         vpHalfH = vpHalfH
@@ -1818,7 +1697,7 @@ private class DepthGlRenderThread(
                         GLES20.glUniform4f(smArtRectLoc, 0.5f - artHalfU, 0.5f - artHalfV, 0.5f + artHalfU, 0.5f + artHalfV)
                     }
                     if (smHasArtRectLoc >= 0) {
-                        GLES20.glUniform1f(smHasArtRectLoc, if (!state.isGaussianSplat && imageTextureId != 0) 1f else 0f)
+                        GLES20.glUniform1f(smHasArtRectLoc, if (imageTextureId != 0) 1f else 0f)
                     }
                     GLES20.glUniform1f(smOpacityLoc, materialOpacity)
                     GLES20.glUniform3f(smPrimaryLoc, state.primaryRed, state.primaryGreen, state.primaryBlue)
@@ -1859,8 +1738,6 @@ private class DepthGlRenderThread(
     }
 
     private fun cleanupGlScene() {
-        gaussianSplatRenderer.release()
-        hasGaussianCloud = false
 
         sandCpuWorker?.stop()
         sandCpuWorker = null

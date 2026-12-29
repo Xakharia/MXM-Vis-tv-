@@ -229,32 +229,7 @@ internal fun DepthStageSettingsSection(
             }
         )
 
-        if (config.activeStyle.isGaussianSplat) {
-            val densityClamped = config.gaussianSplatDensity.coerceIn(0.60f, 1.40f)
-            val approxSplats = (50_000f * densityClamped).roundToInt()
-            DepthLabeledSlider(
-                label = "Gaussian Splat Density",
-                value = densityClamped,
-                valueText = "${(densityClamped * 100f).roundToInt()}% (~${approxSplats / 1000}k)",
-                range = 0.60f..1.40f,
-                sliderTag = "${sliderTagPrefix}gaussian_splat_density_slider",
-                narrowSlider = compactEngineStyle,
-                infoDescription = if (compactEngineStyle) {
-                    "Adjusts the number of 3D volumetric Gaussian splats rendered (60% to 140%)."
-                } else null,
-                infoTag = "${sliderTagPrefix}info_gaussian_density",
-                onShowInfo = dispatchInfo,
-                onValueChange = { v ->
-                    onUpdateConfig { it.copy(gaussianSplatDensity = v.coerceIn(0.60f, 1.40f)) }
-                }
-            )
-        }
-
-        val allowedMaterials = if (config.activeStyle.isGaussianSplat) {
-            listOf(DepthMaterial.SAND, DepthMaterial.SMOKE, DepthMaterial.NONE)
-        } else {
-            DepthMaterial.entries
-        }
+        val allowedMaterials = DepthMaterial.entries
         val activeMat = if (config.depthMaterial in allowedMaterials) {
             config.depthMaterial
         } else {
@@ -266,17 +241,13 @@ internal fun DepthStageSettingsSection(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = if (config.activeStyle.isGaussianSplat) "Edge Material (Sides Only)" else "Material",
+                text = "Material",
                 style = MaterialTheme.typography.bodyMedium
             )
             if (compactEngineStyle) {
                 EngineInfoButton(
                     title = "Material Layer",
-                    description = if (config.activeStyle.isGaussianSplat) {
-                        "Separates sand or heavy smoke along the outer edges of the Gaussian 3D artwork."
-                    } else {
-                        "Selects an independent 3D physical overlay material over the artwork stage."
-                    },
+                    description = "Selects an independent 3D physical overlay material over the artwork stage.",
                     testTag = "${sliderTagPrefix}info_depth_material",
                     onShowInfo = dispatchInfo
                 )

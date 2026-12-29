@@ -33,7 +33,6 @@ object GlEngineRouting {
         VisualizerStyle.VFD_STEREO_VU,
         VisualizerStyle.GOLD_WATTS_VU,
         VisualizerStyle.DEPTH_STAGE,
-        VisualizerStyle.GAUSSIAN_3D_SPLAT,
         VisualizerStyle.STEREO_NEON_DOTS,
         VisualizerStyle.STEREO_VFD_TAPE,
         VisualizerStyle.SAPPHIRE_WISP,
@@ -59,7 +58,6 @@ object GlEngineRouting {
         synchronized(portedStyles) {
             portedStyles.clear()
             portedStyles.add(VisualizerStyle.DEPTH_STAGE)
-            portedStyles.add(VisualizerStyle.GAUSSIAN_3D_SPLAT)
         }
     }
 

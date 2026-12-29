@@ -80,7 +80,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SAND_MATCH_ARTWORK_COLOR = booleanPreferencesKey("sand_match_artwork_color")
         val FIRE_ORIGIN = stringPreferencesKey("fire_origin")
         val SMOKE_DENSITY = floatPreferencesKey("smoke_density")
-        val GAUSSIAN_SPLAT_DENSITY = floatPreferencesKey("gaussian_splat_density")
+        val TILT_ENABLED = booleanPreferencesKey("tilt_enabled")
         val STEREO_3D_DEPTH_ENABLED = booleanPreferencesKey("stereo_3d_depth_enabled")
         val PLAYER_MENU_GLASS_ENABLED = booleanPreferencesKey("player_menu_glass_enabled")
         val UNFOCUSED_MENU_BLUR_ENABLED = booleanPreferencesKey("unfocused_menu_blur_enabled")
@@ -113,7 +113,6 @@ class UserPreferencesRepository(private val context: Context) {
         val GLOBAL_SMOKE_ENABLED = booleanPreferencesKey("global_smoke_enabled")
         val SHOW_TRACK = booleanPreferencesKey("show_track")
         val SHOW_LYRICS = booleanPreferencesKey("show_lyrics")
-        val SHOW_CLOCK = booleanPreferencesKey("show_clock")
         val THEME_STYLE = stringPreferencesKey("theme_style")
         val ACCENT_HEX = longPreferencesKey("accent_hex")
         val FAVORITE_STYLES = stringSetPreferencesKey("favorite_styles")
@@ -265,8 +264,8 @@ class UserPreferencesRepository(private val context: Context) {
                 runCatching { FireOrigin.valueOf(it) }.getOrNull()
             } ?: FireOrigin.SIDES_AND_TOP,
             smokeDensity = (prefs[Keys.SMOKE_DENSITY] ?: 0.30f).coerceIn(0.0f, 1.5f),
-            gaussianSplatDensity = (prefs[Keys.GAUSSIAN_SPLAT_DENSITY] ?: 1.0f).coerceIn(0.60f, 1.40f),
-            stereo3dDepthEnabled = prefs[Keys.STEREO_3D_DEPTH_ENABLED] ?: true,
+            tiltEnabled = prefs[Keys.TILT_ENABLED] ?: false,
+            stereo3dDepthEnabled = prefs[Keys.STEREO_3D_DEPTH_ENABLED] ?: false,
             playerMenuGlassEnabled = prefs[Keys.PLAYER_MENU_GLASS_ENABLED] ?: true,
             unfocusedMenuBlurEnabled = prefs[Keys.UNFOCUSED_MENU_BLUR_ENABLED] ?: true,
             unfocusedMenuBlurDp = (prefs[Keys.UNFOCUSED_MENU_BLUR_DP] ?: 8f).coerceIn(0f, 20f),
@@ -306,7 +305,6 @@ class UserPreferencesRepository(private val context: Context) {
             globalSmokeEnabled = prefs[Keys.GLOBAL_SMOKE_ENABLED] ?: true,
             showTrackOverlay = prefs[Keys.SHOW_TRACK] ?: true,
             showLyricsOverlay = prefs[Keys.SHOW_LYRICS] ?: true,
-            showClockOverlay = prefs[Keys.SHOW_CLOCK] ?: true,
             lyricEngineStyle = prefs[Keys.LYRIC_ENGINE_STYLE]?.let {
                 runCatching { LyricEngineStyle.valueOf(it) }.getOrNull()
             } ?: LyricEngineStyle.MODERN,
@@ -437,7 +435,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SAND_MATCH_ARTWORK_COLOR] = updated.sandMatchArtworkColor
             prefs[Keys.FIRE_ORIGIN] = updated.fireOrigin.name
             prefs[Keys.SMOKE_DENSITY] = updated.smokeDensity.coerceIn(0.0f, 1.5f)
-            prefs[Keys.GAUSSIAN_SPLAT_DENSITY] = updated.gaussianSplatDensity.coerceIn(0.60f, 1.40f)
+            prefs[Keys.TILT_ENABLED] = updated.tiltEnabled
             prefs[Keys.STEREO_3D_DEPTH_ENABLED] = updated.stereo3dDepthEnabled
             prefs[Keys.PLAYER_MENU_GLASS_ENABLED] = updated.playerMenuGlassEnabled
             prefs[Keys.UNFOCUSED_MENU_BLUR_ENABLED] = updated.unfocusedMenuBlurEnabled
@@ -470,7 +468,6 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.GLOBAL_SMOKE_ENABLED] = updated.globalSmokeEnabled
             prefs[Keys.SHOW_TRACK] = updated.showTrackOverlay
             prefs[Keys.SHOW_LYRICS] = updated.showLyricsOverlay
-            prefs[Keys.SHOW_CLOCK] = updated.showClockOverlay
             prefs[Keys.LYRIC_ENGINE_STYLE] = updated.lyricEngineStyle.name
             prefs[Keys.MODERN_LYRIC_ANIM_STYLE] = updated.modernLyricAnimationStyle.name
             prefs[Keys.MODERN_LYRIC_WORD_MODE] = updated.modernLyricWordMode.name

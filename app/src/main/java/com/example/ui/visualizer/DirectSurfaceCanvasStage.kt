@@ -434,7 +434,9 @@ private class DirectSurface2dThread(
                         cfg.activeStyle == VisualizerStyle.STEREO_LED_VERTICAL ||
                         cfg.activeStyle == VisualizerStyle.STEREO_LED_HORIZONTAL ||
                         cfg.activeStyle == VisualizerStyle.STEREO_VFD_TAPE ||
-                        cfg.activeStyle == VisualizerStyle.WINAMP_PEAK
+                        cfg.activeStyle == VisualizerStyle.WINAMP_PEAK ||
+                        (cfg.activeStyle == VisualizerStyle.ELECTRIC_PLANET && h > w) ||
+                        (cfg.activeStyle == VisualizerStyle.BLUE_SHIFT_CAPSULES && w > h * 1.02f)
                     val isCenteredArt = isSplitVu || isFramedArt || isOrbitLayered
                     val artAlpha = cfg.effectiveAlbumArtVisibility
 
@@ -514,6 +516,8 @@ private class DirectSurface2dThread(
                                 VisualizerStyle.STEREO_LED_HORIZONTAL -> computeStereoHorizArtRect(w, h, artAspect)
                                 VisualizerStyle.STEREO_VFD_TAPE -> computeTapeDeckArtRect(w, h, artAspect)
                                 VisualizerStyle.WINAMP_PEAK -> computeWinampPeakArtRect(w, h, artAspect)
+                                VisualizerStyle.ELECTRIC_PLANET -> computeElectricPlanetArtRect(w, h, artAspect)
+                                VisualizerStyle.BLUE_SHIFT_CAPSULES -> computeBlueShiftArtRect(w, h, artAspect)
                                 else -> StereoTiltMath.computeTvCenterAlbumRect(w, h, artAspect)
                             }
                             drawFitBitmap(
