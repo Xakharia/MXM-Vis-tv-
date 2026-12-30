@@ -178,25 +178,24 @@ fun TvWaitingOverlay(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "PAIRING CODE",
+                            text = stringResource(R.string.tv_waiting_auto_connect_label),
                             fontSize = 14.sp,
                             letterSpacing = 2.sp,
-                            color = Color.White.copy(alpha = 0.65f)
+                            color = MaterialTheme.colorScheme.primary
                         )
-                        val formattedCode = tvUi.pairingCode.chunked(3).joinToString("  ")
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = Color.Black.copy(alpha = 0.55f),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
                         ) {
                             Text(
-                                text = formattedCode,
+                                text = stringResource(R.string.tv_waiting_no_code),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 42.sp,
-                                letterSpacing = 5.sp,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                                fontSize = 26.sp,
+                                letterSpacing = 1.sp,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
                             )
                         }
 

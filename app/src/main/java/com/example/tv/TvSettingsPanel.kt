@@ -308,7 +308,7 @@ fun TvSettingsPanel(
                             item {
                                 TvNavRow(
                                     title = "TV Host",
-                                    subtitle = "${tvUi.tvProfile.shortLabel} • Code ${tvUi.pairingCode}",
+                                    subtitle = "${tvUi.tvProfile.shortLabel} • Auto-connect",
                                     onClick = { page = TvSettingsPage.TV_HOST }
                                 )
                             }
@@ -1321,7 +1321,7 @@ fun TvSettingsPanel(
                                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(tvUi.tvName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                         Text(
-                                            text = "${tvUi.ipAddress}:${tvUi.port}  •  Code ${tvUi.pairingCode}",
+                                            text = "${tvUi.ipAddress}:${tvUi.port}  •  Auto-connect on Wi-Fi",
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 14.sp,
                                             color = MaterialTheme.colorScheme.primary

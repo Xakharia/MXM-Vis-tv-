@@ -81,26 +81,21 @@ class TvPairingIntegrationTest {
     }
 
     @Test
-    fun pairingCode_qrCode_andSamePhoneReconnect_succeedWithoutApprovalPrompt() {
+    fun noCode_secondPhoneTakeover_andSamePhoneReconnect_succeedWithoutApprovalPrompt() {
         val code = tvStore.getOrGeneratePairingCode()
 
-        // 1) Wrong code is rejected with WRONG_CODE
-        val badMsg = sendHelloAndAwaitFirst(
-            RemoteMessage.Hello("Phone A", "1.0", code = "000000".takeIf { it != code } ?: "999999", deviceId = "phone-a")
-        )
-        assertTrue("Expected WRONG_CODE error, got $badMsg", badMsg is RemoteMessage.ErrorMsg && badMsg.code == RemoteErrorCode.WRONG_CODE.name)
-
-        // 2) Correct 6-digit code succeeds, issues token, and returns persistent tvId
+        // 1) Connecting with NO code and NO token succeeds immediately and issues a session token
         val (ws1, ack1) = sendHelloAndKeepOpen(
-            RemoteMessage.Hello("Phone A", "1.0", code = code, deviceId = "phone-a")
+            RemoteMessage.Hello("Phone A", "1.0", code = null, token = null, deviceId = "phone-a")
         )
-        assertTrue("Expected HelloAck, got $ack1", ack1 is RemoteMessage.HelloAck)
+        assertTrue("Expected HelloAck without code, got $ack1", ack1 is RemoteMessage.HelloAck)
         val firstAck = ack1 as RemoteMessage.HelloAck
         val issuedToken = firstAck.token
-        assertNotNull("Expected issued token on first pairing", issuedToken)
+        assertNotNull("Expected issued session token", issuedToken)
         assertEquals(tvId, firstAck.tvId)
+        assertFalse("First connection must not request TV approval", approvalRequested.get())
 
-        // 3) Same phone reconnects with saved token WHILE ws1 is STILL OPEN — must NOT trigger approval prompt
+        // 2) Same phone reconnects with saved token WHILE ws1 is STILL OPEN — must NOT trigger approval prompt
         val (ws2, ack2) = sendHelloAndKeepOpen(
             RemoteMessage.Hello("Phone A", "1.0", token = issuedToken, deviceId = "phone-a")
         )
@@ -108,27 +103,35 @@ class TvPairingIntegrationTest {
         assertFalse("Same-phone reconnect must not request TV approval", approvalRequested.get())
         assertEquals(tvId, (ack2 as RemoteMessage.HelloAck).tvId)
 
-        // 4) QR round-trip payload pairs cleanly
+        // 3) A different second phone connects with NO code and NO token — replaces immediately without approval
+        val (ws3, ack3) = sendHelloAndKeepOpen(
+            RemoteMessage.Hello("Phone B", "1.0", code = null, token = null, deviceId = "phone-b")
+        )
+        assertTrue("Expected HelloAck for second phone without code, got $ack3", ack3 is RemoteMessage.HelloAck)
+        assertNotNull("Expected issued token for second phone", (ack3 as RemoteMessage.HelloAck).token)
+        assertFalse("Second phone must connect without TV approval confirmation", approvalRequested.get())
+
+        // 4) QR round-trip payload still decodes and connects cleanly
         val qrUri = TvQrCodec.encode(tvId, "Living Room TV", "127.0.0.1", port, code)
         val payload = TvQrCodec.decode(qrUri)
         assertNotNull(payload)
-        val (ws3, ack3) = sendHelloAndKeepOpen(
-            RemoteMessage.Hello("Phone A", "1.0", code = payload!!.pairingCode, deviceId = "phone-a")
+        val (ws4, ack4) = sendHelloAndKeepOpen(
+            RemoteMessage.Hello("Phone C", "1.0", code = payload!!.pairingCode, deviceId = "phone-c")
         )
-        assertTrue("Expected HelloAck from QR pairing, got $ack3", ack3 is RemoteMessage.HelloAck)
+        assertTrue("Expected HelloAck from QR pairing, got $ack4", ack4 is RemoteMessage.HelloAck)
+        assertFalse("QR connection must not request TV approval", approvalRequested.get())
 
         ws1.close(1000, "done")
         ws2.close(1000, "done")
         ws3.close(1000, "done")
+        ws4.close(1000, "done")
     }
 
     @Test
-    fun phoneRemoteClient_updatesRememberedTvAndDetectsExpiredToken() {
-        val code = tvStore.getOrGeneratePairingCode()
+    fun phoneRemoteClient_connectsWithoutCode_savesToken_andRefreshesExpiredToken() {
         val connectedLatch = CountDownLatch(1)
         val tokenReconnectLatch = CountDownLatch(1)
-        val expiredLatch = CountDownLatch(1)
-        val lastError = AtomicReference<String?>(null)
+        val expiredRefreshLatch = CountDownLatch(1)
         val lastPhase = AtomicReference<ConnectionPhase?>(null)
         var ackCount = 0
 
@@ -139,14 +142,14 @@ class TvPairingIntegrationTest {
             listener = object : PhoneRemoteClientListener {
                 override fun onPhaseChanged(phase: ConnectionPhase, tvName: String?) {
                     lastPhase.set(phase)
-                    if (phase == ConnectionPhase.PAIRING_REQUIRED) {
-                        expiredLatch.countDown()
-                    }
                 }
                 override fun onHelloAck(ack: RemoteMessage.HelloAck, host: String, port: Int) {
                     ackCount++
-                    if (ackCount == 1) connectedLatch.countDown()
-                    else tokenReconnectLatch.countDown()
+                    when (ackCount) {
+                        1 -> connectedLatch.countDown()
+                        2 -> tokenReconnectLatch.countDown()
+                        else -> expiredRefreshLatch.countDown()
+                    }
                 }
                 override fun onConfigPatchReceived(msg: RemoteMessage.ConfigPatch) {}
                 override fun onTrackReceived(msg: RemoteMessage.Track) {}
@@ -156,27 +159,26 @@ class TvPairingIntegrationTest {
                 override fun onVideoRequestReceived(msg: RemoteMessage.VideoRequest) {}
                 override fun onTransferProgress(sha256: String, bytes: Long, total: Long) {}
                 override fun onClockSynced(rttMs: Long, offsetMs: Long) {}
-                override fun onError(code: RemoteErrorCode, message: String) {
-                    lastError.set(message)
-                }
+                override fun onError(code: RemoteErrorCode, message: String) {}
             }
         )
 
-        // Pair via 6-digit code
+        // Connect directly with NO code and NO token
         phoneClient.connect(
             host = "127.0.0.1",
             port = port,
             tvId = "127.0.0.1:$port",
             tvName = "Test TV",
-            pairingCode = code
+            pairingCode = null,
+            token = null
         )
-        assertTrue("Initial pairing timed out", connectedLatch.await(8, TimeUnit.SECONDS))
+        assertTrue("Initial code-less connect timed out", connectedLatch.await(8, TimeUnit.SECONDS))
         val savedAfterPair = tvStore.getRememberedTv()
         assertNotNull(savedAfterPair)
         assertEquals("Should learn persistent tvId from HelloAck", tvId, savedAfterPair!!.id)
         tvStore.updateRememberedWifiFingerprint("v1|s=192.168.1.0/24|g=192.168.1.1|d=1.1.1.1")
 
-        // Reconnect using saved token (HelloAck.token will be null) and verify remembered TV & wifiFingerprint stay updated
+        // Reconnect using saved token and verify remembered TV & wifiFingerprint stay updated
         phoneClient.disconnect(clearReconnect = true)
         phoneClient.connect(
             host = "127.0.0.1",
@@ -191,7 +193,7 @@ class TvPairingIntegrationTest {
         assertEquals(savedAfterPair.token, savedAfterReconnect!!.token)
         assertEquals("v1|s=192.168.1.0/24|g=192.168.1.1|d=1.1.1.1", savedAfterReconnect.wifiFingerprint)
 
-        // Forgotten/invalid token should report expired pairing and move to PAIRING_REQUIRED
+        // Forgotten/invalid token should seamlessly reconnect and issue a fresh token
         phoneClient.disconnect(clearReconnect = true)
         phoneClient.connect(
             host = "127.0.0.1",
@@ -200,12 +202,11 @@ class TvPairingIntegrationTest {
             tvName = "Test TV",
             token = "expired-invalid-token"
         )
-        assertTrue("Expired token did not move to PAIRING_REQUIRED", expiredLatch.await(8, TimeUnit.SECONDS))
-        assertEquals(ConnectionPhase.PAIRING_REQUIRED, lastPhase.get())
-        assertTrue(
-            "Expected expired pairing message, got: ${lastError.get()}",
-            lastError.get()?.contains("expired", ignoreCase = true) == true
-        )
+        assertTrue("Expired token did not auto-refresh cleanly", expiredRefreshLatch.await(8, TimeUnit.SECONDS))
+        assertEquals(ConnectionPhase.CONNECTED, lastPhase.get())
+        val refreshed = tvStore.getRememberedTv()
+        assertNotNull(refreshed)
+        assertTrue("Expected fresh token after expired token reconnect", refreshed!!.token != "expired-invalid-token")
         phoneClient.disconnect(clearReconnect = true)
     }
 

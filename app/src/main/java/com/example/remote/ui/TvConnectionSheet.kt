@@ -119,10 +119,7 @@ fun TvConnectionSheet(
         }
     }
 
-    val awaitingCode = state.phase != ConnectionPhase.CONNECTED && (
-        state.phase == ConnectionPhase.PAIRING_REQUIRED ||
-            selectedTv != null
-        )
+    val awaitingCode = state.phase == ConnectionPhase.PAIRING_REQUIRED
 
     if (showQrScanner) {
         TvQrScannerDialog(
@@ -760,13 +757,17 @@ fun TvConnectionSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                if (matchesRemembered) {
-                                    onConnectTv(tv.host, tv.port, tv.id, tv.name, null, remembered.token)
-                                } else {
-                                    selectedTv = tv
-                                    pairingCodeInput = ""
-                                    onClearError()
-                                }
+                                selectedTv = null
+                                pairingCodeInput = ""
+                                onClearError()
+                                onConnectTv(
+                                    tv.host,
+                                    tv.port,
+                                    tv.id,
+                                    tv.name,
+                                    null,
+                                    if (matchesRemembered) remembered.token else null
+                                )
                             }
                             .testTag("tv_discovered_${tv.endpointKey}")
                     ) {
@@ -795,13 +796,17 @@ fun TvConnectionSheet(
                             }
                             Button(
                                 onClick = {
-                                    if (matchesRemembered) {
-                                        onConnectTv(tv.host, tv.port, tv.id, tv.name, null, remembered.token)
-                                    } else {
-                                        selectedTv = tv
-                                        pairingCodeInput = ""
-                                        onClearError()
-                                    }
+                                    selectedTv = null
+                                    pairingCodeInput = ""
+                                    onClearError()
+                                    onConnectTv(
+                                        tv.host,
+                                        tv.port,
+                                        tv.id,
+                                        tv.name,
+                                        null,
+                                        if (matchesRemembered) remembered.token else null
+                                    )
                                 },
                                 modifier = Modifier.testTag("tv_connect_button_${tv.endpointKey}")
                             ) {
@@ -875,15 +880,14 @@ fun TvConnectionSheet(
                             if (cleanIp.isBlank() || cleanIp == "0.0.0.0") return@Button
                             val port = manualPort.toIntOrNull()?.coerceIn(1, 65535)
                                 ?: RemoteConstants.DEFAULT_PORT
-                            selectedTv = DiscoveredTv(
-                                id = "$cleanIp:$port",
-                                name = "TV ($cleanIp)",
-                                host = cleanIp,
-                                port = port,
-                                source = "Manual"
-                            )
+                            val remembered = state.rememberedTv
+                            val matchedToken = remembered
+                                ?.takeIf { it.host == cleanIp && it.port == port }
+                                ?.token
+                            selectedTv = null
                             pairingCodeInput = ""
                             onClearError()
+                            onConnectTv(cleanIp, port, "$cleanIp:$port", "TV ($cleanIp)", null, matchedToken)
                         },
                         modifier = Modifier
                             .fillMaxWidth()

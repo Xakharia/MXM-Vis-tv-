@@ -1280,16 +1280,18 @@ class RemoteControlCoordinator(
     fun confirmPendingTvPrompt() {
         val detected = _phoneUi.value.pendingTvPrompt ?: return
         val rem = pairingStore.getRememberedTv()
-        _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
-        if (rem != null) {
-            connectToTv(
-                host = detected.host,
-                port = detected.port,
-                tvId = detected.id,
-                tvName = detected.name,
-                token = rem.token
-            )
+        val matchedRem = rem?.takeIf {
+            TvWifiFingerprint.matchesDiscoveredTvForAutoConnect(it, detected, TvWifiFingerprint.current(context))
         }
+        _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+        connectToTv(
+            host = detected.host,
+            port = detected.port,
+            tvId = detected.id,
+            tvName = detected.name,
+            pairingCode = null,
+            token = matchedRem?.token
+        )
     }
 
     fun dismissPendingTvPrompt() {
@@ -1301,8 +1303,6 @@ class RemoteControlCoordinator(
     }
 
     private fun shouldPassiveScanForRememberedTv(): Boolean {
-        val rem = pairingStore.getRememberedTv() ?: return false
-        if (!rem.autoConnect) return false
         if (userDisconnectedInSession) return false
         return _phoneUi.value.phase == ConnectionPhase.DISCONNECTED
     }
@@ -1333,47 +1333,62 @@ class RemoteControlCoordinator(
             }
             return
         }
-        val rem = pairingStore.getRememberedTv()
-        if (rem == null || !rem.autoConnect) {
-            if (_phoneUi.value.pendingTvPrompt != null) {
-                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
-            }
-            return
-        }
-        val currentFp = TvWifiFingerprint.current(context)
-        val matched = discoveredList.firstOrNull {
-            TvWifiFingerprint.matchesDiscoveredTvForAutoConnect(rem, it, currentFp)
-        }
-        if (matched == null) {
-            // Reset dismissal when the TV goes offline so re-appearing triggers reconnect
+        if (discoveredList.isEmpty()) {
+            // Reset dismissal when TVs go offline so re-appearing triggers auto-connect
             dismissedPromptTvKey = null
             if (_phoneUi.value.pendingTvPrompt != null) {
                 _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
             }
             return
         }
-        if (userDisconnectedInSession || dismissedPromptTvKey == matched.id) return
 
-        // Automatically reconnect to the remembered TV when discovered (with cooldown against thrashing)
+        val rem = pairingStore.getRememberedTv()
+        val currentFp = TvWifiFingerprint.current(context)
+        val matchedRemTv = if (rem != null) {
+            discoveredList.firstOrNull {
+                TvWifiFingerprint.matchesDiscoveredTvForAutoConnect(rem, it, currentFp)
+            }
+        } else {
+            null
+        }
+        val targetTv = when {
+            rem != null && matchedRemTv != null && rem.autoConnect -> matchedRemTv
+            rem != null && matchedRemTv != null && !rem.autoConnect -> {
+                discoveredList.firstOrNull { it.id != matchedRemTv.id }
+            }
+            else -> discoveredList.firstOrNull()
+        }
+        if (targetTv == null) {
+            if (_phoneUi.value.pendingTvPrompt != null) {
+                _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = null)
+            }
+            return
+        }
+        if (userDisconnectedInSession || dismissedPromptTvKey == targetTv.id) return
+
+        val reuseToken = if (matchedRemTv != null && targetTv.id == matchedRemTv.id) rem?.token else null
+
+        // Automatically connect to the TV discovered on the same Wi-Fi (with cooldown against thrashing)
         val now = SystemClock.elapsedRealtime()
         if (lastAutoConnectAttemptMs == 0L || now - lastAutoConnectAttemptMs >= 10_000L) {
             lastAutoConnectAttemptMs = now
-            Log.i("RemoteCoordinator", "Auto-connecting remembered TV: ${matched.name} (${matched.host}:${matched.port})")
+            Log.i("RemoteCoordinator", "Auto-connecting discovered TV: ${targetTv.name} (${targetTv.host}:${targetTv.port})")
             connectToTv(
-                host = matched.host,
-                port = matched.port,
-                tvId = matched.id,
-                tvName = matched.name,
-                token = rem.token
+                host = targetTv.host,
+                port = targetTv.port,
+                tvId = targetTv.id,
+                tvName = targetTv.name,
+                pairingCode = null,
+                token = reuseToken
             )
             return
         }
 
         if (!pairingSheetOpen &&
-            (_phoneUi.value.pendingTvPrompt?.endpointKey != matched.endpointKey ||
-                _phoneUi.value.pendingTvPrompt?.name != matched.name)
+            (_phoneUi.value.pendingTvPrompt?.endpointKey != targetTv.endpointKey ||
+                _phoneUi.value.pendingTvPrompt?.name != targetTv.name)
         ) {
-            _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = matched)
+            _phoneUi.value = _phoneUi.value.copy(pendingTvPrompt = targetTv)
         }
     }
 

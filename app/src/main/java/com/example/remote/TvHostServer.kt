@@ -312,45 +312,21 @@ class TvHostServer(
                                         session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Unauthorized"))
                                         return
                                     }
-                                    val expectedCode = pairingStore.getOrGeneratePairingCode()
                                     val tokenValid = pairingStore.isValidToken(msg.token)
-                                    val codeValid = !msg.code.isNullOrBlank() && msg.code.trim() == expectedCode
-                                    if (!tokenValid && !codeValid) {
-                                        session.send(Frame.Text(RemoteProtocol.encode(
-                                            RemoteMessage.ErrorMsg(RemoteErrorCode.WRONG_CODE.name, "Wrong pairing code")
-                                        )))
-                                        session.close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Wrong code"))
-                                        return
-                                    }
-
-                                    // If another phone is currently connected, ask the TV user to approve.
-                                    // Same-phone reconnects (matching deviceId or valid active token) replace stale sockets immediately.
                                     val incomingId = msg.deviceId.ifBlank { msg.deviceName }
                                     val existing = activeSession.get()
                                     val isSamePhone = (!msg.deviceId.isBlank() && msg.deviceId == activePhoneId.get()) ||
                                         (tokenValid && !msg.token.isNullOrBlank() && msg.token == activePhoneToken.get())
-                                    var closeReason: String? = null
-                                    if (existing != null && existing !== session) {
+                                    val closeReason = if (existing != null && existing !== session) {
                                         if (isSamePhone) {
                                             Log.i(TAG, "Replacing stale session for same phone: $incomingId")
-                                            closeReason = "Reconnected"
+                                            "Reconnected"
                                         } else {
-                                            val reqId = UUID.randomUUID().toString()
-                                            val deferred = CompletableDeferred<Boolean>()
-                                            pendingApprovals[reqId] = deferred
-                                            listener.onApprovalRequested(PendingApprovalRequest(reqId, msg.deviceName))
-                                            val approved = withTimeoutOrNull(30_000L) { deferred.await() } ?: false
-                                            pendingApprovals.remove(reqId)
-                                            listener.onApprovalResolved()
-                                            if (!approved) {
-                                                session.send(Frame.Text(RemoteProtocol.encode(
-                                                    RemoteMessage.ErrorMsg(RemoteErrorCode.APPROVAL_DENIED.name, "Connection denied on TV")
-                                                )))
-                                                session.close(CloseReason(CloseReason.Codes.NORMAL, "Denied"))
-                                                return
-                                            }
-                                            closeReason = "Replaced by new phone"
+                                            Log.i(TAG, "Replacing active session immediately for: $incomingId")
+                                            "Replaced by new phone"
                                         }
+                                    } else {
+                                        null
                                     }
 
                                     val issuedToken = if (!tokenValid) pairingStore.issueNewToken() else null
