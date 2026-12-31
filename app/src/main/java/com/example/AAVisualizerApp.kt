@@ -412,9 +412,11 @@ class AppContainer(private val context: Context) {
     }
 
     fun adjustLyricsOffset(deltaMs: Long) {
-        _lyricsState.value = _lyricsState.value.copy(
-            syncOffsetMs = (_lyricsState.value.syncOffsetMs + deltaMs).coerceIn(-15_000L, 15_000L)
-        )
+        val nextOffset = (_lyricsState.value.syncOffsetMs + deltaMs).coerceIn(-15_000L, 15_000L)
+        _lyricsState.value = _lyricsState.value.copy(syncOffsetMs = nextOffset)
+        if (remoteCoordinator.isTvHostActive) {
+            remoteCoordinator.saveTvLyricsOffset(nextOffset)
+        }
         updateActiveLyricLine(currentPlayback.value.positionMs)
     }
 

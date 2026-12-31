@@ -235,6 +235,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.remoteCoordinator.setTvLyricsUserChoice(enabled)
     fun setTvRenderEngineUserChoice(mode: RenderEngineMode) =
         container.remoteCoordinator.setTvRenderEngineUserChoice(mode)
+    fun setTvCinemaColorUserChoice(mode: com.example.model.KineticLyricColorMode) =
+        container.remoteCoordinator.setTvCinemaColorUserChoice(mode)
+    fun setTvVideoBrightnessUserChoice(brightness: Float) =
+        container.remoteCoordinator.setTvVideoBrightnessUserChoice(brightness)
     fun setTvRenderResolution(resolution: com.example.remote.TvRenderResolution) =
         container.remoteCoordinator.setTvRenderResolution(resolution)
     fun setTvShowFpsOverlay(enabled: Boolean) =

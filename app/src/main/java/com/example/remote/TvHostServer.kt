@@ -32,6 +32,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.RandomAccessFile
 import java.net.ServerSocket
@@ -83,6 +85,7 @@ class TvHostServer(
     private val activeSession = AtomicReference<DefaultWebSocketSession?>(null)
     private val activePhoneId = AtomicReference<String?>(null)
     private val activePhoneToken = AtomicReference<String?>(null)
+    private val sendMutex = Mutex()
     private val pendingApprovals = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
     @Volatile var boundPort: Int = RemoteConstants.DEFAULT_PORT
@@ -265,7 +268,9 @@ class TvHostServer(
         val session = activeSession.get() ?: return
         val json = RemoteProtocol.encode(msg)
         scope.launch {
-            runCatching { session.send(Frame.Text(json)) }
+            sendMutex.withLock {
+                runCatching { session.send(Frame.Text(json)) }
+            }
         }
     }
 

@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /**
@@ -89,7 +90,7 @@ class RemoteControlCoordinator(
 
     // Last synced snapshot for diffing & coalescing
     private var lastSyncedConfig: SyncedConfig = currentConfig.value.toSyncedConfig()
-    private var suppressOutgoingPatch = false
+    private val suppressOutgoingPatchCount = AtomicInteger(0)
     private var patchCoalesceJob: Job? = null
     private var pendingOutgoingPatch = LinkedHashMap<String, Any?>()
 
@@ -175,10 +176,14 @@ class RemoteControlCoordinator(
                     analysisEngine.stereoDrumsEnabled =
                         cfg.styleIndex == com.example.model.VisualizerStyle.STEREO_LED_VERTICAL.index
                 }
-                if (!suppressOutgoingPatch) {
+                if (suppressOutgoingPatchCount.get() == 0) {
                     scheduleConfigDiff(
                         cfg.toSyncedConfig(
-                            lyricSyncOffsetMs = lyricsState.value.syncOffsetMs,
+                            lyricSyncOffsetMs = if (activeRole == DeviceRole.TV_HOST) {
+                                lastSyncedConfig.lyricSyncOffsetMs
+                            } else {
+                                lyricsState.value.syncOffsetMs
+                            },
                             remoteLatencyMs = if (activeRole == DeviceRole.TV_HOST) {
                                 _tvUi.value.remoteLatencyMs
                             } else {
@@ -206,7 +211,7 @@ class RemoteControlCoordinator(
                         }
                     }
                     // Also sync lyric offset changes
-                    if (!suppressOutgoingPatch && ls.syncOffsetMs != lastSyncedConfig.lyricSyncOffsetMs) {
+                    if (suppressOutgoingPatchCount.get() == 0 && ls.syncOffsetMs != lastSyncedConfig.lyricSyncOffsetMs) {
                         scheduleConfigDiff(lastSyncedConfig.copy(lyricSyncOffsetMs = ls.syncOffsetMs))
                     }
                 }
@@ -317,11 +322,11 @@ class RemoteControlCoordinator(
         val tvDefaultLyrics = pairingStore.getTvLyricsEnabled()
         if (currentConfig.value.showLyricsOverlay != tvDefaultLyrics) {
             scope.launch {
-                suppressOutgoingPatch = true
+                suppressOutgoingPatchCount.incrementAndGet()
                 try {
                     repository.updateVisualizerConfig { it.copy(showLyricsOverlay = tvDefaultLyrics) }
                 } finally {
-                    suppressOutgoingPatch = false
+                    suppressOutgoingPatchCount.decrementAndGet()
                 }
             }
         }
@@ -362,6 +367,10 @@ class RemoteControlCoordinator(
         val ip = RemoteDiscovery.getLocalIpv4Address()
         val tvName = pairingStore.getTvDisplayName()
         discovery.startAdvertising(localOriginId, tvName, port)
+        val tvLyricsOffsetMs = pairingStore.getTvLyricsSyncOffsetMs()
+        onRemoteSyncOffsetApplied(tvLyricsOffsetMs)
+        val tvCinemaColor = pairingStore.getTvCinemaColorMode()
+        val tvVideoBrightness = pairingStore.getTvVideoBrightness()
         val activeProfile = pairingStore.getTvPerformanceProfile()
         val resolvedEngine = if (pairingStore.hasUserSetTvRenderEngine()) {
             pairingStore.getTvRenderEngineMode()
@@ -369,18 +378,18 @@ class RemoteControlCoordinator(
             com.example.model.RenderEngineMode.OPENGL
         }
         scope.launch {
-            suppressOutgoingPatch = true
+            suppressOutgoingPatchCount.incrementAndGet()
             try {
                 repository.updateVisualizerConfig { cfg ->
-                    val withEngine = if (!pairingStore.hasUserSetTvRenderEngine()) {
-                        cfg.copy(renderEngineMode = resolvedEngine)
-                    } else {
-                        cfg
-                    }
-                    activeProfile.applyToConfig(withEngine, enableWhenNotSlow = false)
+                    val withTvDefaults = cfg.copy(
+                        renderEngineMode = if (!pairingStore.hasUserSetTvRenderEngine()) resolvedEngine else cfg.renderEngineMode,
+                        cinemaColorMode = if (!pairingStore.hasUserSetTvCinemaColor()) com.example.model.KineticLyricColorMode.ARTWORK_NEON else tvCinemaColor,
+                        videoBrightness = if (!pairingStore.hasUserSetTvVideoBrightness()) PairingStore.DEFAULT_TV_VIDEO_BRIGHTNESS else tvVideoBrightness
+                    )
+                    activeProfile.applyToConfig(withTvDefaults, enableWhenNotSlow = false)
                 }
             } finally {
-                suppressOutgoingPatch = false
+                suppressOutgoingPatchCount.decrementAndGet()
             }
         }
         _tvUi.value = _tvUi.value.copy(
@@ -421,23 +430,20 @@ class RemoteControlCoordinator(
         _tvUi.value = _tvUi.value.copy(tvProfile = profile)
         val updatedCfg = profile.applyToConfig(currentConfig.value, enableWhenNotSlow = true)
         scope.launch {
-            suppressOutgoingPatch = true
+            suppressOutgoingPatchCount.incrementAndGet()
             try {
                 repository.updateVisualizerConfig { cfg ->
                     profile.applyToConfig(cfg, enableWhenNotSlow = true)
                 }
             } finally {
-                suppressOutgoingPatch = false
+                suppressOutgoingPatchCount.decrementAndGet()
             }
         }
         scheduleConfigDiff(
-            lastSyncedConfig.copy(
-                tvPerformanceProfile = profile.name,
-                targetFps = updatedCfg.targetFps,
-                unfocusedMenuBlurEnabled = updatedCfg.unfocusedMenuBlurEnabled,
-                glassEffectEnabled = updatedCfg.glassEffectEnabled,
-                playerMenuGlassEnabled = updatedCfg.playerMenuGlassEnabled,
-                menuAnimationsEnabled = updatedCfg.menuAnimationsEnabled
+            updatedCfg.toSyncedConfig(
+                lyricSyncOffsetMs = lyricsState.value.syncOffsetMs,
+                remoteLatencyMs = _tvUi.value.remoteLatencyMs,
+                tvPerformanceProfile = profile.name
             )
         )
         sendTvCapabilitiesUpdate()
@@ -467,22 +473,19 @@ class RemoteControlCoordinator(
             )
             if (applyRecommended) {
                 val updatedCfg = newProfile.applyToConfig(currentConfig.value, enableWhenNotSlow = true)
-                suppressOutgoingPatch = true
+                suppressOutgoingPatchCount.incrementAndGet()
                 try {
                     repository.updateVisualizerConfig { cfg ->
                         newProfile.applyToConfig(cfg, enableWhenNotSlow = true)
                     }
                 } finally {
-                    suppressOutgoingPatch = false
+                    suppressOutgoingPatchCount.decrementAndGet()
                 }
                 scheduleConfigDiff(
-                    lastSyncedConfig.copy(
-                        tvPerformanceProfile = newProfile.name,
-                        targetFps = updatedCfg.targetFps,
-                        unfocusedMenuBlurEnabled = updatedCfg.unfocusedMenuBlurEnabled,
-                        glassEffectEnabled = updatedCfg.glassEffectEnabled,
-                        playerMenuGlassEnabled = updatedCfg.playerMenuGlassEnabled,
-                        menuAnimationsEnabled = updatedCfg.menuAnimationsEnabled
+                    updatedCfg.toSyncedConfig(
+                        lyricSyncOffsetMs = lyricsState.value.syncOffsetMs,
+                        remoteLatencyMs = _tvUi.value.remoteLatencyMs,
+                        tvPerformanceProfile = newProfile.name
                     )
                 )
             }
@@ -854,7 +857,7 @@ class RemoteControlCoordinator(
             durationMs = videoItem.durationMs
         )
         scope.launch {
-            suppressOutgoingPatch = true
+            suppressOutgoingPatchCount.incrementAndGet()
             try {
                 repository.updateVisualizerConfig { cfg ->
                     val others = cfg.userVideos.filterNot { it.id == videoItem.id }
@@ -864,7 +867,7 @@ class RemoteControlCoordinator(
                     )
                 }
             } finally {
-                suppressOutgoingPatch = false
+                suppressOutgoingPatchCount.decrementAndGet()
             }
         }
         _tvUi.value = _tvUi.value.copy(transferProgress = null)
@@ -911,10 +914,49 @@ class RemoteControlCoordinator(
                 com.example.model.RenderEngineMode.OPENGL.name
             }
             val isSlowProfile = activeProfile == TvPerformanceProfile.SLOW
+            val safeStyleIndex = if (isSlowProfile && msg.config.styleIndex == com.example.model.VisualizerStyle.DEPTH_STAGE.index) {
+                com.example.model.VisualizerStyle.CLASSIC_BARS.index
+            } else {
+                msg.config.styleIndex
+            }
+            val safeEngine = if (isSlowProfile) {
+                val parsed = com.example.model.RenderEngineMode.entries.firstOrNull { it.name == resolvedEngine }
+                    ?: com.example.model.RenderEngineMode.OPENGL
+                if (parsed.isOpenGl) com.example.model.RenderEngineMode.OPENGL.name else com.example.model.RenderEngineMode.STANDARD.name
+            } else {
+                when (resolvedEngine) {
+                    com.example.model.RenderEngineMode.SURFACE_OPENGL.name -> com.example.model.RenderEngineMode.OPENGL.name
+                    com.example.model.RenderEngineMode.SURFACE_SOFTWARE_2D.name -> com.example.model.RenderEngineMode.STANDARD.name
+                    com.example.model.RenderEngineMode.OPENGL.name,
+                    com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D.name,
+                    com.example.model.RenderEngineMode.STANDARD.name -> resolvedEngine
+                    else -> com.example.model.RenderEngineMode.OPENGL.name
+                }
+            }
+            val resolvedCinemaColor = if (pairingStore.hasUserSetTvCinemaColor()) {
+                pairingStore.getTvCinemaColorMode().name
+            } else {
+                com.example.model.KineticLyricColorMode.ARTWORK_NEON.name
+            }
+            val resolvedVideoBrightness = if (pairingStore.hasUserSetTvVideoBrightness()) {
+                pairingStore.getTvVideoBrightness()
+            } else {
+                PairingStore.DEFAULT_TV_VIDEO_BRIGHTNESS
+            }
             val adjusted = msg.config.copy(
+                styleIndex = safeStyleIndex,
                 targetFps = clampedFps,
                 showLyricsOverlay = resolvedTvLyrics,
-                renderEngineMode = resolvedEngine,
+                renderEngineMode = safeEngine,
+                cinemaColorMode = resolvedCinemaColor,
+                videoBrightness = resolvedVideoBrightness,
+                transparency = if (isSlowProfile) 1.0f else msg.config.transparency,
+                glassOpacity = if (isSlowProfile) 1.0f else msg.config.glassOpacity,
+                glowBlur = if (isSlowProfile) 0f else msg.config.glowBlur,
+                globalSmokeEnabled = if (isSlowProfile) false else msg.config.globalSmokeEnabled,
+                tiltEnabled = if (isSlowProfile) false else msg.config.tiltEnabled,
+                stereo3dDepthEnabled = if (isSlowProfile) false else msg.config.stereo3dDepthEnabled,
+                lyricVisualEffect = if (isSlowProfile) com.example.model.LyricVisualEffect.NONE.name else msg.config.lyricVisualEffect,
                 unfocusedMenuBlurEnabled = if (isSlowProfile) false else msg.config.unfocusedMenuBlurEnabled,
                 glassEffectEnabled = if (isSlowProfile) false else msg.config.glassEffectEnabled,
                 playerMenuGlassEnabled = if (isSlowProfile) false else msg.config.playerMenuGlassEnabled,
@@ -927,27 +969,19 @@ class RemoteControlCoordinator(
                 remoteLatencyMs = adjusted.remoteLatencyMs
             )
             pairingStore.setRemoteLatencyMs(adjusted.remoteLatencyMs)
-            onRemoteSyncOffsetApplied(adjusted.lyricSyncOffsetMs)
+            // Keep TV's own -1500ms default / user-saved lyrics offset instead of overwriting from phone
+            onRemoteSyncOffsetApplied(pairingStore.getTvLyricsSyncOffsetMs())
             scope.launch {
-                suppressOutgoingPatch = true
+                suppressOutgoingPatchCount.incrementAndGet()
                 try {
                     repository.updateVisualizerConfig { cfg ->
                         cfg.applySyncedConfig(adjusted)
                     }
                 } finally {
-                    suppressOutgoingPatch = false
+                    suppressOutgoingPatchCount.decrementAndGet()
                 }
             }
-            val diffBack = LinkedHashMap<String, Any?>()
-            if (clampedFps != msg.config.targetFps) diffBack["targetFps"] = clampedFps
-            if (resolvedTvLyrics != msg.config.showLyricsOverlay) diffBack["showLyricsOverlay"] = resolvedTvLyrics
-            if (resolvedEngine != msg.config.renderEngineMode) diffBack["renderEngineMode"] = resolvedEngine
-            if (isSlowProfile) {
-                if (msg.config.unfocusedMenuBlurEnabled) diffBack["unfocusedMenuBlurEnabled"] = false
-                if (msg.config.glassEffectEnabled) diffBack["glassEffectEnabled"] = false
-                if (msg.config.playerMenuGlassEnabled) diffBack["playerMenuGlassEnabled"] = false
-                if (msg.config.menuAnimationsEnabled) diffBack["menuAnimationsEnabled"] = false
-            }
+            val diffBack = SyncedConfigCodec.diff(msg.config, adjusted)
             if (diffBack.isNotEmpty()) {
                 val rev = syncState.nextLocalRev(diffBack.keys)
                 tvServer?.sendMessage(
@@ -977,23 +1011,45 @@ class RemoteControlCoordinator(
             )
             if (accepted.isEmpty()) return
             var updated = SyncedConfigCodec.applyPatch(lastSyncedConfig, accepted)
+            val beforeClamps = updated
             if (accepted.containsKey("tvPerformanceProfile")) {
                 val prof = TvPerformanceProfile.fromStoredName(updated.tvPerformanceProfile)
                 pairingStore.setTvPerformanceProfile(prof)
                 _tvUi.value = _tvUi.value.copy(tvProfile = prof)
-                if (prof == TvPerformanceProfile.SLOW) {
-                    updated = updated.copy(
-                        unfocusedMenuBlurEnabled = false,
-                        glassEffectEnabled = false,
-                        playerMenuGlassEnabled = false,
-                        menuAnimationsEnabled = false
-                    )
-                }
             }
-            val maxFps = _tvUi.value.tvProfile.maxFps
+            val activeProf = _tvUi.value.tvProfile
+            if (activeProf == TvPerformanceProfile.SLOW) {
+                val safeStyleIndex = if (updated.styleIndex == com.example.model.VisualizerStyle.DEPTH_STAGE.index) {
+                    com.example.model.VisualizerStyle.CLASSIC_BARS.index
+                } else {
+                    updated.styleIndex
+                }
+                val parsedEngine = com.example.model.RenderEngineMode.entries.firstOrNull { it.name == updated.renderEngineMode }
+                    ?: com.example.model.RenderEngineMode.OPENGL
+                val safeEngine = if (parsedEngine.isOpenGl) {
+                    com.example.model.RenderEngineMode.OPENGL.name
+                } else {
+                    com.example.model.RenderEngineMode.STANDARD.name
+                }
+                updated = updated.copy(
+                    styleIndex = safeStyleIndex,
+                    renderEngineMode = safeEngine,
+                    transparency = 1.0f,
+                    glassOpacity = 1.0f,
+                    glowBlur = 0f,
+                    globalSmokeEnabled = false,
+                    tiltEnabled = false,
+                    stereo3dDepthEnabled = false,
+                    lyricVisualEffect = com.example.model.LyricVisualEffect.NONE.name,
+                    unfocusedMenuBlurEnabled = false,
+                    glassEffectEnabled = false,
+                    playerMenuGlassEnabled = false,
+                    menuAnimationsEnabled = false
+                )
+            }
+            val maxFps = activeProf.maxFps
             val clampedFps = updated.targetFps.coerceAtMost(maxFps)
-            val fpsWasClamped = clampedFps != updated.targetFps
-            if (fpsWasClamped) {
+            if (clampedFps != updated.targetFps) {
                 updated = updated.copy(targetFps = clampedFps)
             }
             lastSyncedConfig = updated
@@ -1019,7 +1075,8 @@ class RemoteControlCoordinator(
             }
 
             if (accepted.containsKey("lyricSyncOffsetMs")) {
-                onRemoteSyncOffsetApplied(updated.lyricSyncOffsetMs)
+                // Keep TV's own lyrics sync offset independent from the phone's offset
+                onRemoteSyncOffsetApplied(pairingStore.getTvLyricsSyncOffsetMs())
             }
             if (accepted.containsKey("remoteLatencyMs")) {
                 pairingStore.setRemoteLatencyMs(updated.remoteLatencyMs)
@@ -1028,22 +1085,30 @@ class RemoteControlCoordinator(
             if (accepted.containsKey("showLyricsOverlay")) {
                 pairingStore.setTvLyricsEnabled(updated.showLyricsOverlay)
             }
+            if (accepted.containsKey("cinemaColorMode")) {
+                com.example.model.KineticLyricColorMode.entries.firstOrNull { it.name == updated.cinemaColorMode }
+                    ?.let { pairingStore.setTvCinemaColorMode(it) }
+            }
+            if (accepted.containsKey("videoBrightness")) {
+                pairingStore.setTvVideoBrightness(updated.videoBrightness)
+            }
 
             scope.launch {
-                suppressOutgoingPatch = true
+                suppressOutgoingPatchCount.incrementAndGet()
                 try {
                     repository.updateVisualizerConfig { it.applySyncedConfig(updated) }
                 } finally {
-                    suppressOutgoingPatch = false
+                    suppressOutgoingPatchCount.decrementAndGet()
                 }
             }
-            if (fpsWasClamped) {
-                val rev = syncState.nextLocalRev(listOf("targetFps"))
+            val clampDiff = SyncedConfigCodec.diff(beforeClamps, updated)
+            if (clampDiff.isNotEmpty()) {
+                val rev = syncState.nextLocalRev(clampDiff.keys)
                 tvServer?.sendMessage(
                     RemoteMessage.ConfigPatch(
                         rev = rev,
                         origin = localOriginId,
-                        fields = mapOf("targetFps" to clampedFps),
+                        fields = clampDiff,
                         originIsPhone = false
                     )
                 )
@@ -1993,6 +2058,24 @@ class RemoteControlCoordinator(
         pairingStore.setTvRenderEngineMode(mode)
     }
 
+    val isTvHostActive: Boolean
+        get() = activeRole == DeviceRole.TV_HOST
+
+    /** Persists TV-only lyrics sync offset (defaults to -1500ms on TV). */
+    fun saveTvLyricsOffset(offsetMs: Long) {
+        pairingStore.setTvLyricsSyncOffsetMs(offsetMs)
+    }
+
+    /** Records an explicit TV-side cinema color choice so future phone snapshots respect it. */
+    fun setTvCinemaColorUserChoice(mode: com.example.model.KineticLyricColorMode) {
+        pairingStore.setTvCinemaColorMode(mode)
+    }
+
+    /** Records an explicit TV-side video brightness choice so future phone snapshots respect it. */
+    fun setTvVideoBrightnessUserChoice(brightness: Float) {
+        pairingStore.setTvVideoBrightness(brightness)
+    }
+
     /** Records an explicit TV-side internal render resolution cap. */
     fun setTvRenderResolution(resolution: TvRenderResolution) {
         pairingStore.setTvRenderResolution(resolution)
@@ -2179,11 +2262,11 @@ class RemoteControlCoordinator(
                 _phoneUi.value = _phoneUi.value.copy(latencyMs = updated.remoteLatencyMs)
             }
             scope.launch {
-                suppressOutgoingPatch = true
+                suppressOutgoingPatchCount.incrementAndGet()
                 try {
                     repository.updateVisualizerConfig { it.applySyncedConfig(updated) }
                 } finally {
-                    suppressOutgoingPatch = false
+                    suppressOutgoingPatchCount.decrementAndGet()
                 }
             }
         }

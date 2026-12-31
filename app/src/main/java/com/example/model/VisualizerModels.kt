@@ -442,7 +442,7 @@ enum class RenderEngineMode(val label: String, val subtitle: String) {
         get() = this == SURFACE_OPENGL || this == SURFACE_HARDWARE_2D || this == SURFACE_SOFTWARE_2D
 }
 
-val ALLOWED_FPS_OPTIONS = listOf(30, 60, 90)
+val ALLOWED_FPS_OPTIONS = listOf(30, 60)
 
 @Immutable
 data class VisualizerConfig(

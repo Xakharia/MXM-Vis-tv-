@@ -387,11 +387,15 @@ fun SettingsAndToolsScreen(
                 if (remoteUiState.phase == ConnectionPhase.CONNECTED) {
                     val tvPlaysLabel = stringResource(R.string.tv_audio_mode_tv_plays)
                     GlidingPillTabBar(
-                        items = listOf(AudioMode.TV_PLAYS, AudioMode.PHONE_PLAYS),
+                        items = AudioMode.entries,
                         selected = remoteUiState.audioMode,
                         onSelect = onSetAudioMode,
                         label = { mode ->
-                            if (mode == AudioMode.TV_PLAYS) tvPlaysLabel else "Phone plays"
+                            when (mode) {
+                                AudioMode.TV_PLAYS -> tvPlaysLabel
+                                AudioMode.PHONE_PLAYS -> "Phone Only"
+                                AudioMode.STREAM_PCM -> "Phone → TV"
+                            }
                         }
                     )
                     if (remoteUiState.audioMode == AudioMode.PHONE_PLAYS) {
@@ -407,6 +411,16 @@ fun SettingsAndToolsScreen(
                             },
                             valueWidth = 58.dp
                         )
+                    } else if (remoteUiState.audioMode == AudioMode.STREAM_PCM) {
+                        Text(
+                            text = if (remoteUiState.isPcmStreaming) {
+                                "Streaming phone audio live to TV over Wi-Fi."
+                            } else {
+                                "Open Remote or start capture to stream phone audio to TV."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -421,7 +435,9 @@ fun SettingsAndToolsScreen(
                     ) {
                         Text(stringResource(R.string.tv_button_control))
                     }
-                    if (remoteUiState.phase == ConnectionPhase.CONNECTED && remoteUiState.audioMode == AudioMode.TV_PLAYS) {
+                    if (remoteUiState.phase == ConnectionPhase.CONNECTED &&
+                        (remoteUiState.audioMode == AudioMode.TV_PLAYS || remoteUiState.audioMode == AudioMode.STREAM_PCM)
+                    ) {
                         OutlinedButton(
                             onClick = onOpenTvRemote,
                             modifier = Modifier.testTag("settings_open_tv_remote_button")

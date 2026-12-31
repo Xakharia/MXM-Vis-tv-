@@ -11,9 +11,9 @@ class TvPerformanceAndStreamTest {
 
     @Test
     fun computeScaledDimensionsRespectsAllThreeProfiles() {
-        // 4K TV under SLOW -> 720p (1280x720)
+        // 4K TV under SLOW -> 540p (960x540)
         assertEquals(
-            1280 to 720,
+            960 to 540,
             TvPerformanceProfile.computeScaledDimensions(3840, 2160, TvPerformanceProfile.SLOW)
         )
         // 4K TV under NORMAL -> 1080p (1920x1080)
@@ -46,7 +46,16 @@ class TvPerformanceAndStreamTest {
 
         val slowApplied = TvPerformanceProfile.SLOW.applyToConfig(
             com.example.model.VisualizerConfig(
+                styleIndex = com.example.model.VisualizerStyle.DEPTH_STAGE.index,
+                renderEngineMode = com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D,
                 targetFps = 60,
+                transparency = 0.5f,
+                glassOpacity = 0.6f,
+                glowBlur = 0.4f,
+                globalSmokeEnabled = true,
+                tiltEnabled = true,
+                stereo3dDepthEnabled = true,
+                lyricVisualEffect = com.example.model.LyricVisualEffect.FIRE,
                 unfocusedMenuBlurEnabled = true,
                 glassEffectEnabled = true,
                 playerMenuGlassEnabled = true,
@@ -55,10 +64,26 @@ class TvPerformanceAndStreamTest {
             enableWhenNotSlow = true
         )
         assertEquals(30, slowApplied.targetFps)
+        assertEquals(com.example.model.VisualizerStyle.CLASSIC_BARS.index, slowApplied.styleIndex)
+        assertEquals(com.example.model.RenderEngineMode.STANDARD, slowApplied.renderEngineMode)
+        assertEquals(1.0f, slowApplied.transparency, 0.001f)
+        assertEquals(1.0f, slowApplied.glassOpacity, 0.001f)
+        assertEquals(0f, slowApplied.glowBlur, 0.001f)
+        assertFalse(slowApplied.globalSmokeEnabled)
+        assertFalse(slowApplied.tiltEnabled)
+        assertFalse(slowApplied.stereo3dDepthEnabled)
+        assertEquals(com.example.model.LyricVisualEffect.NONE, slowApplied.lyricVisualEffect)
         assertFalse(slowApplied.unfocusedMenuBlurEnabled)
         assertFalse(slowApplied.glassEffectEnabled)
         assertFalse(slowApplied.playerMenuGlassEnabled)
         assertFalse(slowApplied.menuAnimationsEnabled)
+        assertEquals(TvRenderResolution.P540, TvRenderResolution.fromStoredName(null))
+        assertEquals(TvRenderResolution.P540, TvHostUiState().tvRenderResolution)
+
+        val slowGlApplied = TvPerformanceProfile.SLOW.applyToConfig(
+            com.example.model.VisualizerConfig(renderEngineMode = com.example.model.RenderEngineMode.SURFACE_OPENGL)
+        )
+        assertEquals(com.example.model.RenderEngineMode.OPENGL, slowGlApplied.renderEngineMode)
 
         assertEquals(60, TvPerformanceProfile.NORMAL.maxFps)
         assertTrue(TvPerformanceProfile.NORMAL.smokeEnabled)

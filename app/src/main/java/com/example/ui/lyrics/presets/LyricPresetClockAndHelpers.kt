@@ -134,22 +134,12 @@ fun LyricPresetHost(
         anchorElapsedMs = SystemClock.elapsedRealtime()
     }
 
-    LaunchedEffect(paused, compact) {
-        if (paused) return@LaunchedEffect
-        var startNs = 0L
-        var lastEmitNs = 0L
-        val minStepNs = if (compact) 33_333_333L else 0L
+    LaunchedEffect(paused, playback.isPlaying) {
+        if (paused || !playback.isPlaying) return@LaunchedEffect
+        val startMs = SystemClock.elapsedRealtime()
         while (isActive) {
-            withFrameNanos { ns ->
-                if (startNs == 0L) {
-                    startNs = ns
-                    lastEmitNs = ns
-                    frameClockSec = 0f
-                } else if (minStepNs == 0L || ns - lastEmitNs >= minStepNs) {
-                    lastEmitNs = ns
-                    frameClockSec = (ns - startNs) / 1_000_000_000f
-                }
-            }
+            frameClockSec = (SystemClock.elapsedRealtime() - startMs) / 1000f
+            kotlinx.coroutines.delay(90L)
         }
     }
 
@@ -267,17 +257,6 @@ fun LyricPresetHost(
     )
 
     Box(modifier = modifier.fillMaxSize().testTag("lyric_preset_host_${style.name.lowercase()}")) {
-        if (showBackground && clampedCfg.backgroundType != LyricBackgroundType.TRANSPARENT) {
-            LyricPresetBackground(
-                backgroundType = clampedCfg.backgroundType,
-                primary = primaryColor,
-                secondary = secondaryColor,
-                timeSec = state.timeSec,
-                energy = state.reactiveEnergy,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
         when (style) {
             LyricEngineStyle.KARAOKE_FLOW -> KaraokeFlowRenderer(state, Modifier.fillMaxSize())
             LyricEngineStyle.KINETIC_CINEMA -> KineticCinemaRenderer(state, Modifier.fillMaxSize())
@@ -289,37 +268,6 @@ fun LyricPresetHost(
             LyricEngineStyle.PARTICLE_LIGHT -> ParticleLightRenderer(state, Modifier.fillMaxSize())
             LyricEngineStyle.RETRO_FILM_VHS -> RetroFilmVhsRenderer(state, Modifier.fillMaxSize())
             else -> KaraokeFlowRenderer(state, Modifier.fillMaxSize())
-        }
-
-        if (showAdaptiveBadge && clampedCfg.adaptiveModeEnabled && !compact) {
-            val badgeColor = Color(structure.section.badgeColorHex)
-            Surface(
-                color = Color(0xAA0C1018),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(14.dp)
-                    .testTag("adaptive_section_badge")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(badgeColor)
-                    )
-                    Text(
-                        text = "${structure.section.label} • ${structure.estimatedBpm} BPM",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
         }
     }
 }
@@ -333,97 +281,7 @@ fun LyricPresetBackground(
     energy: Float,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val pulse = 1f + energy * 0.16f
-        when (backgroundType) {
-            LyricBackgroundType.TRANSPARENT -> Unit
-            LyricBackgroundType.ARTWORK_GLOW -> {
-                drawRect(Color(0xB806080E))
-                val c1 = Offset(w * (0.28f + 0.08f * sin(timeSec * 0.45f)), h * (0.36f + 0.06f * cos(timeSec * 0.35f)))
-                val c2 = Offset(w * (0.74f + 0.07f * cos(timeSec * 0.40f)), h * (0.64f + 0.07f * sin(timeSec * 0.32f)))
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(primary.copy(alpha = 0.28f), Color.Transparent),
-                        center = c1,
-                        radius = (w * 0.65f * pulse).coerceAtLeast(10f)
-                    ),
-                    radius = (w * 0.65f * pulse).coerceAtLeast(10f),
-                    center = c1
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(secondary.copy(alpha = 0.22f), Color.Transparent),
-                        center = c2,
-                        radius = (w * 0.60f * pulse).coerceAtLeast(10f)
-                    ),
-                    radius = (w * 0.60f * pulse).coerceAtLeast(10f),
-                    center = c2
-                )
-            }
-            LyricBackgroundType.DARK_CINEMA -> {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        listOf(Color(0xE8040508), Color(0xF0090B12), Color(0xF0040508))
-                    )
-                )
-            }
-            LyricBackgroundType.GRADIENT_AURORA -> {
-                drawRect(Color(0xE6050712))
-                for (i in 0 until 3) {
-                    val phase = timeSec * (0.28f + i * 0.08f) + i * (2f * PI.toFloat() / 3f)
-                    val cx = w * (0.5f + 0.30f * sin(phase))
-                    val cy = h * (0.45f + 0.22f * cos(phase * 0.85f))
-                    val col = if (i % 2 == 0) primary else secondary
-                    val r = (w * 0.58f * pulse).coerceAtLeast(12f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            listOf(col.copy(alpha = 0.26f), Color.Transparent),
-                            center = Offset(cx, cy),
-                            radius = r
-                        ),
-                        radius = r,
-                        center = Offset(cx, cy)
-                    )
-                }
-            }
-            LyricBackgroundType.VIGNETTE_STAGE -> {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xAA1A1E2D), Color(0xEE080A10), Color(0xFF020305)),
-                        center = Offset(w * 0.5f, h * 0.48f),
-                        radius = maxOf(w, h) * 0.72f
-                    )
-                )
-            }
-            LyricBackgroundType.PAPER_EDITORIAL -> {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        listOf(Color(0xFFF6F1E7), Color(0xFFEDE4D3))
-                    )
-                )
-            }
-            LyricBackgroundType.VHS_GRAIN -> {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        listOf(Color(0xF208090F), Color(0xF2120E19), Color(0xF208090F))
-                    )
-                )
-                val step = (h / 42f).coerceAtLeast(4f)
-                var y = 0f
-                while (y < h) {
-                    drawLine(
-                        color = Color.Black.copy(alpha = 0.26f),
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1.4f
-                    )
-                    y += step
-                }
-            }
-        }
-    }
+    // Backgrounds intentionally disabled across all non-kinetic lyric styles
 }
 
 internal fun splitWordsWithProgress(

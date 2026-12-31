@@ -89,7 +89,7 @@ fun VisualizerStageHost(
     isFullscreenStage: Boolean = true,
     isTvHost: Boolean = false,
     tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
-    tvRenderResolution: TvRenderResolution = TvRenderResolution.AUTO,
+    tvRenderResolution: TvRenderResolution = TvRenderResolution.P540,
     paused: Boolean = false,
     glStartupFailed: Boolean = false,
     onGlStartupFailed: (String) -> Unit = {},
@@ -97,6 +97,7 @@ fun VisualizerStageHost(
     onVideoError: ((com.example.model.VisualizerVideoItem) -> Unit)? = null,
     stageFallbackContent: (@Composable () -> Unit)? = null,
     globalSmokeController: GlobalSmokeController? = null,
+    renderPlainLyricsInGl: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -185,7 +186,7 @@ fun VisualizerStageHost(
             .bindGlobalSmokeStage(globalSmokeController, config)
     ) {
         when {
-            config.activeStyle.isDepthFamily -> {
+            config.activeStyle.isDepthFamily && depth3dAllowed -> {
                 DepthVisualizerSurface(
                     frameProvider = frameProvider,
                     config = config,
@@ -216,7 +217,9 @@ fun VisualizerStageHost(
                     isTvHost = isTvHost,
                     tvProfile = tvProfile,
                     tvRenderResolution = tvRenderResolution,
-                    useSurfaceView = effectiveEngine == RenderEngineMode.SURFACE_OPENGL,
+                    useSurfaceView = effectiveEngine == RenderEngineMode.SURFACE_OPENGL ||
+                        (isTvHost && effectiveEngine == RenderEngineMode.OPENGL),
+                    renderPlainLyricsInGl = renderPlainLyricsInGl,
                     gravityProvider = readGravity,
                     onGlStartupFailed = { msg ->
                         localGlFailure = true
@@ -559,7 +562,7 @@ fun StageLivePreviewBox(
     LaunchedEffect(config.animationSpeed, config.targetFps, config.styleIndex, powerParams.maxFpsOverride) {
         val fps = powerParams.maxFpsOverride?.let { cap ->
             config.targetFps.coerceIn(15, cap.coerceIn(15, 60))
-        } ?: config.targetFps.coerceIn(30, 90)
+        } ?: config.targetFps.coerceIn(30, 60)
         val intervalNs = (1_000_000_000L / fps).coerceAtLeast(10_000_000L)
         val minIntervalNs = (intervalNs - 2_500_000L).coerceAtLeast(8_000_000L)
         var lastNs = 0L

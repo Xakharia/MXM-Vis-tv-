@@ -201,10 +201,10 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("fps_option_30").scrollToWithClock(composeRule).assertIsDisplayed()
         composeRule.onNodeWithTag("fps_option_60").scrollToWithClock(composeRule).assertIsDisplayed()
-        composeRule.onNodeWithTag("fps_option_90").scrollToWithClock(composeRule).assertIsDisplayed()
-        composeRule.onNodeWithTag("fps_option_90").performClick()
+        composeRule.onNodeWithTag("fps_option_90").assertDoesNotExist()
+        composeRule.onNodeWithTag("fps_option_30").performClick()
         composeRule.mainClock.advanceTimeBy(200)
-        composeRule.onNodeWithText("90 FPS").assertIsDisplayed()
+        composeRule.onNodeWithText("30 FPS").assertIsDisplayed()
 
         composeRule.onNodeWithTag("match_artwork_palette_switch")
             .scrollToWithClock(composeRule)

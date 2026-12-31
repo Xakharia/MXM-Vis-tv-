@@ -74,6 +74,7 @@ fun TvWaitingOverlay(
         }
     }
 
+    val isSlowTv = tvUi.tvProfile == TvPerformanceProfile.SLOW
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -82,8 +83,8 @@ fun TvWaitingOverlay(
     ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = Color(0xBD090E1A),
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            color = if (isSlowTv) Color(0xFF090E1A) else Color(0xBD090E1A),
+            border = BorderStroke(1.5.dp, if (isSlowTv) Color(0xFF2B3A54) else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
             modifier = Modifier.widthIn(max = 780.dp)
         ) {
             Column(
@@ -112,7 +113,7 @@ fun TvWaitingOverlay(
                 // Auto-discovery status pill
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    color = if (isSlowTv) Color(0xFF142033) else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -185,8 +186,8 @@ fun TvWaitingOverlay(
                         )
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = Color.Black.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                            color = if (isSlowTv) Color(0xFF05080F) else Color.Black.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, if (isSlowTv) Color(0xFF2E3848) else Color.White.copy(alpha = 0.18f))
                         ) {
                             Text(
                                 text = stringResource(R.string.tv_waiting_no_code),
@@ -236,14 +237,14 @@ fun TvWaitingOverlay(
                                 onClick = { onSetTvProfile(prof) },
                                 shape = RoundedCornerShape(14.dp),
                                 containerColor = if (selected) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                    if (isSlowTv) Color(0xFF1A2D46) else MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
                                 } else {
-                                    Color.White.copy(alpha = 0.06f)
+                                    if (isSlowTv) Color(0xFF141B29) else Color.White.copy(alpha = 0.06f)
                                 },
                                 unfocusedBorderColor = if (selected) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
-                                    Color.White.copy(alpha = 0.16f)
+                                    if (isSlowTv) Color(0xFF2B3548) else Color.White.copy(alpha = 0.16f)
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -281,7 +282,7 @@ fun TvWaitingOverlay(
                 TvFocusableSurface(
                     onClick = onOpenSettings,
                     shape = RoundedCornerShape(50),
-                    containerColor = Color.White.copy(alpha = 0.08f)
+                    containerColor = if (isSlowTv) Color(0xFF161E2E) else Color.White.copy(alpha = 0.08f)
                 ) {
                     Text(
                         text = "Press Menu for Settings",

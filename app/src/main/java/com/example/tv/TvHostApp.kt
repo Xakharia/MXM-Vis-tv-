@@ -458,6 +458,15 @@ fun TvHostApp(
                 )
         ) {
         // 1) Full-bleed visualizer or video stage (center-crop, NO 90° rotation on TV)
+        val renderPlainLyricsInGl = tvUi.isPhoneConnected &&
+            config.showLyricsOverlay &&
+            !bigLyricsForced &&
+            config.lyricEngineStyle != LyricEngineStyle.KINETIC &&
+            stageConfig.renderEngineMode.isOpenGl &&
+            !stageConfig.activeStyle.isDepthFamily &&
+            !stageConfig.activeStyle.isVideoBackground &&
+            !(tvUi.lyricsStatusNoLyrics && lyricsState.lyrics == null)
+
         VisualizerStageHost(
             frameProvider = activeFrameProvider,
             config = stageConfig,
@@ -473,6 +482,7 @@ fun TvHostApp(
             isTvHost = true,
             tvProfile = tvUi.tvProfile,
             tvRenderResolution = tvUi.tvRenderResolution,
+            renderPlainLyricsInGl = renderPlainLyricsInGl,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
             onVideoError = { badVideo -> viewModel.handleTvVideoPlaybackError(badVideo) },
             globalSmokeController = tvSmokeController,
@@ -516,15 +526,15 @@ fun TvHostApp(
                 .focusable()
         )
 
-        // 2) Lyrics Overlay (RTL-aware for Farsi/Arabic!)
-        if ((config.showLyricsOverlay || bigLyricsForced) && tvUi.isPhoneConnected) {
+        // 2) Lyrics Overlay (RTL-aware for Farsi/Arabic!) — skip Compose when already blitted in OpenGL
+        if ((config.showLyricsOverlay || bigLyricsForced) && tvUi.isPhoneConnected && !renderPlainLyricsInGl) {
             val activeText = lyricsState.lyrics?.lines?.getOrNull(lyricsState.activeLineIndex)?.text.orEmpty()
             val layoutDir = if (isRtlLyricText(activeText)) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 48.dp, end = 48.dp, top = 27.dp, bottom = 148.dp)
+                        .padding(horizontal = 8.dp, vertical = 12.dp)
                 ) {
                     if (tvUi.lyricsStatusNoLyrics && lyricsState.lyrics == null) {
                         Text(
@@ -548,46 +558,41 @@ fun TvHostApp(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        com.example.ui.components.FadeBlurAnimatedContent(
-                            targetState = config.lyricEngineStyle,
-                            allowHardwareBlur = allowTvHardwareBlur,
-                            durationMs = 280,
-                            maxBlurDp = 12f,
-                            label = "tv_lyric_engine"
-                        ) { engineStyle ->
-                            when (engineStyle) {
-                                LyricEngineStyle.KINETIC -> CinemaKineticLyricsOverlay(
-                                    lyricsState = lyricsState,
-                                    playback = playback,
-                                    frame = activeFrameProvider(),
-                                    intensity = config.cinemaIntensity,
-                                    speed = config.cinemaSpeed,
-                                    scale = config.cinemaScale,
-                                    spacing = config.cinemaSpacing,
-                                    opacity = config.cinemaOpacity,
-                                    colorMode = config.cinemaColorMode,
-                                    albumPrimary = albumColors.first,
-                                    albumSecondary = albumColors.second,
-                                    albumBitmap = albumBitmap,
-                                    matchVideoMotion = config.cinemaMatchVideoMotion,
-                                    isVideoBackground = config.activeStyle.isVideoBackground,
-                                    compact = false,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                else -> com.example.ui.lyrics.presets.LyricPresetHost(
-                                    style = engineStyle,
-                                    lyricsState = lyricsState,
-                                    playback = playback,
-                                    frame = activeFrameProvider(),
-                                    presetConfig = config.lyricPresetConfig,
-                                    fontFamilyChoice = config.lyricFontFamily,
-                                    albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
-                                    albumSecondary = albumColors.second ?: Color(0xFFFF5282),
-                                    compact = false,
-                                    showBackground = config.lyricPresetConfig.backgroundType != com.example.model.LyricBackgroundType.TRANSPARENT,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
+                        when (config.lyricEngineStyle) {
+                            LyricEngineStyle.KINETIC -> CinemaKineticLyricsOverlay(
+                                lyricsState = lyricsState,
+                                playback = playback,
+                                frame = activeFrameProvider(),
+                                intensity = config.cinemaIntensity,
+                                speed = config.cinemaSpeed,
+                                scale = config.cinemaScale,
+                                spacing = config.cinemaSpacing,
+                                opacity = config.cinemaOpacity,
+                                colorMode = config.cinemaColorMode,
+                                albumPrimary = albumColors.first,
+                                albumSecondary = albumColors.second,
+                                albumBitmap = albumBitmap,
+                                matchVideoMotion = config.cinemaMatchVideoMotion,
+                                isVideoBackground = config.activeStyle.isVideoBackground,
+                                compact = false,
+                                fitWithinBounds = true,
+                                reportSmokeObstacles = tvUi.tvProfile.smokeEnabled,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            else -> com.example.ui.lyrics.presets.LyricPresetHost(
+                                style = config.lyricEngineStyle,
+                                lyricsState = lyricsState,
+                                playback = playback,
+                                frame = activeFrameProvider(),
+                                presetConfig = config.lyricPresetConfig,
+                                fontFamilyChoice = config.lyricFontFamily,
+                                albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                                albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                                compact = false,
+                                showBackground = false,
+                                showAdaptiveBadge = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                     }
                 }
@@ -635,8 +640,8 @@ fun TvHostApp(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0xCC090E1A),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                color = if (isSlowTv) Color(0xFF090E1A) else Color(0xCC090E1A),
+                border = BorderStroke(1.dp, if (isSlowTv) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
             ) {
                 Text(
                     text = trackBannerText.orEmpty(),
@@ -665,8 +670,8 @@ fun TvHostApp(
             }
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xE0090E1A),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f))
+                color = if (isSlowTv) Color(0xFF090E1A) else Color(0xE0090E1A),
+                border = BorderStroke(1.dp, if (isSlowTv) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.50f))
             ) {
                 Column(
                     modifier = Modifier
@@ -731,7 +736,7 @@ fun TvHostApp(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = Color(0xE0111827)
+                color = if (isSlowTv) Color(0xFF111827) else Color(0xE0111827)
             ) {
                 Text(
                     text = stringResource(R.string.tv_exit_toast),
@@ -742,28 +747,21 @@ fun TvHostApp(
             }
         }
 
-        // 6b) Optional live rendered FPS indicator at top-left
+        // 6b) Optional live rendered FPS indicator at top-left (bare grey text, no box)
         if (tvUi.showFpsOverlay) {
             val measuredFps by StageFpsMeter.currentFps.collectAsStateWithLifecycle()
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xB8090E1A),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+            Text(
+                text = if (measuredFps > 0) "$measuredFps FPS" else "-- FPS",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color(0xFF8E95A0),
+                maxLines = 1,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 24.dp, top = 20.dp)
+                    .padding(start = 12.dp, top = 8.dp)
                     .testTag("tv_fps_overlay")
-            ) {
-                Text(
-                    text = if (measuredFps > 0) "$measuredFps FPS" else "-- FPS",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFD6E2F5),
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
+            )
         }
 
         // 7) Error banner
@@ -773,7 +771,7 @@ fun TvHostApp(
                 color = MaterialTheme.colorScheme.errorContainer,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 48.dp, top = if (tvUi.showFpsOverlay) 58.dp else 34.dp)
+                    .padding(start = 48.dp, top = if (tvUi.showFpsOverlay) 36.dp else 34.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -857,6 +855,8 @@ fun TvHostApp(
             },
             onToggleTvLyrics = viewModel::setTvLyricsUserChoice,
             onSetTvRenderEngine = viewModel::setTvRenderEngineUserChoice,
+            onSetTvCinemaColor = viewModel::setTvCinemaColorUserChoice,
+            onSetTvVideoBrightness = viewModel::setTvVideoBrightnessUserChoice,
             onSetTvRenderResolution = viewModel::setTvRenderResolution,
             onToggleFpsOverlay = viewModel::setTvShowFpsOverlay,
             onApplyRecommendedEngine = { engine ->

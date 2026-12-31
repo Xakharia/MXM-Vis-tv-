@@ -310,7 +310,7 @@ class ExampleUnitTest {
 
     @Test
     fun fpsOptionsAndColorSchemesAreValid() {
-        assertEquals(listOf(30, 60, 90), ALLOWED_FPS_OPTIONS)
+        assertEquals(listOf(30, 60), ALLOWED_FPS_OPTIONS)
         assertEquals(60, VisualizerConfig().targetFps)
         assertEquals(VisualizerColorScheme.ALBUM_ART, VisualizerConfig().colorScheme)
         assertEquals(0.19f, VisualizerConfig().glowBlur, 0.001f)
@@ -2564,7 +2564,7 @@ class ExampleUnitTest {
         val clampedLow = base.applySyncedConfig(decoded.copy(glassOpacity = 0.01f))
         assertEquals(0.25f, clampedLow.glassOpacity, 0.001f)
         val clampedHigh = base.applySyncedConfig(decoded.copy(glassOpacity = 2.0f))
-        assertEquals(0.95f, clampedHigh.glassOpacity, 0.001f)
+        assertEquals(1.0f, clampedHigh.glassOpacity, 0.001f)
     }
 
     @Test

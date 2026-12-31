@@ -65,7 +65,7 @@ fun DirectSurfaceCanvasStage(
     gravityY: Float = 0f,
     isTvHost: Boolean = true,
     tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
-    tvRenderResolution: TvRenderResolution = TvRenderResolution.AUTO,
+    tvRenderResolution: TvRenderResolution = TvRenderResolution.P540,
     hardwareAccelerated: Boolean = true,
     paused: Boolean = false,
     modifier: Modifier = Modifier
@@ -164,7 +164,7 @@ private data class DirectSurface2dSnapshot(
     val gravityY: Float = 0f,
     val isTvHost: Boolean = true,
     val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
-    val tvRenderResolution: TvRenderResolution = TvRenderResolution.AUTO,
+    val tvRenderResolution: TvRenderResolution = TvRenderResolution.P540,
     val hardwareAccelerated: Boolean = true,
     val baseDensity: Float = 1f
 )
@@ -385,7 +385,7 @@ private class DirectSurface2dThread(
             val targetFps = if (snap.isTvHost) {
                 cfg.targetFps.coerceIn(24, snap.tvProfile.maxFps)
             } else {
-                cfg.targetFps.coerceIn(30, 90)
+                cfg.targetFps.coerceIn(30, 60)
             }
 
             val canvas = try {

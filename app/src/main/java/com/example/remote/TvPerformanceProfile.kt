@@ -26,7 +26,7 @@ enum class TvPerformanceProfile(
         label = "Slow TV",
         shortLabel = "Slow",
         maxFps = 30,
-        maxHeightPx = 720,
+        maxHeightPx = 540,
         textureScale = 0.50f,
         smokeEnabled = false,
         tiltEnabled = false,
@@ -35,7 +35,7 @@ enum class TvPerformanceProfile(
         blurEnabled = false,
         glassEnabled = false,
         animationsEnabled = false,
-        summary = "30 FPS • 720p • No blur, glass, fade/morph, smoke or tilt"
+        summary = "30 FPS • 540p • Opaque • No 2D effects or 3D"
     ),
     NORMAL(
         label = "Normal",
@@ -74,13 +74,34 @@ enum class TvPerformanceProfile(
     ): com.example.model.VisualizerConfig {
         val clampedFps = config.targetFps.coerceAtMost(maxFps)
         return when {
-            this == SLOW -> config.copy(
-                targetFps = clampedFps,
-                unfocusedMenuBlurEnabled = false,
-                glassEffectEnabled = false,
-                playerMenuGlassEnabled = false,
-                menuAnimationsEnabled = false
-            )
+            this == SLOW -> {
+                val safeStyleIndex = if (config.activeStyle.isDepthFamily) {
+                    com.example.model.VisualizerStyle.CLASSIC_BARS.index
+                } else {
+                    config.styleIndex
+                }
+                val safeEngine = if (config.renderEngineMode.isOpenGl) {
+                    com.example.model.RenderEngineMode.OPENGL
+                } else {
+                    com.example.model.RenderEngineMode.STANDARD
+                }
+                config.copy(
+                    styleIndex = safeStyleIndex,
+                    renderEngineMode = safeEngine,
+                    targetFps = clampedFps,
+                    transparency = 1.0f,
+                    glassOpacity = 1.0f,
+                    glowBlur = 0f,
+                    globalSmokeEnabled = false,
+                    tiltEnabled = false,
+                    stereo3dDepthEnabled = false,
+                    lyricVisualEffect = com.example.model.LyricVisualEffect.NONE,
+                    unfocusedMenuBlurEnabled = false,
+                    glassEffectEnabled = false,
+                    playerMenuGlassEnabled = false,
+                    menuAnimationsEnabled = false
+                )
+            }
             enableWhenNotSlow -> config.copy(
                 targetFps = clampedFps,
                 unfocusedMenuBlurEnabled = blurEnabled,
@@ -198,7 +219,7 @@ enum class TvRenderResolution(val label: String, val shortLabel: String, val max
 
     companion object {
         fun fromStoredName(name: String?): TvRenderResolution =
-            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: AUTO
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: P540
     }
 }
 

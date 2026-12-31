@@ -59,20 +59,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.model.ALLOWED_FPS_OPTIONS
 import com.example.model.AudioInputSource
 import com.example.model.BUNDLED_VISUALIZER_VIDEOS
-import com.example.model.BigLyricAnimation
-import com.example.model.BigLyricColorOption
 import com.example.model.DepthMaterial
 import com.example.model.FireOrigin
 import com.example.model.KineticLyricColorMode
 import com.example.model.LyricEngineStyle
-import com.example.model.LyricFontFamily
-import com.example.model.LyricFontSize
 import com.example.model.LyricTransitionEffect
 import com.example.model.LyricVisualEffect
-import com.example.model.ModernLyricAnimationStyle
 import com.example.model.ModernLyricNeonStyle
 import com.example.model.ModernLyricWordMode
 import com.example.model.ReactiveVisualizerColorMode
@@ -81,7 +75,6 @@ import com.example.model.SandBassPulseMode
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
-import com.example.model.WordZoomLevel
 import com.example.remote.AudioMode
 import com.example.remote.RemoteConstants
 import com.example.remote.TvHostUiState
@@ -136,6 +129,8 @@ fun TvSettingsPanel(
     onExitForceTvMode: () -> Unit,
     onToggleTvLyrics: (Boolean) -> Unit = {},
     onSetTvRenderEngine: (RenderEngineMode) -> Unit = {},
+    onSetTvCinemaColor: (KineticLyricColorMode) -> Unit = {},
+    onSetTvVideoBrightness: (Float) -> Unit = {},
     onSetTvRenderResolution: (com.example.remote.TvRenderResolution) -> Unit = {},
     onToggleFpsOverlay: (Boolean) -> Unit = {},
     onApplyRecommendedEngine: (RenderEngineMode) -> Unit = {},
@@ -271,7 +266,7 @@ fun TvSettingsPanel(
                             item {
                                 TvNavRow(
                                     title = "Visual Tuning",
-                                    subtitle = "${config.renderEngineMode.label} • ${config.targetFps} FPS",
+                                    subtitle = "${config.renderEngineMode.label} • ${tvUi.tvRenderResolution.shortLabel}",
                                     onClick = { page = TvSettingsPage.TUNING }
                                 )
                             }
@@ -472,7 +467,15 @@ fun TvSettingsPanel(
                     TvSettingsPage.TUNING -> {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             item {
-                                val engines = RenderEngineMode.entries
+                                val engines = if (tvUi.tvProfile == TvPerformanceProfile.SLOW) {
+                                    listOf(RenderEngineMode.OPENGL, RenderEngineMode.STANDARD)
+                                } else {
+                                    listOf(
+                                        RenderEngineMode.OPENGL,
+                                        RenderEngineMode.SURFACE_HARDWARE_2D,
+                                        RenderEngineMode.STANDARD
+                                    )
+                                }
                                 val curIdx = engines.indexOf(config.renderEngineMode).coerceAtLeast(0)
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TvOptionCycleRow(
@@ -509,22 +512,6 @@ fun TvSettingsPanel(
                                     onPrev = { onSetTvRenderResolution(resOpts[(curIdx - 1 + resOpts.size) % resOpts.size]) },
                                     onNext = { onSetTvRenderResolution(resOpts[(curIdx + 1) % resOpts.size]) },
                                     modifier = Modifier.testTag("tv_render_resolution_cycle")
-                                )
-                            }
-                            item {
-                                val fpsOpts = ALLOWED_FPS_OPTIONS.filter { it <= 60 }
-                                val curIdx = fpsOpts.indexOf(config.targetFps).coerceAtLeast(0)
-                                TvOptionCycleRow(
-                                    title = "Frame Rate (TV Max 60)",
-                                    valueLabel = "${config.targetFps.coerceAtMost(60)} FPS",
-                                    onPrev = {
-                                        val n = (curIdx - 1 + fpsOpts.size) % fpsOpts.size
-                                        onUpdateConfig { it.copy(targetFps = fpsOpts[n]) }
-                                    },
-                                    onNext = {
-                                        val n = (curIdx + 1) % fpsOpts.size
-                                        onUpdateConfig { it.copy(targetFps = fpsOpts[n]) }
-                                    }
                                 )
                             }
                             item {
@@ -618,15 +605,17 @@ fun TvSettingsPanel(
                                     onChange = { v -> onUpdateConfig { it.copy(brightness = v) } }
                                 )
                             }
-                            item {
-                                TvSliderRow(
-                                    title = "Transparency",
-                                    value = config.transparency,
-                                    valueRange = 0.2f..1f,
-                                    step = 0.05f,
-                                    valueText = "${(config.transparency * 100).toInt()}%",
-                                    onChange = { v -> onUpdateConfig { it.copy(transparency = v) } }
-                                )
+                            if (tvUi.tvProfile.glassEnabled) {
+                                item {
+                                    TvSliderRow(
+                                        title = "Transparency",
+                                        value = config.transparency,
+                                        valueRange = 0.2f..1f,
+                                        step = 0.05f,
+                                        valueText = "${(config.transparency * 100).toInt()}%",
+                                        onChange = { v -> onUpdateConfig { it.copy(transparency = v) } }
+                                    )
+                                }
                             }
                         }
                     }
@@ -776,76 +765,10 @@ fun TvSettingsPanel(
                             }
                             item {
                                 TvOptionCycleRow(
-                                    title = "Font Family",
-                                    valueLabel = config.lyricFontFamily.label,
-                                    onPrev = {
-                                        val all = LyricFontFamily.entries
-                                        val n = (all.indexOf(config.lyricFontFamily) - 1 + all.size) % all.size
-                                        onUpdateConfig { it.copy(lyricFontFamily = all[n]) }
-                                    },
-                                    onNext = {
-                                        onUpdateConfig { it.copy(lyricFontFamily = it.lyricFontFamily.next()) }
-                                    }
-                                )
-                            }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Font Size",
-                                    valueLabel = config.lyricFontSize.label,
-                                    onPrev = {
-                                        val all = LyricFontSize.entries
-                                        val n = (all.indexOf(config.lyricFontSize) - 1 + all.size) % all.size
-                                        onUpdateConfig { it.copy(lyricFontSize = all[n]) }
-                                    },
-                                    onNext = { onUpdateConfig { it.copy(lyricFontSize = it.lyricFontSize.next()) } }
-                                )
-                            }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Modern Style",
-                                    valueLabel = config.modernLyricAnimationStyle.label,
-                                    onPrev = {
-                                        val all = ModernLyricAnimationStyle.entries
-                                        val n = (all.indexOf(config.modernLyricAnimationStyle) - 1 + all.size) % all.size
-                                        onUpdateConfig { it.copy(modernLyricAnimationStyle = all[n]) }
-                                    },
-                                    onNext = { onUpdateConfig { it.copy(modernLyricAnimationStyle = it.modernLyricAnimationStyle.next()) } }
-                                )
-                            }
-                            item {
-                                TvOptionCycleRow(
                                     title = "Word Mode",
                                     valueLabel = config.modernLyricWordMode.label,
                                     onPrev = { onUpdateConfig { it.copy(modernLyricWordMode = it.modernLyricWordMode.next()) } },
                                     onNext = { onUpdateConfig { it.copy(modernLyricWordMode = it.modernLyricWordMode.next()) } }
-                                )
-                            }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Word Zoom",
-                                    valueLabel = config.wordZoomLevel.label,
-                                    onPrev = { onUpdateConfig { it.copy(wordZoomLevel = it.wordZoomLevel.next()) } },
-                                    onNext = { onUpdateConfig { it.copy(wordZoomLevel = it.wordZoomLevel.next()) } }
-                                )
-                            }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Big Lyric Animation",
-                                    valueLabel = config.bigLyricAnimation.label,
-                                    onPrev = {
-                                        val all = BigLyricAnimation.entries
-                                        val n = (all.indexOf(config.bigLyricAnimation) - 1 + all.size) % all.size
-                                        onUpdateConfig { it.copy(bigLyricAnimation = all[n]) }
-                                    },
-                                    onNext = { onUpdateConfig { it.copy(bigLyricAnimation = it.bigLyricAnimation.next()) } }
-                                )
-                            }
-                            item {
-                                TvOptionCycleRow(
-                                    title = "Big Lyric Color",
-                                    valueLabel = config.bigLyricColor.label,
-                                    onPrev = { onUpdateConfig { it.copy(bigLyricColor = it.bigLyricColor.next()) } },
-                                    onNext = { onUpdateConfig { it.copy(bigLyricColor = it.bigLyricColor.next()) } }
                                 )
                             }
                             if (tvUi.tvProfile.smokeEnabled) {
@@ -862,8 +785,18 @@ fun TvSettingsPanel(
                                 TvOptionCycleRow(
                                     title = "Cinema Color",
                                     valueLabel = config.cinemaColorMode.label,
-                                    onPrev = { onUpdateConfig { it.copy(cinemaColorMode = it.cinemaColorMode.next()) } },
-                                    onNext = { onUpdateConfig { it.copy(cinemaColorMode = it.cinemaColorMode.next()) } }
+                                    onPrev = {
+                                        val all = KineticLyricColorMode.entries
+                                        val n = (all.indexOf(config.cinemaColorMode) - 1 + all.size) % all.size
+                                        val next = all[n]
+                                        onSetTvCinemaColor(next)
+                                        onUpdateConfig { it.copy(cinemaColorMode = next) }
+                                    },
+                                    onNext = {
+                                        val next = config.cinemaColorMode.next()
+                                        onSetTvCinemaColor(next)
+                                        onUpdateConfig { it.copy(cinemaColorMode = next) }
+                                    }
                                 )
                             }
                             if (tvUi.tvProfile.bloomPasses > 0) {
@@ -995,7 +928,10 @@ fun TvSettingsPanel(
                                     valueRange = 0.2f..1.0f,
                                     step = 0.05f,
                                     valueText = "${(config.videoBrightness * 100).toInt()}%",
-                                    onChange = { v -> onUpdateConfig { it.copy(videoBrightness = v) } }
+                                    onChange = { v ->
+                                        onSetTvVideoBrightness(v)
+                                        onUpdateConfig { it.copy(videoBrightness = v) }
+                                    }
                                 )
                             }
                             item {
@@ -1396,7 +1332,15 @@ fun TvSettingsPanel(
                                 }
                             }
                             item {
-                                val engines = RenderEngineMode.entries
+                                val engines = if (tvUi.tvProfile == TvPerformanceProfile.SLOW) {
+                                    listOf(RenderEngineMode.OPENGL, RenderEngineMode.STANDARD)
+                                } else {
+                                    listOf(
+                                        RenderEngineMode.OPENGL,
+                                        RenderEngineMode.SURFACE_HARDWARE_2D,
+                                        RenderEngineMode.STANDARD
+                                    )
+                                }
                                 val curIdx = engines.indexOf(config.renderEngineMode).coerceAtLeast(0)
                                 TvOptionCycleRow(
                                     title = "Graphics Engine",

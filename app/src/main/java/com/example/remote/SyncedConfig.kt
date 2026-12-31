@@ -297,7 +297,7 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
         unfocusedMenuBlurEnabled = synced.unfocusedMenuBlurEnabled,
         unfocusedMenuBlurDp = synced.unfocusedMenuBlurDp.coerceIn(0f, 20f),
         glassEffectEnabled = synced.glassEffectEnabled,
-        glassOpacity = synced.glassOpacity.coerceIn(0.25f, 0.95f),
+        glassOpacity = synced.glassOpacity.coerceIn(0.25f, 1.0f),
         menuAnimationsEnabled = synced.menuAnimationsEnabled,
         sandPhysics = MaterialPhysicsConfig(
             amount = synced.sandAmount.coerceIn(0.1f, 1.5f),
@@ -573,7 +573,7 @@ object SyncedConfigCodec {
                 "unfocusedMenuBlurEnabled" -> c.copy(unfocusedMenuBlurEnabled = v.asBoolean(c.unfocusedMenuBlurEnabled))
                 "unfocusedMenuBlurDp" -> c.copy(unfocusedMenuBlurDp = v.asFloat(c.unfocusedMenuBlurDp).coerceIn(0f, 20f))
                 "glassEffectEnabled" -> c.copy(glassEffectEnabled = v.asBoolean(c.glassEffectEnabled))
-                "glassOpacity" -> c.copy(glassOpacity = v.asFloat(c.glassOpacity).coerceIn(0.25f, 0.95f))
+                "glassOpacity" -> c.copy(glassOpacity = v.asFloat(c.glassOpacity).coerceIn(0.25f, 1.0f))
                 "menuAnimationsEnabled" -> c.copy(menuAnimationsEnabled = v.asBoolean(c.menuAnimationsEnabled))
                 "sandAmount" -> c.copy(sandAmount = v.asFloat(c.sandAmount))
                 "sandWeight" -> c.copy(sandWeight = v.asFloat(c.sandWeight))

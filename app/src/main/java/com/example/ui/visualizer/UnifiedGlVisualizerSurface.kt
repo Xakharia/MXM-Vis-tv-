@@ -13,6 +13,9 @@ import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -72,10 +75,11 @@ internal data class UnifiedGlRenderSnapshot(
     val densityScale: Float = 2f,
     val isTvHost: Boolean = false,
     val tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
-    val tvRenderResolution: com.example.remote.TvRenderResolution = com.example.remote.TvRenderResolution.AUTO,
+    val tvRenderResolution: com.example.remote.TvRenderResolution = com.example.remote.TvRenderResolution.P540,
     val phoneResolutionScale: Float = 1.0f,
     val phoneMaxFpsOverride: Int? = null,
-    val phoneDisableBloom: Boolean = false
+    val phoneDisableBloom: Boolean = false,
+    val renderPlainLyricsInGl: Boolean = false
 )
 
 /**
@@ -99,8 +103,9 @@ fun UnifiedGlVisualizerSurface(
     paused: Boolean = false,
     isTvHost: Boolean = false,
     tvProfile: TvPerformanceProfile = TvPerformanceProfile.NORMAL,
-    tvRenderResolution: com.example.remote.TvRenderResolution = com.example.remote.TvRenderResolution.AUTO,
+    tvRenderResolution: com.example.remote.TvRenderResolution = com.example.remote.TvRenderResolution.P540,
     useSurfaceView: Boolean = false,
+    renderPlainLyricsInGl: Boolean = false,
     gravityProvider: () -> CalibratedGravity = { CalibratedGravity() },
     onGlStartupFailed: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -154,7 +159,8 @@ fun UnifiedGlVisualizerSurface(
             tvRenderResolution = tvRenderResolution,
             phoneResolutionScale = if (isTvHost) 1.0f else powerParams.resolutionScale.coerceIn(0.50f, 1.00f),
             phoneMaxFpsOverride = if (isTvHost) null else powerParams.maxFpsOverride,
-            phoneDisableBloom = if (isTvHost) false else powerParams.disableBloom
+            phoneDisableBloom = if (isTvHost) false else powerParams.disableBloom,
+            renderPlainLyricsInGl = renderPlainLyricsInGl
         )
     )
     controller.frameProvider = { currentFrameProvider() }
@@ -601,6 +607,25 @@ private class UnifiedGlRenderThread(
         textSize = 27f
     }
 
+    // Cached plain TV lyric texture rendered in OpenGL after bloom so lyrics stay crisp and zero-Compose-overhead
+    private var tvLyricTexId = 0
+    private var tvLyricBitmap: Bitmap? = null
+    private var tvLyricCanvas: AndroidCanvas? = null
+    private var cachedTvLyricActive: String? = null
+    private var cachedTvLyricNext: String? = null
+    private var cachedTvLyricW = -1
+    private var cachedTvLyricH = -1
+    private val tvLyricActivePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        setShadowLayer(6f, 0f, 2f, android.graphics.Color.argb(180, 0, 0, 0))
+    }
+    private val tvLyricNextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(145, 255, 255, 255)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        setShadowLayer(4f, 0f, 1f, android.graphics.Color.argb(140, 0, 0, 0))
+    }
+
     private var stereoDialProgramId = 0
     private var sdPosLoc = -1
     private var sdMvpLoc = -1
@@ -764,7 +789,7 @@ private class UnifiedGlRenderThread(
                 val targetFps = when {
                     snap.isTvHost -> snap.config.targetFps.coerceIn(24, snap.tvProfile.maxFps)
                     snap.phoneMaxFpsOverride != null -> snap.config.targetFps.coerceIn(15, snap.phoneMaxFpsOverride.coerceIn(15, 60))
-                    else -> snap.config.targetFps.coerceIn(30, 90)
+                    else -> snap.config.targetFps.coerceIn(30, 60)
                 }
                 if (lastPresentNs > 0L) {
                     val observedMs = (postSwapNs - lastPresentNs) / 1_000_000f
@@ -800,6 +825,7 @@ private class UnifiedGlRenderThread(
         stereoDialTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         stereoOverlayTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         stereoReadoutTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
+        tvLyricTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
 
         audioTextureId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, audioTextureId)
@@ -1413,7 +1439,95 @@ private class UnifiedGlRenderThread(
             morphProgress = morphProgress,
             morphMode = activeMorphMode
         )
+        if (snap.isTvHost && snap.renderPlainLyricsInGl && snap.config.showLyricsOverlay) {
+            renderTvPlainLyricsOverlay(surfaceWidth.coerceAtLeast(16), surfaceHeight.coerceAtLeast(16))
+        }
         hasValidSceneFrame = true
+    }
+
+    private fun renderTvPlainLyricsOverlay(screenW: Int, screenH: Int) {
+        if (tvLyricTexId == 0 || blitProgramId == 0) return
+        val ls = lyricsProvider()
+        val lines = ls.lyrics?.lines.orEmpty()
+        val activeText = lines.getOrNull(ls.activeLineIndex)?.text.orEmpty().trim()
+        val nextText = lines.getOrNull(ls.activeLineIndex + 1)?.text.orEmpty().trim()
+        if (activeText.isEmpty() && nextText.isEmpty()) return
+
+        // Cap texture size to keep upload ultra-fast even on 1080p/4K TVs
+        val texW = screenW.coerceIn(320, 1280)
+        val texH = (texW * (screenH.toFloat() / screenW.coerceAtLeast(1).toFloat())).roundToInt().coerceIn(180, 720)
+        if (activeText != cachedTvLyricActive || nextText != cachedTvLyricNext || texW != cachedTvLyricW || texH != cachedTvLyricH) {
+            val bmp = tvLyricBitmap?.takeIf { !it.isRecycled && it.width == texW && it.height == texH }
+                ?: run {
+                    tvLyricBitmap?.recycle()
+                    Bitmap.createBitmap(texW, texH, Bitmap.Config.ARGB_8888).also {
+                        tvLyricBitmap = it
+                        tvLyricCanvas = AndroidCanvas(it)
+                    }
+                }
+            val canvas = tvLyricCanvas ?: return
+            canvas.drawColor(android.graphics.Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+
+            val padX = (texW * 0.05f).roundToInt()
+            val maxTextW = (texW - padX * 2).coerceAtLeast(64)
+            tvLyricActivePaint.textSize = (texH * 0.088f).coerceIn(22f, 64f)
+            tvLyricNextPaint.textSize = (texH * 0.046f).coerceIn(14f, 34f)
+
+            val activeLayout = if (activeText.isNotEmpty()) {
+                StaticLayout.Builder.obtain(activeText, 0, activeText.length, tvLyricActivePaint, maxTextW)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setLineSpacing(0f, 1.12f)
+                    .setMaxLines(3)
+                    .setIncludePad(false)
+                    .build()
+            } else null
+            val nextLayout = if (nextText.isNotEmpty()) {
+                StaticLayout.Builder.obtain(nextText, 0, nextText.length, tvLyricNextPaint, maxTextW)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setLineSpacing(0f, 1.08f)
+                    .setMaxLines(2)
+                    .setIncludePad(false)
+                    .build()
+            } else null
+
+            val gap = (texH * 0.032f)
+            val totalH = (activeLayout?.height ?: 0) + (if (activeLayout != null && nextLayout != null) gap.roundToInt() else 0) + (nextLayout?.height ?: 0)
+            var y = ((texH - totalH) * 0.46f).coerceAtLeast(texH * 0.06f)
+            if (activeLayout != null) {
+                canvas.save()
+                canvas.translate(padX.toFloat(), y)
+                activeLayout.draw(canvas)
+                canvas.restore()
+                y += activeLayout.height + gap
+            }
+            if (nextLayout != null) {
+                canvas.save()
+                canvas.translate(padX.toFloat(), y)
+                nextLayout.draw(canvas)
+                canvas.restore()
+            }
+
+            GlUtils.uploadBitmapToTexture(tvLyricTexId, bmp)
+            cachedTvLyricActive = activeText
+            cachedTvLyricNext = nextText
+            cachedTvLyricW = texW
+            cachedTvLyricH = texH
+        }
+
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, screenW, screenH)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glUseProgram(blitProgramId)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tvLyricTexId)
+        GLES20.glUniform1i(blitTexLoc, 0)
+        GLES20.glUniform1f(blitAlphaLoc, 1.0f)
+        GLES20.glUniform2f(blitScaleLoc, 1.0f, 1.0f)
+        GLES20.glUniform2f(blitOffsetLoc, 0f, 0f)
+        GlUtils.drawTexturedQuad(quadVboId, blitPosLoc, quadVaoId)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     private fun renderAnalogStereo3d(
@@ -1655,7 +1769,8 @@ private class UnifiedGlRenderThread(
             audioTextureId,
             stereoDialTexId,
             stereoOverlayTexId,
-            stereoReadoutTexId
+            stereoReadoutTexId,
+            tvLyricTexId
         )
             .filter { it != 0 }
             .toIntArray()
@@ -1673,15 +1788,22 @@ private class UnifiedGlRenderThread(
         stereoDialTexId = 0
         stereoOverlayTexId = 0
         stereoReadoutTexId = 0
+        tvLyricTexId = 0
         cachedOverlayStyle = null
         cachedDialStyle = null
         cachedDialArtVisBucket = -1
         cachedDialTvSplit = null
-        cachedDialTvSplit = null
+        cachedTvLyricActive = null
+        cachedTvLyricNext = null
+        cachedTvLyricW = -1
+        cachedTvLyricH = -1
 
         readoutBitmap?.recycle()
         readoutBitmap = null
         readoutCanvas = null
+        tvLyricBitmap?.recycle()
+        tvLyricBitmap = null
+        tvLyricCanvas = null
 
         intArrayOf(blitProgramId, stereoDialProgramId, stereoNeedleProgramId, stereoReadoutProgramId)
             .filter { it != 0 }

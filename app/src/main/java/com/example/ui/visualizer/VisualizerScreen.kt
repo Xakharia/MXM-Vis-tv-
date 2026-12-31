@@ -236,7 +236,7 @@ fun VisualizerScreen(
     LaunchedEffect(config.animationSpeed, config.targetFps, config.styleIndex, powerParams.maxFpsOverride) {
         val fps = powerParams.maxFpsOverride?.let { cap ->
             config.targetFps.coerceIn(15, cap.coerceIn(15, 60))
-        } ?: config.targetFps.coerceIn(30, 90)
+        } ?: config.targetFps.coerceIn(30, 60)
         val intervalNs = (1_000_000_000L / fps).coerceAtLeast(10_000_000L)
         val minIntervalNs = (intervalNs - 2_500_000L).coerceAtLeast(8_000_000L)
         var lastTickNs = 0L

@@ -139,14 +139,59 @@ class PairingStore(context: Context) {
 
     fun getTvRenderEngineMode(): com.example.model.RenderEngineMode {
         val raw = prefs.getString(KEY_TV_RENDER_ENGINE_MODE, null)
-        return com.example.model.RenderEngineMode.entries.firstOrNull { it.name == raw }
-            ?: com.example.model.RenderEngineMode.OPENGL
+        return when (val parsed = com.example.model.RenderEngineMode.entries.firstOrNull { it.name == raw }) {
+            com.example.model.RenderEngineMode.SURFACE_OPENGL -> com.example.model.RenderEngineMode.OPENGL
+            com.example.model.RenderEngineMode.SURFACE_SOFTWARE_2D -> com.example.model.RenderEngineMode.STANDARD
+            com.example.model.RenderEngineMode.OPENGL,
+            com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D,
+            com.example.model.RenderEngineMode.STANDARD -> parsed
+            else -> com.example.model.RenderEngineMode.OPENGL
+        }
     }
 
     fun setTvRenderEngineMode(mode: com.example.model.RenderEngineMode) {
+        val normalized = when (mode) {
+            com.example.model.RenderEngineMode.SURFACE_OPENGL -> com.example.model.RenderEngineMode.OPENGL
+            com.example.model.RenderEngineMode.SURFACE_SOFTWARE_2D -> com.example.model.RenderEngineMode.STANDARD
+            else -> mode
+        }
         prefs.edit()
             .putBoolean(KEY_TV_RENDER_ENGINE_USER_SET, true)
-            .putString(KEY_TV_RENDER_ENGINE_MODE, mode.name)
+            .putString(KEY_TV_RENDER_ENGINE_MODE, normalized.name)
+            .apply()
+    }
+
+    fun getTvLyricsSyncOffsetMs(): Long =
+        prefs.getLong(KEY_TV_LYRICS_OFFSET_MS, DEFAULT_TV_LYRICS_OFFSET_MS).coerceIn(-15_000L, 15_000L)
+
+    fun setTvLyricsSyncOffsetMs(offsetMs: Long) {
+        prefs.edit().putLong(KEY_TV_LYRICS_OFFSET_MS, offsetMs.coerceIn(-15_000L, 15_000L)).apply()
+    }
+
+    fun hasUserSetTvCinemaColor(): Boolean = prefs.getBoolean(KEY_TV_CINEMA_COLOR_USER_SET, false)
+
+    fun getTvCinemaColorMode(): com.example.model.KineticLyricColorMode {
+        val raw = prefs.getString(KEY_TV_CINEMA_COLOR_MODE, null)
+        return com.example.model.KineticLyricColorMode.entries.firstOrNull { it.name == raw }
+            ?: com.example.model.KineticLyricColorMode.ARTWORK_NEON
+    }
+
+    fun setTvCinemaColorMode(mode: com.example.model.KineticLyricColorMode) {
+        prefs.edit()
+            .putBoolean(KEY_TV_CINEMA_COLOR_USER_SET, true)
+            .putString(KEY_TV_CINEMA_COLOR_MODE, mode.name)
+            .apply()
+    }
+
+    fun hasUserSetTvVideoBrightness(): Boolean = prefs.getBoolean(KEY_TV_VIDEO_BRIGHTNESS_USER_SET, false)
+
+    fun getTvVideoBrightness(): Float =
+        prefs.getFloat(KEY_TV_VIDEO_BRIGHTNESS, DEFAULT_TV_VIDEO_BRIGHTNESS).coerceIn(0.2f, 1.0f)
+
+    fun setTvVideoBrightness(brightness: Float) {
+        prefs.edit()
+            .putBoolean(KEY_TV_VIDEO_BRIGHTNESS_USER_SET, true)
+            .putFloat(KEY_TV_VIDEO_BRIGHTNESS, brightness.coerceIn(0.2f, 1.0f))
             .apply()
     }
 
@@ -280,5 +325,12 @@ class PairingStore(context: Context) {
         private const val KEY_TV_REC_ENGINE = "tv_recommended_engine"
         private const val KEY_TV_SHOW_FPS = "tv_show_fps_overlay"
         private const val KEY_TV_ANALYSIS_MODE = "tv_analysis_mode"
+        private const val KEY_TV_LYRICS_OFFSET_MS = "tv_lyrics_offset_ms"
+        private const val KEY_TV_CINEMA_COLOR_USER_SET = "tv_cinema_color_user_set"
+        private const val KEY_TV_CINEMA_COLOR_MODE = "tv_cinema_color_mode"
+        private const val KEY_TV_VIDEO_BRIGHTNESS_USER_SET = "tv_video_brightness_user_set"
+        private const val KEY_TV_VIDEO_BRIGHTNESS = "tv_video_brightness"
+        const val DEFAULT_TV_LYRICS_OFFSET_MS = -1500L
+        const val DEFAULT_TV_VIDEO_BRIGHTNESS = 0.50f
     }
 }

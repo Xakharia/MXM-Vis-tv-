@@ -523,6 +523,8 @@ fun CinemaKineticLyricsOverlay(
     albumSecondary: Color? = null,
     albumBitmap: Bitmap? = null,
     onDoubleTapLyric: (() -> Unit)? = null,
+    fitWithinBounds: Boolean = false,
+    reportSmokeObstacles: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val lines = lyricsState.lyrics?.lines.orEmpty()
@@ -535,7 +537,7 @@ fun CinemaKineticLyricsOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .clipToBounds()
+            .then(if (fitWithinBounds) Modifier else Modifier.clipToBounds())
             .testTag("cinema_kinetic_lyrics_overlay"),
         contentAlignment = Alignment.Center
     ) {
@@ -559,7 +561,9 @@ fun CinemaKineticLyricsOverlay(
             compact = compact,
             onSeekToLine = null,
             onDoubleTapLyric = onDoubleTapLyric,
-            primaryTagName = "cinema_kinetic_overlay_active_line"
+            primaryTagName = "cinema_kinetic_overlay_active_line",
+            fitWithinBounds = fitWithinBounds,
+            reportSmokeObstacles = reportSmokeObstacles
         )
     }
 }
@@ -585,7 +589,9 @@ private fun CinemaKineticComposition(
     compact: Boolean,
     onSeekToLine: ((Long) -> Unit)?,
     onDoubleTapLyric: (() -> Unit)?,
-    primaryTagName: String
+    primaryTagName: String,
+    fitWithinBounds: Boolean = false,
+    reportSmokeObstacles: Boolean = true
 ) {
     if (lines.isEmpty()) return
 
@@ -628,10 +634,12 @@ private fun CinemaKineticComposition(
     } else {
         lerp(CinemaWhite, primaryTextColor, 0.50f)
     }
-    val primaryShadow = if (colorMode == KineticLyricColorMode.WHITE) {
-        Shadow(color = CinemaInkShadow, offset = Offset(0f, 3f), blurRadius = 6f)
-    } else {
-        Shadow(color = primaryTextColor.copy(alpha = 0.62f), offset = Offset.Zero, blurRadius = 14f)
+    val primaryShadow = remember(colorMode, primaryTextColor) {
+        if (colorMode == KineticLyricColorMode.WHITE) {
+            Shadow(color = CinemaInkShadow, offset = Offset(0f, 3f), blurRadius = 6f)
+        } else {
+            Shadow(color = primaryTextColor.copy(alpha = 0.62f), offset = Offset.Zero, blurRadius = 14f)
+        }
     }
 
     val safeIntensity = intensity.coerceIn(0.2f, 1.5f)
@@ -643,7 +651,7 @@ private fun CinemaKineticComposition(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .clipToBounds(),
+            .then(if (fitWithinBounds) Modifier else Modifier.clipToBounds()),
         contentAlignment = Alignment.Center
     ) {
         val density = LocalDensity.current
@@ -707,16 +715,18 @@ private fun CinemaKineticComposition(
             val bgAlpha = (0.11f * safeOpacity * (0.7f + 0.3f * (1f - primaryTransform.progress))).coerceIn(0.03f, 0.20f)
             val bgUpper = remember(bgEchoLine.text) { bgEchoLine.text.uppercase(Locale.getDefault()) }
 
+            val bgMaxScale = if (fitWithinBounds) min(1.0f, safeScale) else 1.15f * safeScale
+            val bgClampedDriftX = if (fitWithinBounds) bgDriftX.coerceIn(-widthPx * 0.08f, widthPx * 0.08f) else bgDriftX
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(1.35f)
+                    .fillMaxWidth(if (fitWithinBounds) 0.94f else 1.35f)
                     .zIndex(0f)
                     .graphicsLayer {
                         alpha = bgAlpha
-                        translationX = bgDriftX
+                        translationX = bgClampedDriftX
                         translationY = bgDriftY - heightPx * 0.10f * safeSpacing * bgDir
-                        scaleX = 1.15f * safeScale
-                        scaleY = 1.15f * safeScale
+                        scaleX = bgMaxScale
+                        scaleY = bgMaxScale
                     }
                     .testTag("cinema_background_layer"),
                 contentAlignment = Alignment.Center
@@ -755,9 +765,11 @@ private fun CinemaKineticComposition(
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (secIsRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             ) {
+                val secClampedShiftX = if (fitWithinBounds) secShiftX.coerceIn(-widthPx * 0.06f, widthPx * 0.06f) else secShiftX
+                val secScale = if (fitWithinBounds) ((0.94f + 0.06f * primaryTransform.progress) * safeScale).coerceAtMost(1.0f) else (0.94f + 0.06f * primaryTransform.progress) * safeScale
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.92f)
+                        .fillMaxWidth(if (fitWithinBounds) 0.94f else 0.92f)
                         .zIndex(1f)
                         .then(
                             if (isSynced && onSeekToLine != null) {
@@ -766,10 +778,10 @@ private fun CinemaKineticComposition(
                         )
                         .graphicsLayer {
                             alpha = secAlpha
-                            translationX = secShiftX
+                            translationX = secClampedShiftX
                             translationY = secShiftY
-                            scaleX = (0.94f + 0.06f * primaryTransform.progress) * safeScale
-                            scaleY = (0.94f + 0.06f * primaryTransform.progress) * safeScale
+                            scaleX = secScale
+                            scaleY = secScale
                         }
                         .testTag("cinema_secondary_layer"),
                     contentAlignment = Alignment.Center
@@ -815,7 +827,7 @@ private fun CinemaKineticComposition(
                 if (isSynced) buildTimedWordsForLine(primaryLine, isSynced = true) else emptyList()
             }
 
-            val boxWidthFraction = if (primaryTransform.isOversizedCrop) 1.24f else 0.96f
+            val boxWidthFraction = if (fitWithinBounds) 0.94f else if (primaryTransform.isOversizedCrop) 1.24f else 0.96f
             val alignBias = when (primaryPreset) {
                 CinemaKineticPreset.CROSS_SLIDE_SPLIT -> if (resolvedIdx % 2 == 0) TextAlign.Start else TextAlign.End
                 CinemaKineticPreset.CINEMA_WIDE_TRACK -> if (resolvedIdx % 2 == 0) TextAlign.End else TextAlign.Start
@@ -824,6 +836,17 @@ private fun CinemaKineticComposition(
 
             val primaryUpper = remember(primaryLine.text) { primaryLine.text.uppercase(Locale.getDefault()) }
             val primaryIsRtl = remember(primaryUpper) { containsRtlScript(primaryUpper) }
+            val clampedPrimaryTx = if (fitWithinBounds) {
+                primaryTransform.translationX.coerceIn(-widthPx * 0.05f, widthPx * 0.05f)
+            } else {
+                primaryTransform.translationX
+            }
+            val clampedPrimaryScale = if (fitWithinBounds) {
+                primaryTransform.scale.coerceIn(0.65f, 1.02f)
+            } else {
+                primaryTransform.scale
+            }
+            val adjustedFontSp = if (fitWithinBounds) effectiveFontSp.coerceAtMost(72f) else effectiveFontSp
 
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (primaryIsRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -834,10 +857,10 @@ private fun CinemaKineticComposition(
                         .zIndex(4f)
                         .graphicsLayer {
                             alpha = primaryTransform.opacity
-                            translationX = primaryTransform.translationX
+                            translationX = clampedPrimaryTx
                             translationY = primaryTransform.translationY
-                            scaleX = primaryTransform.scale
-                            scaleY = primaryTransform.scale
+                            scaleX = clampedPrimaryScale
+                            scaleY = clampedPrimaryScale
                             transformOrigin = TransformOrigin(0.5f, 0.5f)
                         }
                         .testTag(primaryTagName),
@@ -847,7 +870,7 @@ private fun CinemaKineticComposition(
                         CinemaStaggeredWordBlock(
                             words = timedWords,
                             nowMs = effectiveClockMs,
-                            fontSp = effectiveFontSp,
+                            fontSp = adjustedFontSp,
                             spacing = safeSpacing,
                             speed = safeSpeed,
                             intensity = safeIntensity,
@@ -858,7 +881,8 @@ private fun CinemaKineticComposition(
                             primaryColor = primaryTextColor,
                             accentColor = accentTextColor,
                             isColoredGlow = colorMode != KineticLyricColorMode.WHITE,
-                            onDoubleTapText = onDoubleTapLyric
+                            onDoubleTapText = onDoubleTapLyric,
+                            reportSmokeObstacles = reportSmokeObstacles
                         )
                     } else {
                         val currentDoubleTap by rememberUpdatedState(onDoubleTapLyric)
@@ -867,13 +891,16 @@ private fun CinemaKineticComposition(
                                 detectTapGestures(onDoubleTap = { currentDoubleTap?.invoke() })
                             }
                         } else Modifier
+                        val smokeMod = if (reportSmokeObstacles) {
+                            Modifier.reportSmokeLyricObstacle("cinema_line_primary")
+                        } else Modifier
                         Text(
                             text = primaryUpper,
                             style = TextStyle(
                                 fontFamily = BarlowCondensedFontFamily,
                                 fontWeight = FontWeight.Black,
-                                fontSize = effectiveFontSp.sp,
-                                lineHeight = (effectiveFontSp * 0.90f * safeSpacing).sp,
+                                fontSize = adjustedFontSp.sp,
+                                lineHeight = (adjustedFontSp * 0.90f * safeSpacing).sp,
                                 letterSpacing = (-0.8).sp,
                                 color = primaryTextColor,
                                 textAlign = alignBias,
@@ -884,7 +911,7 @@ private fun CinemaKineticComposition(
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
                                 .wrapContentWidth()
-                                .reportSmokeLyricObstacle("cinema_line_primary")
+                                .then(smokeMod)
                                 .then(primaryTapMod)
                         )
                     }
@@ -910,7 +937,8 @@ private fun CinemaStaggeredWordBlock(
     primaryColor: Color = CinemaWhite,
     accentColor: Color = CinemaWhite,
     isColoredGlow: Boolean = false,
-    onDoubleTapText: (() -> Unit)? = null
+    onDoubleTapText: (() -> Unit)? = null,
+    reportSmokeObstacles: Boolean = true
 ) {
     val currentDoubleTap by rememberUpdatedState(onDoubleTapText)
     val flowTapMod = if (onDoubleTapText != null) {
@@ -974,19 +1002,24 @@ private fun CinemaStaggeredWordBlock(
             }
             val wordSp = if (isImportant) fontSp * 1.12f else fontSp
             val wordColor = if (isImportant) accentColor else primaryColor
-            val wordShadow = if (isColoredGlow) {
-                Shadow(
-                    color = wordColor.copy(alpha = 0.60f),
-                    offset = Offset.Zero,
-                    blurRadius = if (isImportant) 14f else 10f
-                )
-            } else {
-                Shadow(
-                    color = CinemaInkShadow,
-                    offset = Offset(0f, 2f),
-                    blurRadius = 5f
-                )
+            val wordShadow = remember(isColoredGlow, wordColor, isImportant) {
+                if (isColoredGlow) {
+                    Shadow(
+                        color = wordColor.copy(alpha = 0.60f),
+                        offset = Offset.Zero,
+                        blurRadius = if (isImportant) 14f else 10f
+                    )
+                } else {
+                    Shadow(
+                        color = CinemaInkShadow,
+                        offset = Offset(0f, 2f),
+                        blurRadius = 5f
+                    )
+                }
             }
+            val wordSmokeMod = if (reportSmokeObstacles) {
+                Modifier.reportSmokeLyricObstacle("cinema_word_$idx")
+            } else Modifier
 
             Text(
                 text = wordUpper,
@@ -1005,10 +1038,10 @@ private fun CinemaStaggeredWordBlock(
                 overflow = TextOverflow.Clip,
                 modifier = Modifier
                     .zIndex(if (isImportant) 3f else 1f)
-                    .reportSmokeLyricObstacle("cinema_word_$idx")
+                    .then(wordSmokeMod)
                     .testTag("cinema_word_$idx")
-                    .offset { IntOffset(0, slideY.roundToInt()) }
                     .graphicsLayer {
+                        translationY = slideY
                         alpha = wordAlpha
                         scaleX = wordScale
                         scaleY = wordScale
