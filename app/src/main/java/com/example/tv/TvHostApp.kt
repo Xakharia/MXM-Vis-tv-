@@ -86,6 +86,8 @@ import com.example.model.AudioInputSource
 import com.example.model.BUNDLED_VISUALIZER_VIDEOS
 import com.example.model.LyricEngineStyle
 import com.example.model.PlaybackMetadata
+import com.example.model.RenderEngineMode
+import com.example.model.TvVideoPlaybackMode
 import com.example.model.VisualizerConfig
 import com.example.remote.AudioMode
 import com.example.remote.TvPerformanceProfile
@@ -188,6 +190,30 @@ fun TvHostApp(
                 )
             }
             viewModel.playLocalAudioUriOnTv(uri)
+        }
+    }
+
+    val localVideoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importTvLocalVideos(uris)
+        }
+    }
+
+    // Rotate playlist every 30s when Video Background is active and mode is ROTATE_30S
+    LaunchedEffect(
+        config.activeStyle,
+        tvUi.tvVideoPlaybackMode,
+        tvUi.tvVideoPlaylistIds,
+        tvUi.tvLocalVideos,
+        config.selectedVideoId
+    ) {
+        if (config.activeStyle.isVideoBackground &&
+            tvUi.tvVideoPlaybackMode == TvVideoPlaybackMode.ROTATE_30S
+        ) {
+            delay(30_000L)
+            viewModel.advanceTvVideoPlaylist()
         }
     }
 
@@ -375,12 +401,7 @@ fun TvHostApp(
                 viewModel.toggleFavoriteStyle(config.styleIndex); true
             }
             KeyEvent.KEYCODE_PROG_BLUE -> {
-                val allIds = BUNDLED_VISUALIZER_VIDEOS.map { it.id } + tvUi.phoneVideoLibrary.map { it.id }
-                if (allIds.isNotEmpty()) {
-                    val idx = allIds.indexOf(config.selectedVideoId)
-                    val nextId = allIds[(idx + 1) % allIds.size]
-                    viewModel.requestVideoFromPhone(nextId)
-                }
+                viewModel.advanceTvVideoPlaylist()
                 true
             }
             KeyEvent.KEYCODE_VOLUME_UP,
@@ -457,15 +478,20 @@ fun TvHostApp(
                     }
                 )
         ) {
-        // 1) Full-bleed visualizer or video stage (center-crop, NO 90° rotation on TV)
-        val renderPlainLyricsInGl = tvUi.isPhoneConnected &&
+        // 1) Full-bleed unified layered stage: Visualizer + Sands + Lightning/Flash + Smoke + Lyrics in ONE engine
+        val unifiedLayeredEngineActive =
+            !stageConfig.activeStyle.isDepthFamily &&
+                !stageConfig.activeStyle.isVideoBackground &&
+                (stageConfig.renderEngineMode.isFilament ||
+                    stageConfig.renderEngineMode.isOpenGl ||
+                    stageConfig.renderEngineMode == RenderEngineMode.SURFACE_HARDWARE_2D ||
+                    stageConfig.renderEngineMode == RenderEngineMode.SURFACE_SOFTWARE_2D ||
+                    stageConfig.renderEngineMode == RenderEngineMode.STANDARD)
+        val hasLyricsToDraw = tvUi.isPhoneConnected &&
             config.showLyricsOverlay &&
             !bigLyricsForced &&
-            config.lyricEngineStyle != LyricEngineStyle.KINETIC &&
-            stageConfig.renderEngineMode.isOpenGl &&
-            !stageConfig.activeStyle.isDepthFamily &&
-            !stageConfig.activeStyle.isVideoBackground &&
             !(tvUi.lyricsStatusNoLyrics && lyricsState.lyrics == null)
+        val renderLyricsInsideEngine = unifiedLayeredEngineActive && hasLyricsToDraw
 
         VisualizerStageHost(
             frameProvider = activeFrameProvider,
@@ -482,8 +508,11 @@ fun TvHostApp(
             isTvHost = true,
             tvProfile = tvUi.tvProfile,
             tvRenderResolution = tvUi.tvRenderResolution,
-            renderPlainLyricsInGl = renderPlainLyricsInGl,
+            renderPlainLyricsInGl = renderLyricsInsideEngine && config.lyricEngineStyle != LyricEngineStyle.KINETIC,
+            showUnifiedLyrics = renderLyricsInsideEngine,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
+            videoLooping = tvUi.tvVideoPlaybackMode != TvVideoPlaybackMode.LOOP_PLAYLIST,
+            onVideoEnded = { viewModel.advanceTvVideoPlaylist() },
             onVideoError = { badVideo -> viewModel.handleTvVideoPlaybackError(badVideo) },
             globalSmokeController = tvSmokeController,
             modifier = Modifier
@@ -526,8 +555,8 @@ fun TvHostApp(
                 .focusable()
         )
 
-        // 2) Lyrics Overlay (RTL-aware for Farsi/Arabic!) — skip Compose when already blitted in OpenGL
-        if ((config.showLyricsOverlay || bigLyricsForced) && tvUi.isPhoneConnected && !renderPlainLyricsInGl) {
+        // 2) Fallback Compose Lyrics Overlay only for Video/Depth/BigLyrics/NoLyrics notice
+        if ((config.showLyricsOverlay || bigLyricsForced) && tvUi.isPhoneConnected && !renderLyricsInsideEngine) {
             val activeText = lyricsState.lyrics?.lines?.getOrNull(lyricsState.activeLineIndex)?.text.orEmpty()
             val layoutDir = if (isRtlLyricText(activeText)) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
@@ -599,12 +628,14 @@ fun TvHostApp(
             }
         }
 
-        // Foreground wispy smoke curls drifting across the lyrics while keeping text legible
-        GlobalSmokeCanvasLayer(
-            controller = tvSmokeController,
-            layer = GlobalSmokeLayer.FRONT,
-            modifier = Modifier.fillMaxSize()
-        )
+        // Foreground wispy smoke Compose fallback only for Video Background / Depth Stage
+        if (!unifiedLayeredEngineActive) {
+            GlobalSmokeCanvasLayer(
+                controller = tvSmokeController,
+                layer = GlobalSmokeLayer.FRONT,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         }
 
         if (!isSlowTv) {
@@ -906,6 +937,26 @@ fun TvHostApp(
             onPickLocalAudioFileOnTv = {
                 noteKey()
                 runCatching { localAudioPickerLauncher.launch(arrayOf("audio/*")) }
+            },
+            onAddLocalVideos = {
+                noteKey()
+                runCatching { localVideoPickerLauncher.launch(arrayOf("video/*")) }
+            },
+            onRemoveLocalVideo = { id ->
+                noteKey()
+                viewModel.removeTvLocalVideo(id)
+            },
+            onToggleVideoInPlaylist = { id ->
+                noteKey()
+                viewModel.toggleTvVideoInPlaylist(id)
+            },
+            onSetVideoPlaybackMode = { mode ->
+                noteKey()
+                viewModel.setTvVideoPlaybackMode(mode)
+            },
+            onNextVideo = {
+                noteKey()
+                viewModel.advanceTvVideoPlaylist()
             },
             fastFlatMode = isSlowTv,
             modifier = Modifier.align(Alignment.CenterEnd)

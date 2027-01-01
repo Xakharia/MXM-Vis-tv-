@@ -622,6 +622,7 @@ private fun VisualizerStageCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val unifiedLayersActive = !config.activeStyle.isDepthFamily && !config.activeStyle.isVideoBackground
             VisualizerStageHost(
                 frameProvider = frameProvider,
                 config = config,
@@ -636,6 +637,7 @@ private fun VisualizerStageCard(
                 isFullscreenStage = false,
                 paused = hasActivePreview,
                 globalSmokeController = cardSmokeController,
+                showUnifiedLyrics = unifiedLayersActive && config.showLyricsOverlay && lyricsState.lyrics != null,
                 stageFallbackContent = {
                     if (videoPreviewThumb != null) {
                         Image(
@@ -669,15 +671,16 @@ private fun VisualizerStageCard(
                 modifier = Modifier.fillMaxSize()
             )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .depthLyricOverlayTilt(
-                        enabled = config.tiltEnabled,
-                        depthStrength = config.depthStrength
-                    )
-            ) {
-                if (config.showLyricsOverlay && lyricsState.lyrics != null) {
+            if (!unifiedLayersActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .depthLyricOverlayTilt(
+                            enabled = config.tiltEnabled,
+                            depthStrength = config.depthStrength
+                        )
+                ) {
+                    if (config.showLyricsOverlay && lyricsState.lyrics != null) {
                     com.example.ui.components.FadeBlurAnimatedContent(
                         targetState = config.lyricEngineStyle,
                         durationMs = 280,
@@ -724,12 +727,15 @@ private fun VisualizerStageCard(
                     }
                 }
             }
+            }
 
-            GlobalSmokeCanvasLayer(
-                controller = cardSmokeController,
-                layer = GlobalSmokeLayer.FRONT,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (!unifiedLayersActive) {
+                GlobalSmokeCanvasLayer(
+                    controller = cardSmokeController,
+                    layer = GlobalSmokeLayer.FRONT,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             AnimatedVisibility(
                 visible = bigLyricFeedback != null,
@@ -1819,6 +1825,7 @@ private fun FullscreenVisualizerStage(
             .background(if (config.useOledBlackBg || config.activeStyle.isVideoBackground) Color.Black else Color(config.backgroundHex))
             .clipToBounds()
     ) {
+        val unifiedLayersActive = !config.activeStyle.isDepthFamily && !config.activeStyle.isVideoBackground
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1862,11 +1869,12 @@ private fun FullscreenVisualizerStage(
                 isFullscreenStage = true,
                 paused = hasActivePreview,
                 globalSmokeController = fullscreenSmokeController,
+                showUnifiedLyrics = unifiedLayersActive && config.showLyricsOverlay && lyricsState.lyrics != null,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        if (config.showLyricsOverlay && lyricsState.lyrics != null) {
+        if (!unifiedLayersActive && config.showLyricsOverlay && lyricsState.lyrics != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1926,11 +1934,13 @@ private fun FullscreenVisualizerStage(
             }
         }
 
-        GlobalSmokeCanvasLayer(
-            controller = fullscreenSmokeController,
-            layer = GlobalSmokeLayer.FRONT,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (!unifiedLayersActive) {
+            GlobalSmokeCanvasLayer(
+                controller = fullscreenSmokeController,
+                layer = GlobalSmokeLayer.FRONT,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         androidx.compose.animation.AnimatedVisibility(
             visible = bigLyricFeedback != null,

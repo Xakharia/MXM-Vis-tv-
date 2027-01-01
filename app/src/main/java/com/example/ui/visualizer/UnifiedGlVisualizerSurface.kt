@@ -79,7 +79,8 @@ internal data class UnifiedGlRenderSnapshot(
     val phoneResolutionScale: Float = 1.0f,
     val phoneMaxFpsOverride: Int? = null,
     val phoneDisableBloom: Boolean = false,
-    val renderPlainLyricsInGl: Boolean = false
+    val renderPlainLyricsInGl: Boolean = false,
+    val showUnifiedLyricsInGl: Boolean = false
 )
 
 /**
@@ -106,6 +107,8 @@ fun UnifiedGlVisualizerSurface(
     tvRenderResolution: com.example.remote.TvRenderResolution = com.example.remote.TvRenderResolution.P540,
     useSurfaceView: Boolean = false,
     renderPlainLyricsInGl: Boolean = false,
+    showUnifiedLyricsInGl: Boolean = false,
+    globalSmokeController: GlobalSmokeController? = null,
     gravityProvider: () -> CalibratedGravity = { CalibratedGravity() },
     onGlStartupFailed: (String) -> Unit = {},
     modifier: Modifier = Modifier
@@ -160,7 +163,8 @@ fun UnifiedGlVisualizerSurface(
             phoneResolutionScale = if (isTvHost) 1.0f else powerParams.resolutionScale.coerceIn(0.50f, 1.00f),
             phoneMaxFpsOverride = if (isTvHost) null else powerParams.maxFpsOverride,
             phoneDisableBloom = if (isTvHost) false else powerParams.disableBloom,
-            renderPlainLyricsInGl = renderPlainLyricsInGl
+            renderPlainLyricsInGl = renderPlainLyricsInGl,
+            showUnifiedLyricsInGl = showUnifiedLyricsInGl
         )
     )
     controller.frameProvider = { currentFrameProvider() }
@@ -170,6 +174,7 @@ fun UnifiedGlVisualizerSurface(
     controller.lyricsProvider = { currentLyricsState }
     controller.albumColorProvider = { currentAlbumColors }
     controller.gravityProvider = { currentGravityProvider() }
+    controller.smokeController = globalSmokeController
     controller.updateAlbumBitmap(currentAlbumBitmap)
     controller.onGlFailed = { msg -> currentOnGlFailed(msg) }
     controller.setExternalPaused(paused)
@@ -362,6 +367,9 @@ private class UnifiedGlSurfaceController {
     var gravityProvider: () -> CalibratedGravity = { CalibratedGravity() }
 
     @Volatile
+    var smokeController: GlobalSmokeController? = null
+
+    @Volatile
     var onGlFailed: (String) -> Unit = {}
 
     @Volatile
@@ -419,6 +427,7 @@ private class UnifiedGlSurfaceController {
             lyricsProvider = { lyricsProvider() },
             albumColorProvider = { albumColorProvider() },
             gravityProvider = { gravityProvider() },
+            smokeControllerProvider = { smokeController },
             onGlFailed = onGlFailed
         )
         thread.submitAlbumBitmap(albumBitmapRef, albumVersion)
@@ -477,6 +486,7 @@ private class UnifiedGlRenderThread(
     private val lyricsProvider: () -> LyricsUiState,
     private val albumColorProvider: () -> Pair<Color?, Color?>,
     private val gravityProvider: () -> CalibratedGravity,
+    private val smokeControllerProvider: () -> GlobalSmokeController?,
     private val onGlFailed: (String) -> Unit
 ) : Thread("UnifiedGlRenderThread") {
 
@@ -485,6 +495,7 @@ private class UnifiedGlRenderThread(
     private val pauseCondition = pauseLock.newCondition()
     private val eglSession = GlEglWindowSession()
     private val bloomPipeline = GlBloomPipeline()
+    private val layerOverlayRenderer = UnifiedGlLayerOverlayRenderer()
     private val adaptiveQuality = DepthAdaptiveQuality()
     private val glStereoBallistics = StereoMeterBallistics()
     private val crtKickRingState = CrtKickRingState()
@@ -851,6 +862,7 @@ private class UnifiedGlRenderThread(
         GlUtils.uploadBitmapToTexture(albumTextureId, placeholder)
         GlUtils.uploadBitmapToTexture(prevAlbumTextureId, placeholder)
         placeholder.recycle()
+        layerOverlayRenderer.initGl()
         return true
     }
 
@@ -1428,20 +1440,51 @@ private class UnifiedGlRenderThread(
             adaptiveQuality.activeSmokeLayers <= 3 -> 1
             else -> 2
         }
+        val outW = surfaceWidth.coerceAtLeast(16)
+        val outH = surfaceHeight.coerceAtLeast(16)
         bloomPipeline.composeBloomToScreen(
             quadVboId = quadVboId,
             glowStrength = bloomStrength,
             brightness = snap.config.brightness.coerceIn(0.2f, 1.0f),
             passes = bloomPasses,
             quadVaoId = quadVaoId,
-            screenWidth = surfaceWidth.coerceAtLeast(16),
-            screenHeight = surfaceHeight.coerceAtLeast(16),
+            screenWidth = outW,
+            screenHeight = outH,
             morphProgress = morphProgress,
             morphMode = activeMorphMode
         )
-        if (snap.isTvHost && snap.renderPlainLyricsInGl && snap.config.showLyricsOverlay) {
-            renderTvPlainLyricsOverlay(surfaceWidth.coerceAtLeast(16), surfaceHeight.coerceAtLeast(16))
-        }
+        // Unified ordered layers inside the SAME OpenGL ES render pass:
+        // Layer 1: Sands -> Layer 2: Lightning/Flash -> Layer 3: Back Smoke -> Layer 4: Lyrics -> Layer 5: Front Smoke
+        val g = gravityProvider()
+        val unifiedLyricsActive = snap.showUnifiedLyricsInGl ||
+            (snap.isTvHost && snap.renderPlainLyricsInGl && snap.config.showLyricsOverlay)
+        layerOverlayRenderer.renderAllLayers(
+            screenW = outW,
+            screenH = outH,
+            dtSec = dtSec,
+            phase = snap.phase,
+            frame = audioFrame,
+            config = snap.config,
+            gravityX = g.gx,
+            gravityY = g.gy,
+            primaryColor = Color(snap.primaryRed, snap.primaryGreen, snap.primaryBlue),
+            secondaryColor = Color(snap.secondaryRed, snap.secondaryGreen, snap.secondaryBlue),
+            isTvHost = snap.isTvHost,
+            isSlowTv = snap.isTvHost && snap.tvProfile == TvPerformanceProfile.SLOW,
+            smokeController = smokeControllerProvider(),
+            lyricsState = lyricsProvider(),
+            playback = playbackProvider(),
+            showLyricsLayer = unifiedLyricsActive,
+            blitProgramId = blitProgramId,
+            blitPosLoc = blitPosLoc,
+            blitTexLoc = blitTexLoc,
+            blitAlphaLoc = blitAlphaLoc,
+            blitScaleLoc = blitScaleLoc,
+            blitOffsetLoc = blitOffsetLoc,
+            quadVboId = quadVboId,
+            quadVaoId = quadVaoId,
+            lyricTexId = tvLyricTexId
+        )
         hasValidSceneFrame = true
     }
 
@@ -1816,6 +1859,7 @@ private class UnifiedGlRenderThread(
             if (prog.programId != 0) GLES20.glDeleteProgram(prog.programId)
         }
         fallbackStageProgram = null
+        layerOverlayRenderer.releaseAll()
         blitProgramId = 0
         stereoDialProgramId = 0
         stereoNeedleProgramId = 0

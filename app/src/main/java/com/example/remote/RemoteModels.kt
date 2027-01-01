@@ -264,5 +264,8 @@ data class TvHostUiState(
     val pcmStreamPort: Int = 0,
     val isReceivingPcmStream: Boolean = false,
     val showFpsOverlay: Boolean = false,
-    val tvAnalysisMode: TvAnalysisMode = TvAnalysisMode.PHONE_FFT
+    val tvAnalysisMode: TvAnalysisMode = TvAnalysisMode.PHONE_FFT,
+    val tvLocalVideos: List<com.example.model.VisualizerVideoItem> = emptyList(),
+    val tvVideoPlaylistIds: List<String> = emptyList(),
+    val tvVideoPlaybackMode: com.example.model.TvVideoPlaybackMode = com.example.model.TvVideoPlaybackMode.LOOP_SINGLE
 )

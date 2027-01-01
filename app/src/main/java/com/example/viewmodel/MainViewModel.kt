@@ -245,6 +245,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.remoteCoordinator.setTvShowFpsOverlay(enabled)
     fun setTvAnalysisMode(mode: com.example.remote.TvAnalysisMode) =
         container.remoteCoordinator.setTvAnalysisMode(mode)
+    fun importTvLocalVideos(uris: List<Uri>) =
+        container.remoteCoordinator.importTvLocalVideos(uris)
+    fun removeTvLocalVideo(videoId: String) =
+        container.remoteCoordinator.removeTvLocalVideo(videoId)
+    fun toggleTvVideoInPlaylist(videoId: String) =
+        container.remoteCoordinator.toggleTvVideoInPlaylist(videoId)
+    fun setTvVideoPlaybackMode(mode: com.example.model.TvVideoPlaybackMode) =
+        container.remoteCoordinator.setTvVideoPlaybackMode(mode)
+    fun advanceTvVideoPlaylist() =
+        container.remoteCoordinator.advanceTvVideoPlaylist()
 
     fun setRenderEngineMode(mode: RenderEngineMode) {
         if (mode.isOpenGl) {

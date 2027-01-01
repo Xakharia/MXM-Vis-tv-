@@ -82,6 +82,9 @@ object GlEngineRouting {
     ): RenderEngineMode {
         val style = config.activeStyle
         val requested = config.renderEngineMode
+        if (requested == RenderEngineMode.FILAMENT) {
+            return if (glStartupFailed) RenderEngineMode.STANDARD else RenderEngineMode.FILAMENT
+        }
         if (style.isDepthFamily) {
             return if (glStartupFailed) RenderEngineMode.STANDARD else RenderEngineMode.OPENGL
         }

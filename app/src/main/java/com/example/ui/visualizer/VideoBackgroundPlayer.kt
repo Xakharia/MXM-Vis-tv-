@@ -479,12 +479,20 @@ private fun bindAndPrepareVideo(
     holder: VideoPlayerHolder,
     video: VisualizerVideoItem,
     fitMode: VideoFitMode = VideoFitMode.AUTO_ROTATE_FILL,
+    isLooping: Boolean = true,
+    onVideoEnded: (() -> Unit)? = null,
     onVideoError: ((VisualizerVideoItem) -> Unit)? = null
 ) {
     val tv = holder.textureView ?: return
     val surf = holder.surface ?: return
     val key = "${video.id}|${video.rawResName.orEmpty()}|${video.filePath.orEmpty()}|${fitMode.name}"
     if (holder.loadedVideoKey == key && holder.mediaPlayer != null) {
+        runCatching {
+            holder.mediaPlayer?.isLooping = isLooping
+            holder.mediaPlayer?.setOnCompletionListener {
+                if (!isLooping) onVideoEnded?.invoke()
+            }
+        }
         holder.appliedRotationDegrees = applyTextureVideoTransform(tv, holder.videoWidth, holder.videoHeight, fitMode)
         holder.startIfReady()
         return
@@ -518,7 +526,7 @@ private fun bindAndPrepareVideo(
     }
 
     player.setSurface(surf)
-    player.isLooping = true
+    player.isLooping = isLooping
     player.setVolume(0f, 0f)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
         runCatching { player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT) }
@@ -537,6 +545,9 @@ private fun bindAndPrepareVideo(
         }
         holder.startIfReady()
     }
+    player.setOnCompletionListener {
+        if (!isLooping) onVideoEnded?.invoke()
+    }
     player.setOnErrorListener { _, _, _ ->
         holder.isPrepared = false
         onVideoError?.invoke(video)
@@ -554,6 +565,8 @@ fun LoopedVideoBackgroundSurface(
     bassBoostEnabled: Boolean = true,
     bassBoostIntensity: Float = 0.55f,
     fitMode: VideoFitMode = VideoFitMode.AUTO_ROTATE_FILL,
+    isLooping: Boolean = true,
+    onVideoEnded: (() -> Unit)? = null,
     onVideoError: ((VisualizerVideoItem) -> Unit)? = null,
     audioFrameProvider: () -> AudioAnalysisFrame = { AudioAnalysisFrame() }
 ) {
@@ -562,6 +575,8 @@ fun LoopedVideoBackgroundSurface(
     val currentVideo by rememberUpdatedState(video)
     val currentTrackMotion by rememberUpdatedState(trackMotion)
     val currentFitMode by rememberUpdatedState(fitMode)
+    val currentIsLooping by rememberUpdatedState(isLooping)
+    val currentOnVideoEnded by rememberUpdatedState(onVideoEnded)
     val currentOnVideoError by rememberUpdatedState(onVideoError)
     val currentFrameProvider by rememberUpdatedState(audioFrameProvider)
     val holder = remember { VideoPlayerHolder() }
@@ -647,7 +662,15 @@ fun LoopedVideoBackgroundSurface(
                             holder.surfaceTexture = st
                             runCatching { holder.surface?.release() }
                             holder.surface = Surface(st)
-                            bindAndPrepareVideo(ctx, holder, currentVideo, currentFitMode, currentOnVideoError)
+                            bindAndPrepareVideo(
+                                context = ctx,
+                                holder = holder,
+                                video = currentVideo,
+                                fitMode = currentFitMode,
+                                isLooping = currentIsLooping,
+                                onVideoEnded = { currentOnVideoEnded?.invoke() },
+                                onVideoError = currentOnVideoError
+                            )
                         }
 
                         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
@@ -703,7 +726,15 @@ fun LoopedVideoBackgroundSurface(
             update = { textureView ->
                 holder.textureView = textureView
                 if (textureView.isAvailable && holder.surface != null) {
-                    bindAndPrepareVideo(context, holder, video, fitMode, onVideoError)
+                    bindAndPrepareVideo(
+                        context = context,
+                        holder = holder,
+                        video = video,
+                        fitMode = fitMode,
+                        isLooping = isLooping,
+                        onVideoEnded = { currentOnVideoEnded?.invoke() },
+                        onVideoError = onVideoError
+                    )
                 }
             }
         )

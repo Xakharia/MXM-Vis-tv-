@@ -194,7 +194,13 @@ class RemoteControlCoordinator(
                             } else {
                                 _phoneUi.value.tvProfile.name
                             }
-                        )
+                        ).let { synced ->
+                            if (activeRole == DeviceRole.TV_HOST) {
+                                synced.copy(renderEngineMode = lastSyncedConfig.renderEngineMode)
+                            } else {
+                                synced
+                            }
+                        }
                     )
                 }
             }
@@ -392,6 +398,24 @@ class RemoteControlCoordinator(
                 suppressOutgoingPatchCount.decrementAndGet()
             }
         }
+        val storedLocalVideos = pairingStore.getTvLocalVideos().filter {
+            !it.filePath.isNullOrBlank() && java.io.File(it.filePath).exists()
+        }
+        val storedPlaylistIds = pairingStore.getTvVideoPlaylistIds()
+        val storedPlaybackMode = pairingStore.getTvVideoPlaybackMode()
+        if (storedLocalVideos.isNotEmpty()) {
+            scope.launch {
+                suppressOutgoingPatchCount.incrementAndGet()
+                try {
+                    repository.updateVisualizerConfig { cfg ->
+                        val merged = (cfg.userVideos + storedLocalVideos).distinctBy { it.id }
+                        cfg.copy(userVideos = merged)
+                    }
+                } finally {
+                    suppressOutgoingPatchCount.decrementAndGet()
+                }
+            }
+        }
         _tvUi.value = _tvUi.value.copy(
             tvId = localOriginId,
             tvName = tvName,
@@ -408,7 +432,10 @@ class RemoteControlCoordinator(
             tvRecommendedEngine = pairingStore.getTvRecommendedEngine(),
             tvDiagnosticsSummary = pairingStore.getTvDiagnosticsSummary().ifBlank { "Running hardware check…" },
             showFpsOverlay = pairingStore.getTvShowFpsOverlay(),
-            tvAnalysisMode = pairingStore.getTvAnalysisMode()
+            tvAnalysisMode = pairingStore.getTvAnalysisMode(),
+            tvLocalVideos = storedLocalVideos,
+            tvVideoPlaylistIds = storedPlaylistIds,
+            tvVideoPlaybackMode = storedPlaybackMode
         )
         startTvLoops()
         if (!pairingStore.hasRunTvDiagnostics()) {
@@ -441,10 +468,10 @@ class RemoteControlCoordinator(
         }
         scheduleConfigDiff(
             updatedCfg.toSyncedConfig(
-                lyricSyncOffsetMs = lyricsState.value.syncOffsetMs,
+                lyricSyncOffsetMs = lastSyncedConfig.lyricSyncOffsetMs,
                 remoteLatencyMs = _tvUi.value.remoteLatencyMs,
                 tvPerformanceProfile = profile.name
-            )
+            ).copy(renderEngineMode = lastSyncedConfig.renderEngineMode)
         )
         sendTvCapabilitiesUpdate()
     }
@@ -928,6 +955,7 @@ class RemoteControlCoordinator(
                     com.example.model.RenderEngineMode.SURFACE_OPENGL.name -> com.example.model.RenderEngineMode.OPENGL.name
                     com.example.model.RenderEngineMode.SURFACE_SOFTWARE_2D.name -> com.example.model.RenderEngineMode.STANDARD.name
                     com.example.model.RenderEngineMode.OPENGL.name,
+                    com.example.model.RenderEngineMode.FILAMENT.name,
                     com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D.name,
                     com.example.model.RenderEngineMode.STANDARD.name -> resolvedEngine
                     else -> com.example.model.RenderEngineMode.OPENGL.name
@@ -982,6 +1010,7 @@ class RemoteControlCoordinator(
                 }
             }
             val diffBack = SyncedConfigCodec.diff(msg.config, adjusted)
+                .filterKeys { it != "renderEngineMode" }
             if (diffBack.isNotEmpty()) {
                 val rev = syncState.nextLocalRev(diffBack.keys)
                 tvServer?.sendMessage(
@@ -1102,6 +1131,7 @@ class RemoteControlCoordinator(
                 }
             }
             val clampDiff = SyncedConfigCodec.diff(beforeClamps, updated)
+                .filterKeys { it != "renderEngineMode" }
             if (clampDiff.isNotEmpty()) {
                 val rev = syncState.nextLocalRev(clampDiff.keys)
                 tvServer?.sendMessage(
@@ -2076,6 +2106,116 @@ class RemoteControlCoordinator(
         pairingStore.setTvVideoBrightness(brightness)
     }
 
+    /** Imports local videos on TV into internal storage and appends them to the TV video playlist. */
+    fun importTvLocalVideos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val imported = uris.mapNotNull { uri ->
+                com.example.ui.visualizer.VideoLibraryManager.importUserVideo(context, uri)
+            }
+            if (imported.isEmpty()) return@launch
+            val updatedLocal = (_tvUi.value.tvLocalVideos + imported).distinctBy { it.id }
+            val updatedPlaylist = (_tvUi.value.tvVideoPlaylistIds + imported.map { it.id }).distinct()
+            pairingStore.setTvLocalVideos(updatedLocal)
+            pairingStore.setTvVideoPlaylistIds(updatedPlaylist)
+            _tvUi.value = _tvUi.value.copy(
+                tvLocalVideos = updatedLocal,
+                tvVideoPlaylistIds = updatedPlaylist
+            )
+            val firstImportedId = imported.first().id
+            suppressOutgoingPatchCount.incrementAndGet()
+            try {
+                repository.updateVisualizerConfig { cfg ->
+                    cfg.copy(
+                        userVideos = (cfg.userVideos + imported).distinctBy { it.id },
+                        selectedVideoId = firstImportedId,
+                        styleIndex = com.example.model.VisualizerStyle.VIDEO_BACKGROUND.index
+                    )
+                }
+            } finally {
+                suppressOutgoingPatchCount.decrementAndGet()
+            }
+        }
+    }
+
+    /** Deletes an imported TV local video and removes it from the playlist. */
+    fun removeTvLocalVideo(videoId: String) {
+        scope.launch(Dispatchers.IO) {
+            val target = _tvUi.value.tvLocalVideos.firstOrNull { it.id == videoId }
+            if (target != null) {
+                com.example.ui.visualizer.VideoLibraryManager.deleteUserVideo(target)
+            }
+            val remainingLocal = _tvUi.value.tvLocalVideos.filterNot { it.id == videoId }
+            val remainingPlaylist = _tvUi.value.tvVideoPlaylistIds.filterNot { it == videoId }
+            pairingStore.setTvLocalVideos(remainingLocal)
+            pairingStore.setTvVideoPlaylistIds(remainingPlaylist)
+            _tvUi.value = _tvUi.value.copy(
+                tvLocalVideos = remainingLocal,
+                tvVideoPlaylistIds = remainingPlaylist
+            )
+            val fallbackId = remainingPlaylist.firstOrNull()
+                ?: remainingLocal.firstOrNull()?.id
+                ?: BUNDLED_VISUALIZER_VIDEOS.first().id
+            suppressOutgoingPatchCount.incrementAndGet()
+            try {
+                repository.updateVisualizerConfig { cfg ->
+                    cfg.copy(
+                        userVideos = cfg.userVideos.filterNot { it.id == videoId },
+                        selectedVideoId = if (cfg.selectedVideoId == videoId) fallbackId else cfg.selectedVideoId
+                    )
+                }
+            } finally {
+                suppressOutgoingPatchCount.decrementAndGet()
+            }
+        }
+    }
+
+    /** Adds or removes any bundled/local video from the TV video playlist. */
+    fun toggleTvVideoInPlaylist(videoId: String) {
+        val current = _tvUi.value.tvVideoPlaylistIds
+        val updated = if (videoId in current) {
+            current.filterNot { it == videoId }
+        } else {
+            (current + videoId).distinct()
+        }
+        pairingStore.setTvVideoPlaylistIds(updated)
+        _tvUi.value = _tvUi.value.copy(tvVideoPlaylistIds = updated)
+    }
+
+    /** Updates TV video playback mode (Loop One / Loop Playlist / Change Every 30s). */
+    fun setTvVideoPlaybackMode(mode: com.example.model.TvVideoPlaybackMode) {
+        pairingStore.setTvVideoPlaybackMode(mode)
+        _tvUi.value = _tvUi.value.copy(tvVideoPlaybackMode = mode)
+    }
+
+    /** Advances to the next video in the TV playlist (falls back to all available local/bundled videos). */
+    fun advanceTvVideoPlaylist() {
+        val playlist = _tvUi.value.tvVideoPlaylistIds
+        val candidates = if (playlist.isNotEmpty()) {
+            playlist
+        } else {
+            BUNDLED_VISUALIZER_VIDEOS.map { it.id } + _tvUi.value.tvLocalVideos.map { it.id }
+        }
+        if (candidates.isEmpty()) return
+        val curId = currentConfig.value.selectedVideoId
+        val idx = candidates.indexOf(curId)
+        val nextId = candidates[(idx + 1) % candidates.size]
+        if (nextId == curId && candidates.size > 1) return
+        scope.launch {
+            suppressOutgoingPatchCount.incrementAndGet()
+            try {
+                repository.updateVisualizerConfig { cfg ->
+                    cfg.copy(
+                        selectedVideoId = nextId,
+                        styleIndex = com.example.model.VisualizerStyle.VIDEO_BACKGROUND.index
+                    )
+                }
+            } finally {
+                suppressOutgoingPatchCount.decrementAndGet()
+            }
+        }
+    }
+
     /** Records an explicit TV-side internal render resolution cap. */
     fun setTvRenderResolution(resolution: TvRenderResolution) {
         pairingStore.setTvRenderResolution(resolution)
@@ -2248,7 +2388,11 @@ class RemoteControlCoordinator(
                 originIsPhone = msg.originIsPhone
             )
             if (accepted.isEmpty()) return
-            val updated = SyncedConfigCodec.applyPatch(lastSyncedConfig, accepted)
+            // Never let TV render engine changes overwrite the phone's own render engine
+            val phoneAccepted = accepted.filterKeys { it != "renderEngineMode" }
+            if (phoneAccepted.isEmpty()) return
+            val updated = SyncedConfigCodec.applyPatch(lastSyncedConfig, phoneAccepted)
+                .copy(renderEngineMode = currentConfig.value.renderEngineMode.name)
             lastSyncedConfig = updated
             if (accepted.containsKey("tvPerformanceProfile")) {
                 val prof = TvPerformanceProfile.fromStoredName(updated.tvPerformanceProfile)
@@ -2264,7 +2408,7 @@ class RemoteControlCoordinator(
             scope.launch {
                 suppressOutgoingPatchCount.incrementAndGet()
                 try {
-                    repository.updateVisualizerConfig { it.applySyncedConfig(updated) }
+                    repository.updateVisualizerConfig { it.applySyncedConfig(updated).copy(renderEngineMode = it.renderEngineMode) }
                 } finally {
                     suppressOutgoingPatchCount.decrementAndGet()
                 }
@@ -2372,9 +2516,17 @@ class RemoteControlCoordinator(
     // COALESCED CONFIG SYNC (AT MOST 1 PATCH EVERY 50 MS, LAST VALUE WINS)
     // =========================================================================
     private fun scheduleConfigDiff(next: SyncedConfig) {
-        val diff = SyncedConfigCodec.diff(lastSyncedConfig, next)
+        val diff = if (activeRole == DeviceRole.TV_HOST) {
+            SyncedConfigCodec.diff(lastSyncedConfig, next).filterKeys { it != "renderEngineMode" }
+        } else {
+            SyncedConfigCodec.diff(lastSyncedConfig, next)
+        }
         if (diff.isEmpty()) return
-        lastSyncedConfig = next
+        lastSyncedConfig = if (activeRole == DeviceRole.TV_HOST) {
+            next.copy(renderEngineMode = lastSyncedConfig.renderEngineMode)
+        } else {
+            next
+        }
 
         val connected = if (activeRole == DeviceRole.TV_HOST) {
             _tvUi.value.isPhoneConnected

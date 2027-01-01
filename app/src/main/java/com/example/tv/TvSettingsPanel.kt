@@ -26,18 +26,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import android.os.Build
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +78,7 @@ import com.example.model.ModernLyricWordMode
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RenderEngineMode
 import com.example.model.SandBassPulseMode
+import com.example.model.TvVideoPlaybackMode
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
@@ -143,6 +150,11 @@ fun TvSettingsPanel(
     onSetTvAnalysisMode: (com.example.remote.TvAnalysisMode) -> Unit = {},
     onSelectTvInputSource: (AudioInputSource) -> Unit = {},
     onPickLocalAudioFileOnTv: () -> Unit = {},
+    onAddLocalVideos: () -> Unit = {},
+    onRemoveLocalVideo: (String) -> Unit = {},
+    onToggleVideoInPlaylist: (String) -> Unit = {},
+    onSetVideoPlaybackMode: (TvVideoPlaybackMode) -> Unit = {},
+    onNextVideo: () -> Unit = {},
     fastFlatMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -472,6 +484,7 @@ fun TvSettingsPanel(
                                 } else {
                                     listOf(
                                         RenderEngineMode.OPENGL,
+                                        RenderEngineMode.FILAMENT,
                                         RenderEngineMode.SURFACE_HARDWARE_2D,
                                         RenderEngineMode.STANDARD
                                     )
@@ -859,46 +872,26 @@ fun TvSettingsPanel(
                     }
 
                     TvSettingsPage.VIDEOS -> {
+                        val modeOpts = TvVideoPlaybackMode.entries
+                        val modeIdx = modeOpts.indexOf(tvUi.tvVideoPlaybackMode).coerceAtLeast(0)
+                        val playlistCount = tvUi.tvVideoPlaylistIds.size
                         Text(
-                            text = stringResource(R.string.tv_video_phone_only_note),
-                            fontSize = 14.sp,
-                            color = Color.White.copy(alpha = 0.68f)
+                            text = if (playlistCount > 0) {
+                                "Playlist: $playlistCount queued • ${tvUi.tvVideoPlaybackMode.label}"
+                            } else {
+                                "Add local videos from TV storage or queue loops into a playlist"
+                            },
+                            fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.70f)
                         )
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(BUNDLED_VISUALIZER_VIDEOS.size) { idx ->
-                                val vid = BUNDLED_VISUALIZER_VIDEOS[idx]
-                                val selected = config.selectedVideoId == vid.id
+                            item {
                                 TvFocusableSurface(
-                                    onClick = {
-                                        onSelectVideo(vid.id)
-                                        onSelectStyle(VisualizerStyle.VIDEO_BACKGROUND.index)
-                                    },
-                                    containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color(0xCC141B29),
-                                    modifier = if (idx == 0) Modifier.focusRequester(firstItemFocus) else Modifier
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Icon(Icons.Default.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(vid.title, fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                            Text("Built-in loop", fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
-                                        }
-                                    }
-                                }
-                            }
-                            items(tvUi.phoneVideoLibrary.size) { idx ->
-                                val remoteVid = tvUi.phoneVideoLibrary[idx]
-                                val cached = remoteVid.sha256 in tvUi.cachedMediaHashes
-                                val selected = config.selectedVideoId == remoteVid.id
-                                TvFocusableSurface(
-                                    onClick = {
-                                        onSelectVideo(remoteVid.id)
-                                        onSelectStyle(VisualizerStyle.VIDEO_BACKGROUND.index)
-                                    },
-                                    containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color(0xCC141B29)
+                                    onClick = onAddLocalVideos,
+                                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                    modifier = Modifier
+                                        .focusRequester(firstItemFocus)
+                                        .testTag("tv_add_local_videos_button")
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -906,18 +899,270 @@ fun TvSettingsPanel(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Icon(
-                                            imageVector = if (cached) Icons.Default.Movie else Icons.Default.CloudDownload,
-                                            contentDescription = null,
-                                            tint = if (cached) MaterialTheme.colorScheme.primary else Color(0xFFFFB74D)
+                                            Icons.Default.Add,
+                                            contentDescription = "Add local videos",
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(remoteVid.title, fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
                                             Text(
-                                                if (cached) "Cached on TV" else "Tap to download from phone",
-                                                fontSize = 13.sp,
-                                                color = Color.White.copy(alpha = 0.6f)
+                                                "Add Local Videos",
+                                                fontSize = 16.sp,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                "Pick video files from TV / USB storage",
+                                                fontSize = 12.sp,
+                                                color = Color.White.copy(alpha = 0.65f)
                                             )
                                         }
+                                    }
+                                }
+                            }
+                            item {
+                                TvOptionCycleRow(
+                                    title = "Playback Mode",
+                                    valueLabel = tvUi.tvVideoPlaybackMode.shortLabel,
+                                    onPrev = {
+                                        val next = modeOpts[(modeIdx - 1 + modeOpts.size) % modeOpts.size]
+                                        onSetVideoPlaybackMode(next)
+                                    },
+                                    onNext = {
+                                        val next = modeOpts[(modeIdx + 1) % modeOpts.size]
+                                        onSetVideoPlaybackMode(next)
+                                    },
+                                    modifier = Modifier.testTag("tv_video_playback_mode_cycle")
+                                )
+                            }
+                            if (BUNDLED_VISUALIZER_VIDEOS.size + tvUi.tvLocalVideos.size + tvUi.phoneVideoLibrary.size > 1) {
+                                item {
+                                    TvFocusableSurface(
+                                        onClick = onNextVideo,
+                                        containerColor = Color(0xCC141B29),
+                                        modifier = Modifier.testTag("tv_next_video_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.SkipNext,
+                                                contentDescription = "Next video in playlist",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                "Next Video in Playlist",
+                                                fontSize = 15.sp,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (tvUi.tvLocalVideos.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Local Videos on TV (${tvUi.tvLocalVideos.size})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                                    )
+                                }
+                                items(tvUi.tvLocalVideos.size, key = { "local_${tvUi.tvLocalVideos[it].id}" }) { idx ->
+                                    val localVid = tvUi.tvLocalVideos[idx]
+                                    val selected = config.selectedVideoId == localVid.id
+                                    val inPlaylist = localVid.id in tvUi.tvVideoPlaylistIds
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        TvFocusableSurface(
+                                            onClick = {
+                                                onSelectVideo(localVid.id)
+                                                onSelectStyle(VisualizerStyle.VIDEO_BACKGROUND.index)
+                                            },
+                                            containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color(0xCC141B29),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(Icons.Default.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        localVid.title,
+                                                        fontSize = 15.sp,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        if (inPlaylist) "Local • In Playlist" else "Local video on TV",
+                                                        fontSize = 12.sp,
+                                                        color = if (inPlaylist) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.6f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { onToggleVideoInPlaylist(localVid.id) },
+                                            modifier = Modifier.testTag("tv_playlist_toggle_${localVid.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (inPlaylist) {
+                                                    Icons.AutoMirrored.Filled.PlaylistAddCheck
+                                                } else {
+                                                    Icons.AutoMirrored.Filled.PlaylistAdd
+                                                },
+                                                contentDescription = if (inPlaylist) "Remove from playlist" else "Add to playlist",
+                                                tint = if (inPlaylist) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onRemoveLocalVideo(localVid.id) },
+                                            modifier = Modifier.testTag("tv_delete_video_${localVid.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete local video",
+                                                tint = Color(0xFFFF8A80)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Text(
+                                    text = "Built-in Loops",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                                )
+                            }
+                            items(BUNDLED_VISUALIZER_VIDEOS.size, key = { "bundled_${BUNDLED_VISUALIZER_VIDEOS[it].id}" }) { idx ->
+                                val vid = BUNDLED_VISUALIZER_VIDEOS[idx]
+                                val selected = config.selectedVideoId == vid.id
+                                val inPlaylist = vid.id in tvUi.tvVideoPlaylistIds
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    TvFocusableSurface(
+                                        onClick = {
+                                            onSelectVideo(vid.id)
+                                            onSelectStyle(VisualizerStyle.VIDEO_BACKGROUND.index)
+                                        },
+                                        containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color(0xCC141B29),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(Icons.Default.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(vid.title, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    if (inPlaylist) "Built-in • In Playlist" else "Built-in loop",
+                                                    fontSize = 12.sp,
+                                                    color = if (inPlaylist) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.6f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onToggleVideoInPlaylist(vid.id) },
+                                        modifier = Modifier.testTag("tv_playlist_toggle_${vid.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (inPlaylist) {
+                                                Icons.AutoMirrored.Filled.PlaylistAddCheck
+                                            } else {
+                                                Icons.AutoMirrored.Filled.PlaylistAdd
+                                            },
+                                            contentDescription = if (inPlaylist) "Remove from playlist" else "Add to playlist",
+                                            tint = if (inPlaylist) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f)
+                                        )
+                                    }
+                                }
+                            }
+                            if (tvUi.phoneVideoLibrary.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Phone Library",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                                    )
+                                }
+                            }
+                            items(tvUi.phoneVideoLibrary.size, key = { "phone_${tvUi.phoneVideoLibrary[it].id}" }) { idx ->
+                                val remoteVid = tvUi.phoneVideoLibrary[idx]
+                                val cached = remoteVid.sha256 in tvUi.cachedMediaHashes
+                                val selected = config.selectedVideoId == remoteVid.id
+                                val inPlaylist = remoteVid.id in tvUi.tvVideoPlaylistIds
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    TvFocusableSurface(
+                                        onClick = {
+                                            onSelectVideo(remoteVid.id)
+                                            onSelectStyle(VisualizerStyle.VIDEO_BACKGROUND.index)
+                                        },
+                                        containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color(0xCC141B29),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (cached) Icons.Default.Movie else Icons.Default.CloudDownload,
+                                                contentDescription = null,
+                                                tint = if (cached) MaterialTheme.colorScheme.primary else Color(0xFFFFB74D)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(remoteVid.title, fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    when {
+                                                        inPlaylist && cached -> "Cached • In Playlist"
+                                                        cached -> "Cached on TV"
+                                                        inPlaylist -> "Phone • In Playlist"
+                                                        else -> "Tap to download from phone"
+                                                    },
+                                                    fontSize = 12.sp,
+                                                    color = if (inPlaylist) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.6f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onToggleVideoInPlaylist(remoteVid.id) },
+                                        modifier = Modifier.testTag("tv_playlist_toggle_${remoteVid.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (inPlaylist) {
+                                                Icons.AutoMirrored.Filled.PlaylistAddCheck
+                                            } else {
+                                                Icons.AutoMirrored.Filled.PlaylistAdd
+                                            },
+                                            contentDescription = if (inPlaylist) "Remove from playlist" else "Add to playlist",
+                                            tint = if (inPlaylist) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f)
+                                        )
                                     }
                                 }
                             }
@@ -1337,6 +1582,7 @@ fun TvSettingsPanel(
                                 } else {
                                     listOf(
                                         RenderEngineMode.OPENGL,
+                                        RenderEngineMode.FILAMENT,
                                         RenderEngineMode.SURFACE_HARDWARE_2D,
                                         RenderEngineMode.STANDARD
                                     )
@@ -1418,6 +1664,33 @@ fun TvSettingsPanel(
                                     subtitle = "Display live rendered FPS in the top-left corner",
                                     checked = tvUi.showFpsOverlay,
                                     onToggle = { onToggleFpsOverlay(!tvUi.showFpsOverlay) }
+                                )
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Sand Layer",
+                                    subtitle = "Audio-reactive falling sand layer inside the engine",
+                                    checked = config.globalSandEnabled,
+                                    onToggle = { onUpdateConfig { it.copy(globalSandEnabled = !it.globalSandEnabled) } },
+                                    modifier = Modifier.testTag("tv_layer_sand_toggle")
+                                )
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Lightning & Flash Layer",
+                                    subtitle = "Beat-synced lightning bolts & atmospheric flash",
+                                    checked = config.globalLightningEnabled,
+                                    onToggle = { onUpdateConfig { it.copy(globalLightningEnabled = !it.globalLightningEnabled) } },
+                                    modifier = Modifier.testTag("tv_layer_lightning_toggle")
+                                )
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Smoke Layer",
+                                    subtitle = "Back & front volumetric smoke around lyrics",
+                                    checked = config.globalSmokeEnabled,
+                                    onToggle = { onUpdateConfig { it.copy(globalSmokeEnabled = !it.globalSmokeEnabled) } },
+                                    modifier = Modifier.testTag("tv_layer_smoke_toggle")
                                 )
                             }
                             item {

@@ -143,6 +143,7 @@ class PairingStore(context: Context) {
             com.example.model.RenderEngineMode.SURFACE_OPENGL -> com.example.model.RenderEngineMode.OPENGL
             com.example.model.RenderEngineMode.SURFACE_SOFTWARE_2D -> com.example.model.RenderEngineMode.STANDARD
             com.example.model.RenderEngineMode.OPENGL,
+            com.example.model.RenderEngineMode.FILAMENT,
             com.example.model.RenderEngineMode.SURFACE_HARDWARE_2D,
             com.example.model.RenderEngineMode.STANDARD -> parsed
             else -> com.example.model.RenderEngineMode.OPENGL
@@ -193,6 +194,73 @@ class PairingStore(context: Context) {
             .putBoolean(KEY_TV_VIDEO_BRIGHTNESS_USER_SET, true)
             .putFloat(KEY_TV_VIDEO_BRIGHTNESS, brightness.coerceIn(0.2f, 1.0f))
             .apply()
+    }
+
+    fun getTvVideoPlaybackMode(): com.example.model.TvVideoPlaybackMode =
+        com.example.model.TvVideoPlaybackMode.fromStoredName(prefs.getString(KEY_TV_VIDEO_PLAYBACK_MODE, null))
+
+    fun setTvVideoPlaybackMode(mode: com.example.model.TvVideoPlaybackMode) {
+        prefs.edit().putString(KEY_TV_VIDEO_PLAYBACK_MODE, mode.name).apply()
+    }
+
+    fun getTvLocalVideos(): List<com.example.model.VisualizerVideoItem> {
+        val raw = prefs.getString(KEY_TV_LOCAL_VIDEOS, null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val path = obj.optString("filePath").takeIf { it.isNotBlank() } ?: continue
+                    val title = obj.optString("title").ifBlank { "Local Video" }
+                    val dur = obj.optLong("durationMs", 0L)
+                    add(
+                        com.example.model.VisualizerVideoItem(
+                            id = id,
+                            title = title,
+                            isBundled = false,
+                            filePath = path,
+                            durationMs = dur
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun setTvLocalVideos(items: List<com.example.model.VisualizerVideoItem>) {
+        val arr = org.json.JSONArray()
+        for (item in items) {
+            if (item.isBundled || item.filePath.isNullOrBlank()) continue
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("filePath", item.filePath)
+                    put("durationMs", item.durationMs)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_TV_LOCAL_VIDEOS, arr.toString()).apply()
+    }
+
+    fun getTvVideoPlaylistIds(): List<String> {
+        val raw = prefs.getString(KEY_TV_VIDEO_PLAYLIST_IDS, null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i)
+                    if (id.isNotBlank()) add(id)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun setTvVideoPlaylistIds(ids: List<String>) {
+        val arr = org.json.JSONArray()
+        ids.distinct().forEach { arr.put(it) }
+        prefs.edit().putString(KEY_TV_VIDEO_PLAYLIST_IDS, arr.toString()).apply()
     }
 
     fun getTvRenderResolution(): TvRenderResolution =
@@ -330,6 +398,9 @@ class PairingStore(context: Context) {
         private const val KEY_TV_CINEMA_COLOR_MODE = "tv_cinema_color_mode"
         private const val KEY_TV_VIDEO_BRIGHTNESS_USER_SET = "tv_video_brightness_user_set"
         private const val KEY_TV_VIDEO_BRIGHTNESS = "tv_video_brightness"
+        private const val KEY_TV_VIDEO_PLAYBACK_MODE = "tv_video_playback_mode"
+        private const val KEY_TV_LOCAL_VIDEOS = "tv_local_videos_json"
+        private const val KEY_TV_VIDEO_PLAYLIST_IDS = "tv_video_playlist_ids_json"
         const val DEFAULT_TV_LYRICS_OFFSET_MS = -1500L
         const val DEFAULT_TV_VIDEO_BRIGHTNESS = 0.50f
     }

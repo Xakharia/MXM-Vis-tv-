@@ -42,6 +42,7 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 ktor = "3.6.3"
 zxingCore = "3.5.3"
+filament = "1.75.0"
 
 
 [libraries]
@@ -100,6 +101,8 @@ ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref =
 ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "ktor" }
 ktor-server-websockets = { group = "io.ktor", name = "ktor-server-websockets", version.ref = "ktor" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+filament-android = { group = "com.google.android.filament", name = "filament-android", version.ref = "filament" }
+filamat-android = { group = "com.google.android.filament", name = "filamat-android", version.ref = "filament" }
 
 
 [plugins]

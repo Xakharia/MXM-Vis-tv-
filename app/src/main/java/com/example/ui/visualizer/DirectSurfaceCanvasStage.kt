@@ -61,6 +61,10 @@ fun DirectSurfaceCanvasStage(
     albumBitmap: Bitmap?,
     albumPrimary: Color?,
     albumSecondary: Color?,
+    playback: com.example.model.PlaybackMetadata = com.example.model.PlaybackMetadata(),
+    lyricsState: com.example.model.LyricsUiState = com.example.model.LyricsUiState(),
+    showUnifiedLyrics: Boolean = false,
+    globalSmokeController: GlobalSmokeController? = null,
     gravityX: Float = 0f,
     gravityY: Float = 0f,
     isTvHost: Boolean = true,
@@ -77,6 +81,10 @@ fun DirectSurfaceCanvasStage(
     val currentAlbumBitmap by rememberUpdatedState(albumBitmap)
     val currentAlbumPrimary by rememberUpdatedState(albumPrimary)
     val currentAlbumSecondary by rememberUpdatedState(albumSecondary)
+    val currentPlayback by rememberUpdatedState(playback)
+    val currentLyrics by rememberUpdatedState(lyricsState)
+    val currentShowLyrics by rememberUpdatedState(showUnifiedLyrics)
+    val currentSmoke by rememberUpdatedState(globalSmokeController)
 
     val controller = remember { DirectSurface2dController() }
 
@@ -97,6 +105,10 @@ fun DirectSurfaceCanvasStage(
     controller.peaks = peaks
     controller.albumPrimaryProvider = { currentAlbumPrimary }
     controller.albumSecondaryProvider = { currentAlbumSecondary }
+    controller.playbackProvider = { currentPlayback }
+    controller.lyricsProvider = { currentLyrics }
+    controller.showLyricsProvider = { currentShowLyrics }
+    controller.smokeController = currentSmoke
     controller.updateAlbumBitmap(currentAlbumBitmap)
     controller.setExternalPaused(paused)
 
@@ -191,6 +203,10 @@ private class DirectSurface2dController {
     @Volatile var peaks: FloatArray = FloatArray(68)
     @Volatile var albumPrimaryProvider: () -> Color? = { null }
     @Volatile var albumSecondaryProvider: () -> Color? = { null }
+    @Volatile var playbackProvider: () -> com.example.model.PlaybackMetadata = { com.example.model.PlaybackMetadata() }
+    @Volatile var lyricsProvider: () -> com.example.model.LyricsUiState = { com.example.model.LyricsUiState() }
+    @Volatile var showLyricsProvider: () -> Boolean = { false }
+    @Volatile var smokeController: GlobalSmokeController? = null
     @Volatile private var albumBitmapRef: Bitmap? = null
     @Volatile private var albumImageBitmapRef: androidx.compose.ui.graphics.ImageBitmap? = null
 
@@ -247,6 +263,10 @@ private class DirectSurface2dController {
             albumImageBitmapProvider = { albumImageBitmapRef },
             albumPrimaryProvider = { albumPrimaryProvider() },
             albumSecondaryProvider = { albumSecondaryProvider() },
+            playbackProvider = { playbackProvider() },
+            lyricsProvider = { lyricsProvider() },
+            showLyricsProvider = { showLyricsProvider() },
+            smokeControllerProvider = { smokeController },
             viewHeightProvider = { viewHeight.toFloat().coerceAtLeast(1f) }
         )
         thread.setPaused(!shouldRenderLocked())
@@ -326,6 +346,10 @@ private class DirectSurface2dThread(
     private val albumImageBitmapProvider: () -> androidx.compose.ui.graphics.ImageBitmap?,
     private val albumPrimaryProvider: () -> Color?,
     private val albumSecondaryProvider: () -> Color?,
+    private val playbackProvider: () -> com.example.model.PlaybackMetadata,
+    private val lyricsProvider: () -> com.example.model.LyricsUiState,
+    private val showLyricsProvider: () -> Boolean,
+    private val smokeControllerProvider: () -> GlobalSmokeController?,
     private val viewHeightProvider: () -> Float
 ) : Thread("DirectSurface2DRenderThread") {
 
@@ -334,6 +358,7 @@ private class DirectSurface2dThread(
     private val drawScope = CanvasDrawScope()
     private val stereoBallistics = StereoMeterBallistics()
     private val crtKickRings = CrtKickRingState()
+    private val layerRenderer = UnifiedCanvasLayerRenderer()
     private val artPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val srcRect = Rect()
     private val dstRect = RectF()
@@ -531,6 +556,29 @@ private class DirectSurface2dThread(
                             )
                         }
                     }
+
+                    // Unified ordered layers in the SAME 2D Canvas pass:
+                    // Layer 1: Sands -> Layer 2: Lightning/Flash -> Layer 3: Back Smoke -> Layer 4: Lyrics -> Layer 5: Front Smoke
+                    val pal = resolveEffectiveVisualizerPalette(cfg, primary, secondary)
+                    layerRenderer.drawLayers(
+                        canvas = canvas,
+                        w = w.toInt().coerceAtLeast(1),
+                        h = h.toInt().coerceAtLeast(1),
+                        dtSec = lastDtSec,
+                        phase = phase,
+                        frame = curFrame,
+                        config = cfg,
+                        gravityX = snap.gravityX,
+                        gravityY = snap.gravityY,
+                        primaryColor = pal.primary,
+                        secondaryColor = pal.secondary,
+                        isTvHost = snap.isTvHost,
+                        isSlowTv = snap.isTvHost && snap.tvProfile == TvPerformanceProfile.SLOW,
+                        smokeController = smokeControllerProvider(),
+                        lyricsState = lyricsProvider(),
+                        playback = playbackProvider(),
+                        showLyricsLayer = showLyricsProvider() && cfg.showLyricsOverlay
+                    )
                 } finally {
                     runCatching { holder.unlockCanvasAndPost(canvas) }
                     StageFpsMeter.recordFrame()

@@ -433,13 +433,30 @@ enum class RenderEngineMode(val label: String, val subtitle: String) {
     STANDARD("Standard Canvas", "Classic Compose 2D Canvas rendering"),
     SURFACE_OPENGL("Direct OpenGL ES", "SurfaceView HWC plane — skips UI copy, fastest for shaders on TV"),
     SURFACE_HARDWARE_2D("Direct 2D (Hardware)", "Dedicated SurfaceView hardware 2D — bypasses Compose on Slow TV"),
-    SURFACE_SOFTWARE_2D("Direct 2D (Software)", "CPU SurfaceView fallback for buggy TV GPU drivers");
+    SURFACE_SOFTWARE_2D("Direct 2D (Software)", "CPU SurfaceView fallback for buggy TV GPU drivers"),
+    FILAMENT("Filament 3D", "Google Filament PBR 3D engine with live HDR geometry & lighting");
 
     val isOpenGl: Boolean
         get() = this == OPENGL || this == SURFACE_OPENGL
 
+    val isFilament: Boolean
+        get() = this == FILAMENT
+
     val usesDirectSurface: Boolean
-        get() = this == SURFACE_OPENGL || this == SURFACE_HARDWARE_2D || this == SURFACE_SOFTWARE_2D
+        get() = this == SURFACE_OPENGL || this == SURFACE_HARDWARE_2D || this == SURFACE_SOFTWARE_2D || this == FILAMENT
+}
+
+enum class TvVideoPlaybackMode(val label: String, val shortLabel: String) {
+    LOOP_SINGLE("Loop Current Video", "Loop 1"),
+    LOOP_PLAYLIST("Loop Playlist", "Loop All"),
+    ROTATE_30S("Change Every 30s", "30s Auto");
+
+    fun next(): TvVideoPlaybackMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromStoredName(raw: String?): TvVideoPlaybackMode =
+            entries.firstOrNull { it.name == raw } ?: LOOP_SINGLE
+    }
 }
 
 val ALLOWED_FPS_OPTIONS = listOf(30, 60)
@@ -488,6 +505,8 @@ data class VisualizerConfig(
     val firePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.55f, opacity = 0.45f),
     val smokePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.30f, opacity = 0.30f),
     val globalSmokeEnabled: Boolean = true,
+    val globalSandEnabled: Boolean = true,
+    val globalLightningEnabled: Boolean = true,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
     val lyricEngineStyle: LyricEngineStyle = LyricEngineStyle.KINETIC,

@@ -242,8 +242,8 @@ class GlobalSmokeController internal constructor() {
     internal var stageHeight by mutableFloatStateOf(0f)
 
     private var worker: GlobalSmokeWorker? = null
-    private var backBitmap: Bitmap? = null
-    private var frontBitmap: Bitmap? = null
+    @Volatile private var backBitmap: Bitmap? = null
+    @Volatile private var frontBitmap: Bitmap? = null
     private var currentW = 0
     private var currentH = 0
     private var lastCopiedVersion = 0L
@@ -254,6 +254,9 @@ class GlobalSmokeController internal constructor() {
     private var stageBottom = 0f
     private var cachedObsHeights: FloatArray? = null
     private var cachedObsSide = 0
+
+    internal fun getBackBitmap(): Bitmap? = backBitmap
+    internal fun getFrontBitmap(): Bitmap? = frontBitmap
 
     internal val hasActiveWorker: Boolean
         get() = worker != null

@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -94,10 +95,13 @@ fun VisualizerStageHost(
     glStartupFailed: Boolean = false,
     onGlStartupFailed: (String) -> Unit = {},
     videoFitMode: VideoFitMode = VideoFitMode.AUTO_ROTATE_FILL,
+    videoLooping: Boolean = true,
+    onVideoEnded: (() -> Unit)? = null,
     onVideoError: ((com.example.model.VisualizerVideoItem) -> Unit)? = null,
     stageFallbackContent: (@Composable () -> Unit)? = null,
     globalSmokeController: GlobalSmokeController? = null,
     renderPlainLyricsInGl: Boolean = false,
+    showUnifiedLyrics: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -180,12 +184,44 @@ fun VisualizerStageHost(
         sensorTracker.latestGravity
     }
 
+    val engineHandlesUnifiedLayers =
+        (effectiveEngine.isFilament && !config.activeStyle.isVideoBackground) ||
+            (effectiveEngine.isOpenGl && !config.activeStyle.isDepthFamily) ||
+            effectiveEngine == RenderEngineMode.SURFACE_HARDWARE_2D ||
+            effectiveEngine == RenderEngineMode.SURFACE_SOFTWARE_2D ||
+            (!config.activeStyle.isDepthFamily && !config.activeStyle.isVideoBackground)
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .bindGlobalSmokeStage(globalSmokeController, config)
     ) {
         when {
+            effectiveEngine.isFilament && !config.activeStyle.isVideoBackground -> {
+                FilamentVisualizerSurface(
+                    frameProvider = frameProvider,
+                    config = config,
+                    phaseProvider = phaseProvider,
+                    peaks = peaks,
+                    albumBitmap = albumBitmap,
+                    albumColors = albumColors,
+                    playback = playback,
+                    lyricsState = lyricsState,
+                    showUnifiedLyrics = showUnifiedLyrics,
+                    globalSmokeController = globalSmokeController,
+                    gravityProvider = readGravity,
+                    paused = paused,
+                    isTvHost = isTvHost,
+                    tvProfile = tvProfile,
+                    tvRenderResolution = tvRenderResolution,
+                    onFilamentStartupFailed = { msg ->
+                        localGlFailure = true
+                        onGlStartupFailed(msg)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
             config.activeStyle.isDepthFamily && depth3dAllowed -> {
                 DepthVisualizerSurface(
                     frameProvider = frameProvider,
@@ -220,6 +256,8 @@ fun VisualizerStageHost(
                     useSurfaceView = effectiveEngine == RenderEngineMode.SURFACE_OPENGL ||
                         (isTvHost && effectiveEngine == RenderEngineMode.OPENGL),
                     renderPlainLyricsInGl = renderPlainLyricsInGl,
+                    showUnifiedLyricsInGl = showUnifiedLyrics,
+                    globalSmokeController = globalSmokeController,
                     gravityProvider = readGravity,
                     onGlStartupFailed = { msg ->
                         localGlFailure = true
@@ -272,6 +310,8 @@ fun VisualizerStageHost(
                         bassBoostEnabled = config.videoBassBoostEnabled,
                         bassBoostIntensity = config.videoBassBoostIntensity,
                         fitMode = videoFitMode,
+                        isLooping = videoLooping,
+                        onVideoEnded = onVideoEnded,
                         onVideoError = onVideoError,
                         audioFrameProvider = frameProvider,
                         modifier = Modifier.fillMaxSize()
@@ -311,6 +351,10 @@ fun VisualizerStageHost(
                     albumBitmap = albumBitmap,
                     albumPrimary = albumColors.first,
                     albumSecondary = albumColors.second,
+                    playback = playback,
+                    lyricsState = lyricsState,
+                    showUnifiedLyrics = showUnifiedLyrics,
+                    globalSmokeController = globalSmokeController,
                     gravityX = calG.gx,
                     gravityY = calG.gy,
                     isTvHost = isTvHost,
@@ -500,11 +544,45 @@ fun VisualizerStageHost(
                             }
                         }
                     }
+
+                    // Unified ordered layers on Standard Canvas (same Canvas renderer pass):
+                    // Layer 1: Sands -> Layer 2: Lightning/Flash -> Layer 3: Back Smoke -> Layer 4: Lyrics -> Layer 5: Front Smoke
+                    val canvasLayerRenderer = remember { UnifiedCanvasLayerRenderer() }
+                    DisposableEffect(canvasLayerRenderer) {
+                        onDispose { canvasLayerRenderer.release() }
+                    }
+                    val palette = resolveEffectiveVisualizerPalette(config, albumColors.first, albumColors.second)
+                    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                        val phaseVal = phaseProvider()
+                        // Trigger redraw when smoke frames arrive
+                        @Suppress("UNUSED_VARIABLE")
+                        val smokeVer = globalSmokeController?.frameVersion ?: 0L
+                        val nativeCanvas = drawContext.canvas.nativeCanvas
+                        canvasLayerRenderer.drawLayers(
+                            canvas = nativeCanvas,
+                            w = size.width.toInt().coerceAtLeast(1),
+                            h = size.height.toInt().coerceAtLeast(1),
+                            dtSec = 1f / config.targetFps.coerceIn(24, 60).toFloat(),
+                            phase = phaseVal,
+                            frame = frameProvider(),
+                            config = config,
+                            gravityX = calG.gx,
+                            gravityY = calG.gy,
+                            primaryColor = palette.primary,
+                            secondaryColor = palette.secondary,
+                            isTvHost = isTvHost,
+                            isSlowTv = isTvHost && tvProfile == TvPerformanceProfile.SLOW,
+                            smokeController = globalSmokeController,
+                            lyricsState = lyricsState,
+                            playback = playback,
+                            showLyricsLayer = showUnifiedLyrics && config.showLyricsOverlay
+                        )
+                    }
                 }
             }
         }
 
-        if (globalSmokeController != null) {
+        if (globalSmokeController != null && !engineHandlesUnifiedLayers) {
             GlobalSmokeCanvasLayer(
                 controller = globalSmokeController,
                 layer = GlobalSmokeLayer.BACK,
