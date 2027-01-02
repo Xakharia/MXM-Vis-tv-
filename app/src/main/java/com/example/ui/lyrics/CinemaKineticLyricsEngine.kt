@@ -63,6 +63,7 @@ import com.example.model.LyricWord
 import com.example.model.LyricsUiState
 import com.example.model.PlaybackMetadata
 import com.example.model.VideoMotionFrame
+import com.example.ui.visualizer.KineticLyricMotionBus
 import com.example.ui.visualizer.reportSmokeLyricObstacle
 import com.example.ui.theme.BarlowCondensedFontFamily
 import com.example.ui.visualizer.VideoMotionBus
@@ -422,11 +423,21 @@ fun CinemaKineticLyricsStage(
     val isSynced = lyricsState.lyrics?.isSynced == true
     val activeIdx = lyricsState.activeLineIndex
 
+    val currentDoubleTap by rememberUpdatedState(onDoubleTapLyric)
+    val stageTapMod = if (onDoubleTapLyric != null) {
+        Modifier.pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { currentDoubleTap?.invoke() })
+        }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(if (isFullscreen) CinemaBackdropDark else Color(0xFF07080D))
             .clipToBounds()
+            .then(stageTapMod)
             .testTag("cinema_kinetic_lyrics_stage"),
         contentAlignment = Alignment.Center
     ) {
@@ -534,10 +545,20 @@ fun CinemaKineticLyricsOverlay(
     val isSynced = lyricsState.lyrics?.isSynced == true
     val activeIdx = lyricsState.activeLineIndex
 
+    val currentDoubleTap by rememberUpdatedState(onDoubleTapLyric)
+    val overlayTapMod = if (onDoubleTapLyric != null) {
+        Modifier.pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { currentDoubleTap?.invoke() })
+        }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .then(if (fitWithinBounds) Modifier else Modifier.clipToBounds())
+            .then(overlayTapMod)
             .testTag("cinema_kinetic_lyrics_overlay"),
         contentAlignment = Alignment.Center
     ) {
@@ -680,11 +701,19 @@ private fun CinemaKineticComposition(
             ?: (lineStartMs + 4000L)).coerceAtLeast(lineStartMs + 900L)
 
         // Synchronized clock position for unsynced vs synced tracks:
-        // If track isn't synced, settle at midpoint (static clean editorial arrival on line index change)
-        val effectiveClockMs = if (isSynced) {
-            nowMs
-        } else {
-            lineStartMs + ((lineEndMs - lineStartMs) * 0.45f).toLong()
+        // Avoid exact 0/1 boundary, pre-cue intro, negative TV offset (-1500ms), or gap collapsing opacity to 0
+        val safeMidMs = lineStartMs + ((lineEndMs - lineStartMs) * 0.45f).toLong()
+        val effectiveClockMs = when {
+            !isSynced -> safeMidMs
+            nowMs >= lineStartMs && nowMs < lineEndMs -> {
+                val edgePadMs = 120L.coerceAtMost(((lineEndMs - lineStartMs) / 6L).coerceAtLeast(1L))
+                nowMs.coerceIn(lineStartMs + edgePadMs, (lineEndMs - edgePadMs).coerceAtLeast(lineStartMs + edgePadMs))
+            }
+            activeIndex >= 0 -> {
+                val edgePadMs = 160L.coerceAtMost(((lineEndMs - lineStartMs) / 5L).coerceAtLeast(1L))
+                nowMs.coerceIn(lineStartMs + edgePadMs, (lineEndMs - edgePadMs).coerceAtLeast(lineStartMs + edgePadMs))
+            }
+            else -> safeMidMs
         }
 
         val primaryTransform = computeCinemaLineTransform(
@@ -847,6 +876,44 @@ private fun CinemaKineticComposition(
                 primaryTransform.scale
             }
             val adjustedFontSp = if (fitWithinBounds) effectiveFontSp.coerceAtMost(72f) else effectiveFontSp
+
+            // Publish frame-to-frame kinetic lyric movement so nearby glitter particles
+            // deflect smoothly in the exact direction the text glides.
+            val prevTrack = remember { FloatArray(4) } // [cx, cy, lastLineIdx, lastTimeMsLow]
+            val lastNsHolder = remember { longArrayOf(0L) }
+            androidx.compose.runtime.SideEffect {
+                if (widthPx > 1f && heightPx > 1f) {
+                    val ndcCx = (clampedPrimaryTx / (widthPx * 0.5f)).coerceIn(-1.1f, 1.1f)
+                    val ndcCy = (-primaryTransform.translationY / (heightPx * 0.5f)).coerceIn(-1.1f, 1.1f)
+                    val nowNs = System.nanoTime()
+                    val prevNs = lastNsHolder[0]
+                    val sameLine = prevTrack[2].toInt() == resolvedIdx && prevNs > 0L
+                    if (sameLine) {
+                        val dtSec = ((nowNs - prevNs) / 1_000_000_000f).coerceIn(0.008f, 0.12f)
+                        val dCx = ndcCx - prevTrack[0]
+                        val dCy = ndcCy - prevTrack[1]
+                        if (kotlin.math.abs(dCx) < 0.45f && kotlin.math.abs(dCy) < 0.45f) {
+                            val vx = dCx / dtSec
+                            val vy = dCy / dtSec
+                            if (vx * vx + vy * vy > 0.0004f) {
+                                KineticLyricMotionBus.publishNdc(
+                                    key = "cinema_primary",
+                                    centerX = ndcCx,
+                                    centerY = ndcCy,
+                                    halfWidth = (boxWidthFraction * 0.72f).coerceIn(0.32f, 0.88f),
+                                    halfHeight = 0.24f,
+                                    velX = vx,
+                                    velY = vy
+                                )
+                            }
+                        }
+                    }
+                    prevTrack[0] = ndcCx
+                    prevTrack[1] = ndcCy
+                    prevTrack[2] = resolvedIdx.toFloat()
+                    lastNsHolder[0] = nowNs
+                }
+            }
 
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (primaryIsRtl) LayoutDirection.Rtl else LayoutDirection.Ltr

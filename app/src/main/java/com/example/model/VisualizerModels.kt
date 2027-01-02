@@ -372,6 +372,53 @@ enum class StageFxColorMode(val label: String) {
     }
 }
 
+/**
+ * Mutually exclusive global atmospheric overlay across all visualizers.
+ * The user can enable either [SMOKE] or [GLITTER] (or [OFF]), never both simultaneously.
+ */
+enum class StageAtmosphereMode(val label: String) {
+    OFF("Off"),
+    SMOKE("Smoke"),
+    GLITTER("Glitter");
+
+    fun next(): StageAtmosphereMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromStoredName(raw: String?): StageAtmosphereMode =
+            entries.firstOrNull { it.name == raw } ?: GLITTER
+    }
+}
+
+enum class GlitterColorMode(val label: String) {
+    GOLD("Gold"),
+    SILVER("Silver"),
+    ALBUM_ART("Album Colors");
+
+    fun next(): GlitterColorMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromStoredName(raw: String?): GlitterColorMode =
+            entries.firstOrNull { it.name == raw } ?: GOLD
+    }
+}
+
+enum class GlitterDirection(val label: String, val dirX: Float, val dirY: Float) {
+    UP("Up", 0f, 1f),
+    DOWN("Down", 0f, -1f),
+    LEFT("Left", -1f, 0f),
+    RIGHT("Right", 1f, 0f),
+    UP_RIGHT("Up-Right", 0.7071f, 0.7071f),
+    DOWN_LEFT("Down-Left", -0.7071f, -0.7071f),
+    SWIRL("Swirl", 0f, 0f);
+
+    fun next(): GlitterDirection = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromStoredName(raw: String?): GlitterDirection =
+            entries.firstOrNull { it.name == raw } ?: UP
+    }
+}
+
 @Immutable
 data class VideoMotionFrame(
     val dx: Float = 0f,
@@ -534,10 +581,13 @@ data class VisualizerConfig(
     val sandPhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 1.0f, opacity = 0.78f),
     val firePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.55f, opacity = 0.45f),
     val smokePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.30f, opacity = 0.30f),
-    val globalSmokeEnabled: Boolean = true,
-    val globalSandEnabled: Boolean = true,
-    val globalSandIntensity: Float = 1.0f,
-    val globalSandColorMode: StageFxColorMode = StageFxColorMode.AUTO,
+    val globalAtmosphereMode: StageAtmosphereMode = StageAtmosphereMode.GLITTER,
+    val globalSmokeEnabled: Boolean = false,
+    val glitterColorMode: GlitterColorMode = GlitterColorMode.GOLD,
+    val glitterIntensity: Float = 1.0f,
+    val glitterSize: Float = 1.0f,
+    val glitterSpeed: Float = 1.0f,
+    val glitterDirection: GlitterDirection = GlitterDirection.UP,
     val globalLightningEnabled: Boolean = true,
     val globalLightningIntensity: Float = 1.0f,
     val globalLightningColorMode: StageFxColorMode = StageFxColorMode.AUTO,
@@ -601,6 +651,28 @@ data class VisualizerConfig(
 
     val effectiveAlbumArtVisibility: Float
         get() = if (!showAlbumArtBg) 0f else albumArtVisibility.coerceIn(0f, 1f)
+
+    /**
+     * Resolves the single active global atmosphere effect, guaranteeing Smoke and Glitter
+     * are strictly mutually exclusive even if a caller toggled [globalSmokeEnabled] directly.
+     */
+    val effectiveAtmosphereMode: StageAtmosphereMode
+        get() = when {
+            globalSmokeEnabled -> StageAtmosphereMode.SMOKE
+            globalAtmosphereMode == StageAtmosphereMode.GLITTER -> StageAtmosphereMode.GLITTER
+            else -> StageAtmosphereMode.OFF
+        }
+
+    val isSmokeActive: Boolean
+        get() = effectiveAtmosphereMode == StageAtmosphereMode.SMOKE
+
+    val isGlitterActive: Boolean
+        get() = effectiveAtmosphereMode == StageAtmosphereMode.GLITTER
+
+    fun withAtmosphereMode(mode: StageAtmosphereMode): VisualizerConfig = copy(
+        globalAtmosphereMode = mode,
+        globalSmokeEnabled = mode == StageAtmosphereMode.SMOKE
+    )
 
     fun displayableStyles(): List<VisualizerStyle> {
         val validIndices = VisualizerStyle.entries.map { it.index }.toSet()

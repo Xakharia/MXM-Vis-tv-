@@ -93,6 +93,11 @@ enum class TvPerformanceProfile(
                     glassOpacity = 1.0f,
                     glowBlur = 0f,
                     globalSmokeEnabled = false,
+                    globalAtmosphereMode = if (config.globalAtmosphereMode == com.example.model.StageAtmosphereMode.SMOKE) {
+                        com.example.model.StageAtmosphereMode.OFF
+                    } else {
+                        config.globalAtmosphereMode
+                    },
                     tiltEnabled = false,
                     stereo3dDepthEnabled = false,
                     lyricVisualEffect = com.example.model.LyricVisualEffect.NONE,

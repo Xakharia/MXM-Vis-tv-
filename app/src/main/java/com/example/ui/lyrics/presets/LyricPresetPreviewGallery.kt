@@ -147,27 +147,24 @@ fun LyricPresetPreviewGallery(
                             .fillMaxWidth()
                             .height(88.dp)
                             .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(c1.copy(alpha = 0.22f), Color(0xFF090C14), c2.copy(alpha = 0.22f))
-                                )
-                            )
+                            .background(Color(0xFF0B0E14))
                     ) {
                         if (style.isExtendedPreset) {
                             LyricPresetHost(
                                 style = style,
                                 lyricsState = sampleLyrics,
                                 playback = samplePlayback,
-                                frame = sampleFrame,
+                                frame = AudioAnalysisFrame(),
                                 presetConfig = presetConfig.copy(
-                                    backgroundType = style.defaultBackgroundType(),
-                                    adaptiveModeEnabled = false
+                                    backgroundType = LyricBackgroundType.TRANSPARENT,
+                                    adaptiveModeEnabled = false,
+                                    audioReactiveEnabled = false
                                 ),
                                 fontFamilyChoice = fontFamily,
                                 albumPrimary = albumPrimary,
                                 albumSecondary = albumSecondary,
                                 compact = true,
-                                showBackground = true,
+                                showBackground = false,
                                 showAdaptiveBadge = false,
                                 paused = pausePreviews,
                                 modifier = Modifier.fillMaxSize()
@@ -228,7 +225,7 @@ fun LyricPresetPreviewGallery(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (style.isExtendedPreset) "Preset" else "Kinetic",
+                            text = if (style.isExtendedPreset) "Text Style" else "Kinetic",
                             color = Color.White.copy(alpha = 0.54f),
                             fontSize = 10.sp
                         )
@@ -264,69 +261,6 @@ fun LyricPresetControlsPanel(
         modifier = modifier.fillMaxWidth().testTag("lyric_preset_controls_panel"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Adaptive Mode Toggle
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column {
-                        Text("Adaptive Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Adapts intensity & speed by detected Intro / Verse / Pre-Chorus / Chorus / Drop / Bridge / Outro using energy, beat, vocals & lyric timestamps.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(
-                    checked = presetConfig.adaptiveModeEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdatePresetConfig { it.copy(adaptiveModeEnabled = enabled) }
-                    },
-                    modifier = Modifier.testTag("adaptive_mode_switch")
-                )
-            }
-        }
-
-        // Audio-reactive toggle
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Audio-Reactive Effects", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Drive bounce, glow, waveforms, and particles with live FFT energy",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = presetConfig.audioReactiveEnabled,
-                onCheckedChange = { enabled ->
-                    onUpdatePresetConfig { it.copy(audioReactiveEnabled = enabled) }
-                },
-                modifier = Modifier.testTag("audio_reactive_lyrics_switch")
-            )
-        }
-
         // Animation Intensity
         Column {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -379,24 +313,6 @@ fun LyricPresetControlsPanel(
                 valueRange = -0.5f..6.0f,
                 modifier = Modifier.testTag("preset_letter_spacing_slider")
             )
-        }
-
-        // Background Type selector
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Background Type", style = MaterialTheme.typography.labelLarge)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                LyricBackgroundType.entries.forEach { bg ->
-                    FilterChip(
-                        selected = presetConfig.backgroundType == bg,
-                        onClick = { onUpdatePresetConfig { it.copy(backgroundType = bg) } },
-                        label = { Text(bg.label) },
-                        modifier = Modifier.testTag("preset_bg_chip_${bg.name.lowercase()}")
-                    )
-                }
-            }
         }
 
         // Font selector

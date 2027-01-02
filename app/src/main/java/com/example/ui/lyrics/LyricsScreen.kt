@@ -421,7 +421,12 @@ fun LyricsScreen(
                         albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
                         albumSecondary = albumColors.second ?: Color(0xFFFF5282),
                         compact = false,
-                        showBackground = true,
+                        showBackground = false,
+                        showAdaptiveBadge = false,
+                        onDoubleTapLyric = {
+                            val adv = currentCycleLyric()
+                            feedbackBanner = adv.feedbackLabel
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -553,83 +558,31 @@ fun LyricsScreen(
                     }
                 }
 
-                // Lyric style selector: Kinetic + inline Presets toggle to browse all recent visual styles
-                var showPresetGallery by remember { mutableStateOf(false) }
-                val galleryVisible = showPresetGallery || lyricEngineStyle.isExtendedPreset
+                // Lyric engine style chooser (all 10 text styles directly selectable; double-tap lyrics to cycle)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        onClick = { onSelectEngineStyle(LyricEngineStyle.KINETIC) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (lyricEngineStyle == LyricEngineStyle.KINETIC) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("lyric_engine_chip_KINETIC")
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Kinetic",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (lyricEngineStyle == LyricEngineStyle.KINETIC) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Surface(
-                        onClick = { showPresetGallery = !showPresetGallery },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (galleryVisible) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("toggle_preset_gallery_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = if (galleryVisible) "Hide visual lyric presets" else "Browse visual lyric presets",
-                                modifier = Modifier.size(16.dp),
-                                tint = if (galleryVisible) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Presets",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (galleryVisible) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                AnimatedVisibility(visible = galleryVisible) {
-                    com.example.ui.lyrics.presets.LyricPresetPreviewGallery(
-                        selectedStyle = lyricEngineStyle,
-                        presetConfig = presetConfig,
-                        fontFamily = lyricFontFamily,
-                        albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
-                        albumSecondary = albumColors.second ?: Color(0xFFFF5282),
-                        onSelectStyle = onSelectEngineStyle
+                    Text(
+                        text = "Lyric Style",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Double-tap lyrics to switch",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                     )
                 }
+                com.example.ui.lyrics.presets.LyricPresetPreviewGallery(
+                    selectedStyle = lyricEngineStyle,
+                    presetConfig = presetConfig,
+                    fontFamily = lyricFontFamily,
+                    albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                    albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                    onSelectStyle = onSelectEngineStyle
+                )
 
                 when (lyricEngineStyle) {
                 LyricEngineStyle.KINETIC -> {
@@ -685,17 +638,6 @@ fun LyricsScreen(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             CompactLyricControlTile(
-                                icon = Icons.Default.MovieFilter,
-                                label = if (cinemaMatchVideoMotion) "Video: Sync" else "Video: Off",
-                                selected = cinemaMatchVideoMotion,
-                                onClick = {
-                                    val next = !cinemaMatchVideoMotion
-                                    onSetCinemaMatchVideoMotion(next)
-                                    feedbackBanner = if (next) "Video motion match on" else "Video motion match off"
-                                },
-                                modifier = Modifier.weight(1f).testTag("cinema_match_video_quick")
-                            )
-                            CompactLyricControlTile(
                                 icon = Icons.AutoMirrored.Filled.List,
                                 label = if (showModernFullList) "Stage View" else "All Lines",
                                 selected = showModernFullList,
@@ -715,40 +657,14 @@ fun LyricsScreen(
                 else -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         CompactLyricControlTile(
-                            icon = Icons.Default.AutoAwesome,
-                            label = if (presetConfig.adaptiveModeEnabled) "Adaptive: On" else "Adaptive: Off",
-                            selected = presetConfig.adaptiveModeEnabled,
-                            onClick = {
-                                val next = !presetConfig.adaptiveModeEnabled
-                                onUpdatePresetConfig { it.copy(adaptiveModeEnabled = next) }
-                                feedbackBanner = if (next) "Adaptive Mode enabled" else "Adaptive Mode disabled"
-                            },
-                            modifier = Modifier.weight(1f).testTag("preset_adaptive_quick")
-                        )
-                        CompactLyricControlTile(
-                            icon = Icons.Default.Waves,
-                            label = if (presetConfig.audioReactiveEnabled) "React: On" else "React: Off",
-                            selected = presetConfig.audioReactiveEnabled,
-                            onClick = {
-                                val next = !presetConfig.audioReactiveEnabled
-                                onUpdatePresetConfig { it.copy(audioReactiveEnabled = next) }
-                                feedbackBanner = if (next) "Audio-reactive on" else "Audio-reactive off"
-                            },
-                            modifier = Modifier.weight(1f).testTag("preset_reactive_quick")
-                        )
-                        CompactLyricControlTile(
-                            icon = Icons.Default.Palette,
-                            label = presetConfig.backgroundType.label.take(10),
-                            selected = false,
-                            onClick = {
-                                val nextBg = presetConfig.backgroundType.next()
-                                onUpdatePresetConfig { it.copy(backgroundType = nextBg) }
-                                feedbackBanner = "Background: ${nextBg.label}"
-                            },
-                            modifier = Modifier.weight(1f).testTag("preset_bg_quick")
+                            icon = Icons.AutoMirrored.Filled.List,
+                            label = if (showModernFullList) "Stage View" else "All Lines",
+                            selected = showModernFullList,
+                            onClick = { showModernFullList = !showModernFullList },
+                            modifier = Modifier.weight(1f).testTag("preset_view_mode_quick")
                         )
                         CompactLyricControlTile(
                             icon = Icons.Default.Tune,
@@ -809,7 +725,12 @@ fun LyricsScreen(
                             albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
                             albumSecondary = albumColors.second ?: Color(0xFFFF5282),
                             compact = false,
-                            showBackground = true,
+                            showBackground = false,
+                            showAdaptiveBadge = false,
+                            onDoubleTapLyric = {
+                                val adv = currentCycleLyric()
+                                feedbackBanner = adv.feedbackLabel
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -829,6 +750,10 @@ fun LyricsScreen(
                             charPreZoomEnabled = charPreZoomEnabled,
                             onCycleFontSize = onCycleFontSize,
                             onCycleTransitionEffect = onCycleTransitionEffect,
+                            onDoubleTapLyric = {
+                                val adv = currentCycleLyric()
+                                feedbackBanner = adv.feedbackLabel
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .depthTwoFingerTiltGesture(true)
@@ -1058,6 +983,7 @@ private fun LyricsListContent(
     charPreZoomEnabled: Boolean = true,
     onCycleFontSize: () -> Unit,
     onCycleTransitionEffect: () -> Unit,
+    onDoubleTapLyric: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val clockProvider = rememberSyncedLyricClockMs(playback, lyricsState.syncOffsetMs)
@@ -1068,6 +994,7 @@ private fun LyricsListContent(
         onClickLabel = "Change lyric font size",
         onLongClickLabel = "Change lyric transition effect",
         onClick = onCycleFontSize,
+        onDoubleClick = onDoubleTapLyric,
         onLongClick = onCycleTransitionEffect
     ).testTag("lyrics_list_container")
 
@@ -1122,7 +1049,7 @@ private fun LyricsListContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Tap lyrics to change font size • Hold to change effect",
+                        text = "Double-tap lyrics to switch style • Tap for size",
                         style = MaterialTheme.typography.labelSmall,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)

@@ -126,7 +126,7 @@ class PairingStore(context: Context) {
 
     fun hasUserSetTvLyrics(): Boolean = prefs.getBoolean(KEY_TV_LYRICS_USER_SET, false)
 
-    fun getTvLyricsEnabled(): Boolean = prefs.getBoolean(KEY_TV_LYRICS_ENABLED, false)
+    fun getTvLyricsEnabled(): Boolean = prefs.getBoolean(KEY_TV_LYRICS_ENABLED, true)
 
     fun setTvLyricsEnabled(enabled: Boolean) {
         prefs.edit()

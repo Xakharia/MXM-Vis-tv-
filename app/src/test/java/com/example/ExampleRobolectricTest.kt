@@ -161,7 +161,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("search_lyrics_button").assertIsDisplayed()
         composeRule.onNodeWithTag("lyric_engine_chip_CLASSIC").assertDoesNotExist()
         composeRule.onNodeWithTag("lyric_engine_chip_MODERN").assertDoesNotExist()
-        composeRule.onNodeWithTag("lyric_engine_chip_KINETIC").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("lyric_preset_card_kinetic").assertIsDisplayed().performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.mainClock.advanceTimeBy(60)
             composeRule.onAllNodesWithTag("cinema_color_mode_quick").fetchSemanticsNodes().isNotEmpty()

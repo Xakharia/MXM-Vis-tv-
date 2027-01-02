@@ -454,7 +454,7 @@ fun rememberGlobalSmokeController(
     }
 
     val isDepthSmokeActive = config.activeStyle.isDepthFamily && config.depthMaterial == DepthMaterial.SMOKE
-    val effectiveSmokeEnabled = config.globalSmokeEnabled && !forceDisableSmoke
+    val effectiveSmokeEnabled = config.isSmokeActive && !forceDisableSmoke
     val shouldRun = effectiveSmokeEnabled && !paused && lifecycleResumed
     controller.enabled = effectiveSmokeEnabled
     controller.suppressBackLayer = isDepthSmokeActive
@@ -463,8 +463,8 @@ fun rememberGlobalSmokeController(
     val stageW = controller.stageWidth
     val stageH = controller.stageHeight
 
-    LaunchedEffect(albumBitmap, config.globalSmokeEnabled) {
-        if (!config.globalSmokeEnabled) return@LaunchedEffect
+    LaunchedEffect(albumBitmap, effectiveSmokeEnabled) {
+        if (!effectiveSmokeEnabled) return@LaunchedEffect
         val heights = withContext(Dispatchers.Default) {
             extractArtworkObstacleField(albumBitmap, side = 32)
         }

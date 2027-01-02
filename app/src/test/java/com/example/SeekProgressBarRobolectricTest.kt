@@ -489,7 +489,7 @@ class SeekProgressBarRobolectricTest {
         }
         settle(140)
 
-        composeRule.onNodeWithTag("lyric_engine_chip_KINETIC").performClick()
+        composeRule.onNodeWithTag("lyric_preset_card_kinetic").performClick()
         settle(180)
         assertEquals(LyricEngineStyle.KINETIC, engineStyle)
         assertEquals(com.example.model.KineticLyricColorMode.ARTWORK_NEON, cinemaColorMode)
@@ -506,9 +506,7 @@ class SeekProgressBarRobolectricTest {
         settle(100)
         assertEquals(com.example.model.KineticLyricColorMode.SLOW_RGB, cinemaColorMode)
 
-        composeRule.onNodeWithTag("cinema_match_video_quick").performClick()
-        settle(100)
-        assertTrue(!matchVideo)
+        composeRule.onNodeWithTag("cinema_match_video_quick").assertDoesNotExist()
 
         composeRule.onNodeWithTag("lyrics_customize_button").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -527,9 +525,7 @@ class SeekProgressBarRobolectricTest {
         composeRule.onNodeWithTag("cinema_scale_slider").scrollToWithClock(composeRule).assertIsDisplayed()
         composeRule.onNodeWithTag("cinema_spacing_slider").scrollToWithClock(composeRule).assertIsDisplayed()
         composeRule.onNodeWithTag("cinema_opacity_slider").scrollToWithClock(composeRule).assertIsDisplayed()
-        composeRule.onNodeWithTag("cinema_match_video_switch").scrollToWithClock(composeRule).performClick()
-        settle(100)
-        assertTrue(matchVideo)
+        composeRule.onNodeWithTag("cinema_match_video_switch").assertDoesNotExist()
     }
 
     @Test
@@ -764,5 +760,95 @@ class SeekProgressBarRobolectricTest {
         composeRule.onNodeWithTag("modern_kinetic_active_line").assertExists()
         composeRule.onAllNodesWithText("Alpha Beta Gamma Delta Epsilon Zeta Eta").assertCountEquals(0)
         composeRule.onAllNodesWithText("Alpha").assertCountEquals(0)
+    }
+
+    @Test
+    fun `cinema kinetic overlay and preset host display lyrics pre-cue with negative tv offset`() {
+        composeRule.mainClock.autoAdvance = false
+        val lyrics = LyricsUiState(
+            lyrics = SyncedLyrics(
+                trackTitle = "Night Drive",
+                artistName = "Artist",
+                durationSec = 180,
+                lines = listOf(
+                    LyricLine(5_000L, "Starlight across the highway", endTimeMs = 9_000L),
+                    LyricLine(9_000L, "Turn the radio loud", endTimeMs = 13_000L)
+                ),
+                isSynced = true
+            ),
+            activeLineIndex = -1,
+            syncOffsetMs = -1_500L
+        )
+        val playback = PlaybackMetadata(
+            title = "Night Drive",
+            artist = "Artist",
+            positionMs = 0L,
+            durationMs = 180_000L,
+            isPlaying = false
+        )
+        var showPreset by mutableStateOf(false)
+
+        composeRule.setContent {
+            AAVisualizerTheme {
+                Box(modifier = Modifier.size(width = 640.dp, height = 360.dp)) {
+                    if (!showPreset) {
+                        com.example.ui.lyrics.CinemaKineticLyricsOverlay(
+                            lyricsState = lyrics,
+                            playback = playback,
+                            frame = AudioAnalysisFrame(),
+                            intensity = 1.0f,
+                            speed = 1.0f,
+                            scale = 1.0f,
+                            spacing = 1.0f,
+                            opacity = 0.95f,
+                            matchVideoMotion = false,
+                            isVideoBackground = false,
+                            compact = false,
+                            fitWithinBounds = true,
+                            reportSmokeObstacles = false,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        com.example.ui.lyrics.presets.LyricPresetHost(
+                            style = LyricEngineStyle.KINETIC_CINEMA,
+                            lyricsState = lyrics,
+                            playback = playback,
+                            frame = AudioAnalysisFrame(),
+                            presetConfig = com.example.model.LyricPresetConfig(),
+                            fontFamilyChoice = com.example.model.LyricFontFamily.DEFAULT,
+                            albumPrimary = androidx.compose.ui.graphics.Color.Cyan,
+                            albumSecondary = androidx.compose.ui.graphics.Color.Magenta,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("cinema_kinetic_lyrics_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("cinema_kinetic_overlay_active_line").assertIsDisplayed()
+        composeRule.onAllNodesWithText("STARLIGHT ACROSS THE HIGHWAY").fetchSemanticsNodes().let {
+            assertTrue("Expected Kinetic primary lyric text to render even pre-cue", it.isNotEmpty())
+        }
+
+        showPreset = true
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("lyric_preset_host_kinetic_cinema").assertIsDisplayed()
+        composeRule.onAllNodesWithText("STARLIGHT ACROSS THE HIGHWAY").fetchSemanticsNodes().let {
+            assertTrue("Expected Preset lyric text to render instead of ♪ when pre-cue", it.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `pairing store defaults tv lyrics enabled to true`() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = com.example.remote.PairingStore(ctx)
+        assertTrue("TV lyrics should be enabled by default", store.getTvLyricsEnabled())
     }
 }

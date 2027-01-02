@@ -728,9 +728,30 @@ fun TvModeARemoteScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             SquashFilterChip(
-                                selected = config.globalSmokeEnabled,
-                                onClick = { onUpdateConfig { it.copy(globalSmokeEnabled = !it.globalSmokeEnabled) } },
+                                selected = config.isSmokeActive,
+                                onClick = {
+                                    onUpdateConfig {
+                                        it.withAtmosphereMode(
+                                            if (it.isSmokeActive) com.example.model.StageAtmosphereMode.OFF
+                                            else com.example.model.StageAtmosphereMode.SMOKE
+                                        )
+                                    }
+                                },
                                 label = { Text("Smoke") }
+                            )
+                        }
+                        item {
+                            SquashFilterChip(
+                                selected = config.isGlitterActive,
+                                onClick = {
+                                    onUpdateConfig {
+                                        it.withAtmosphereMode(
+                                            if (it.isGlitterActive) com.example.model.StageAtmosphereMode.OFF
+                                            else com.example.model.StageAtmosphereMode.GLITTER
+                                        )
+                                    }
+                                },
+                                label = { Text("Glitter") }
                             )
                         }
                         item {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -174,23 +175,83 @@ fun LyricsCustomizationSheet(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Lyrics Engine & Visuals",
+            text = "Lyrics & Text Effects",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
 
-        StageLivePreviewBox(
-            previewKey = "lyrics_sheet",
-            frameProvider = { frame },
-            config = livePreviewConfig,
-            playback = playback,
-            lyricsState = lyricsState,
-            albumBitmap = albumBitmap,
-            albumColors = albumColors,
-            height = 170.dp,
-            showLyricsPreview = true,
-            testTag = "lyrics_sheet_live_preview"
-        )
+        val previewLyricsState = if (lyricsState.lyrics != null && lyricsState.lyrics.lines.isNotEmpty()) {
+            lyricsState
+        } else {
+            LyricsUiState(
+                lyrics = com.example.model.SyncedLyrics(
+                    trackTitle = playback.title.ifBlank { "Preview" },
+                    artistName = playback.artist.ifBlank { "Artist" },
+                    durationSec = 180,
+                    lines = listOf(
+                        com.example.model.LyricLine(0L, "Feel the rhythm light up the night", 3_600L),
+                        com.example.model.LyricLine(3_600L, "Every word moves in time", 7_200L)
+                    ),
+                    isSynced = true
+                ),
+                activeLineIndex = 0
+            )
+        }
+        val previewPlayback = if (lyricsState.lyrics != null && lyricsState.lyrics.lines.isNotEmpty()) {
+            playback
+        } else {
+            playback.copy(positionMs = 1_400L, durationMs = 180_000L, isPlaying = true)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(156.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF0A0D14))
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                .testTag("lyrics_sheet_live_preview"),
+            contentAlignment = Alignment.Center
+        ) {
+            if (lyricEngineStyle == LyricEngineStyle.KINETIC) {
+                CinemaKineticLyricsOverlay(
+                    lyricsState = previewLyricsState,
+                    playback = previewPlayback,
+                    frame = AudioAnalysisFrame(),
+                    intensity = cinemaIntensity,
+                    speed = cinemaSpeed,
+                    scale = cinemaScale,
+                    spacing = cinemaSpacing,
+                    opacity = cinemaOpacity,
+                    colorMode = cinemaColorMode,
+                    albumPrimary = albumColors.first,
+                    albumSecondary = albumColors.second,
+                    albumBitmap = albumBitmap,
+                    matchVideoMotion = false,
+                    isVideoBackground = false,
+                    compact = true,
+                    fitWithinBounds = true,
+                    reportSmokeObstacles = false,
+                    onDoubleTapLyric = { onSelectEngineStyle(lyricEngineStyle.next()) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                com.example.ui.lyrics.presets.LyricPresetHost(
+                    style = lyricEngineStyle,
+                    lyricsState = previewLyricsState,
+                    playback = previewPlayback,
+                    frame = AudioAnalysisFrame(),
+                    presetConfig = presetConfig,
+                    fontFamilyChoice = lyricFontFamily,
+                    albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
+                    albumSecondary = albumColors.second ?: Color(0xFFFF5282),
+                    compact = true,
+                    showBackground = false,
+                    showAdaptiveBadge = false,
+                    onDoubleTapLyric = { onSelectEngineStyle(lyricEngineStyle.next()) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -346,29 +407,6 @@ fun LyricsCustomizationSheet(
                 sliderModifier = Modifier.testTag("cinema_opacity_slider"),
                 valueTestTag = "cinema_opacity_value"
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Match Video Motion",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Track movement in looped video backgrounds and match kinetic drift",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                SquashSwitch(
-                    checked = cinemaMatchVideoMotion,
-                    onCheckedChange = onSetCinemaMatchVideoMotion,
-                    modifier = Modifier.testTag("cinema_match_video_switch")
-                )
-            }
 
             if (onEnterFullscreen != null) {
                 OutlinedButton(

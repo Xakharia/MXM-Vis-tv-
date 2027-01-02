@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -149,6 +150,8 @@ fun TvHostApp(
     var showForgetDialog by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var trackBannerText by remember { mutableStateOf<String?>(null) }
+    var lyricStyleBanner by remember { mutableStateOf<String?>(null) }
+    var lastCenterTapMs by remember { mutableLongStateOf(0L) }
     var lastKeyInteractMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lastTrackTitle by remember { mutableStateOf(playback.title) }
 
@@ -491,8 +494,19 @@ fun TvHostApp(
             config.showLyricsOverlay &&
             !bigLyricsForced &&
             !(tvUi.lyricsStatusNoLyrics && lyricsState.lyrics == null)
-        val isKineticLyric = config.lyricEngineStyle == LyricEngineStyle.KINETIC
-        val renderLyricsInsideEngine = unifiedLayeredEngineActive && hasLyricsToDraw && !isKineticLyric
+        val renderLyricsInsideEngine = false
+        val cycleTvLyricStyle: () -> Unit = {
+            val nextStyle = config.lyricEngineStyle.next()
+            viewModel.updateVisualizerConfig { it.copy(lyricEngineStyle = nextStyle) }
+            lyricStyleBanner = "Lyric Style: ${nextStyle.label}"
+        }
+
+        LaunchedEffect(lyricStyleBanner) {
+            if (lyricStyleBanner != null) {
+                delay(1800L)
+                lyricStyleBanner = null
+            }
+        }
 
         VisualizerStageHost(
             frameProvider = activeFrameProvider,
@@ -504,13 +518,13 @@ fun TvHostApp(
             playback = playback,
             lyricsState = lyricsState,
             compactLyrics = false,
-            trackVideoMotion = config.cinemaMatchVideoMotion,
+            trackVideoMotion = false,
             isFullscreenStage = true,
             isTvHost = true,
             tvProfile = tvUi.tvProfile,
             tvRenderResolution = tvUi.tvRenderResolution,
-            renderPlainLyricsInGl = renderLyricsInsideEngine,
-            showUnifiedLyrics = renderLyricsInsideEngine,
+            renderPlainLyricsInGl = false,
+            showUnifiedLyrics = false,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
             videoLooping = tvUi.tvVideoPlaybackMode != TvVideoPlaybackMode.LOOP_PLAYLIST,
             onVideoEnded = { viewModel.advanceTvVideoPlaylist() },
@@ -545,7 +559,14 @@ fun TvHostApp(
                                 if (native.isLongPress || native.repeatCount == 1) {
                                     bigLyricsForced = !bigLyricsForced
                                 } else if (native.repeatCount == 0) {
-                                    runCatching { playPauseFocus.requestFocus() }
+                                    val nowMs = SystemClock.elapsedRealtime()
+                                    if (nowMs - lastCenterTapMs in 80L..420L) {
+                                        lastCenterTapMs = 0L
+                                        cycleTvLyricStyle()
+                                    } else {
+                                        lastCenterTapMs = nowMs
+                                        runCatching { playPauseFocus.requestFocus() }
+                                    }
                                 }
                                 true
                             }
@@ -556,17 +577,27 @@ fun TvHostApp(
                 .focusable()
         )
 
-        // 2) Fallback Compose Lyrics Overlay only for Video/Depth/BigLyrics/NoLyrics notice
-        if ((config.showLyricsOverlay || bigLyricsForced) && tvUi.isPhoneConnected && !renderLyricsInsideEngine) {
-            val activeText = lyricsState.lyrics?.lines?.getOrNull(lyricsState.activeLineIndex)?.text.orEmpty()
+        // 2) Compose Lyrics Overlay rendered directly above the visualizer stage
+        val tvLines = lyricsState.lyrics?.lines.orEmpty()
+        val tvCanShowLyrics = (config.showLyricsOverlay || bigLyricsForced) &&
+            !renderLyricsInsideEngine &&
+            (tvUi.isPhoneConnected || tvLines.isNotEmpty())
+        if (tvCanShowLyrics) {
+            val resolvedTvLine = if (tvLines.isNotEmpty()) {
+                tvLines.getOrNull(lyricsState.activeLineIndex.coerceIn(0, tvLines.lastIndex))
+            } else {
+                null
+            }
+            val activeText = resolvedTvLine?.text.orEmpty()
             val layoutDir = if (isRtlLyricText(activeText)) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(5f)
                         .padding(horizontal = 8.dp, vertical = 12.dp)
                 ) {
-                    if (tvUi.lyricsStatusNoLyrics && lyricsState.lyrics == null) {
+                    if (tvUi.lyricsStatusNoLyrics && tvLines.isEmpty()) {
                         Text(
                             text = stringResource(R.string.tv_no_lyrics),
                             fontSize = 18.sp,
@@ -580,8 +611,8 @@ fun TvHostApp(
                             albumBitmap = albumBitmap,
                             albumPrimary = albumColors.first,
                             albumSecondary = albumColors.second,
-                            activeLine = lyricsState.lyrics?.lines?.getOrNull(lyricsState.activeLineIndex),
-                            allLines = lyricsState.lyrics?.lines.orEmpty(),
+                            activeLine = resolvedTvLine,
+                            allLines = tvLines,
                             playback = playback,
                             syncOffsetMs = lyricsState.syncOffsetMs,
                             isSyncedLyrics = lyricsState.lyrics?.isSynced ?: true,
@@ -602,11 +633,12 @@ fun TvHostApp(
                                 albumPrimary = albumColors.first,
                                 albumSecondary = albumColors.second,
                                 albumBitmap = albumBitmap,
-                                matchVideoMotion = config.cinemaMatchVideoMotion,
+                                matchVideoMotion = false,
                                 isVideoBackground = config.activeStyle.isVideoBackground,
                                 compact = false,
                                 fitWithinBounds = true,
                                 reportSmokeObstacles = tvUi.tvProfile.smokeEnabled,
+                                onDoubleTapLyric = cycleTvLyricStyle,
                                 modifier = Modifier.fillMaxSize()
                             )
                             else -> com.example.ui.lyrics.presets.LyricPresetHost(
@@ -621,7 +653,30 @@ fun TvHostApp(
                                 compact = false,
                                 showBackground = false,
                                 showAdaptiveBadge = false,
+                                onDoubleTapLyric = cycleTvLyricStyle,
                                 modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = lyricStyleBanner != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 28.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.Black.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text(
+                                text = lyricStyleBanner.orEmpty(),
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
                     }

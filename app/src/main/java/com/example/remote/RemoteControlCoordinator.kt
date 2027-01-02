@@ -928,11 +928,11 @@ class RemoteControlCoordinator(
             val activeProfile = _tvUi.value.tvProfile
             val maxFps = activeProfile.maxFps
             val clampedFps = msg.config.targetFps.coerceAtMost(maxFps)
-            // Keep lyrics OFF by default on TV until the user explicitly toggles them on TV or remote
+            // Default lyrics ON on TV unless the user explicitly toggled them off on TV or remote
             val resolvedTvLyrics = if (pairingStore.hasUserSetTvLyrics()) {
                 pairingStore.getTvLyricsEnabled()
             } else {
-                false
+                true
             }
             // Keep OpenGL ES hardware as default on TV until explicitly changed on TV
             val resolvedEngine = if (pairingStore.hasUserSetTvRenderEngine()) {
@@ -982,6 +982,11 @@ class RemoteControlCoordinator(
                 glassOpacity = if (isSlowProfile) 1.0f else msg.config.glassOpacity,
                 glowBlur = if (isSlowProfile) 0f else msg.config.glowBlur,
                 globalSmokeEnabled = if (isSlowProfile) false else msg.config.globalSmokeEnabled,
+                globalAtmosphereMode = if (isSlowProfile && msg.config.globalAtmosphereMode == com.example.model.StageAtmosphereMode.SMOKE.name) {
+                    com.example.model.StageAtmosphereMode.OFF.name
+                } else {
+                    msg.config.globalAtmosphereMode
+                },
                 tiltEnabled = if (isSlowProfile) false else msg.config.tiltEnabled,
                 stereo3dDepthEnabled = if (isSlowProfile) false else msg.config.stereo3dDepthEnabled,
                 lyricVisualEffect = if (isSlowProfile) com.example.model.LyricVisualEffect.NONE.name else msg.config.lyricVisualEffect,
@@ -1067,6 +1072,11 @@ class RemoteControlCoordinator(
                     glassOpacity = 1.0f,
                     glowBlur = 0f,
                     globalSmokeEnabled = false,
+                    globalAtmosphereMode = if (updated.globalAtmosphereMode == com.example.model.StageAtmosphereMode.SMOKE.name) {
+                        com.example.model.StageAtmosphereMode.OFF.name
+                    } else {
+                        updated.globalAtmosphereMode
+                    },
                     tiltEnabled = false,
                     stereo3dDepthEnabled = false,
                     lyricVisualEffect = com.example.model.LyricVisualEffect.NONE.name,
@@ -1169,11 +1179,13 @@ class RemoteControlCoordinator(
             // Restore cached lyrics/artwork immediately if already stored on TV
             val (hasLyrics, cachedLyrics) = mediaCache.getLyrics(msg.trackId)
             if (hasLyrics) {
+                val estPos = currentExtrapolatedRemotePositionMs().coerceAtLeast(0L)
+                val initialIdx = findActiveLyricLine(cachedLyrics, estPos + lyricsState.value.syncOffsetMs)
                 onRemoteLyricsApplied(
                     lyricsState.value.copy(
                         isLoading = false,
                         lyrics = cachedLyrics,
-                        activeLineIndex = -1,
+                        activeLineIndex = initialIdx,
                         errorMessage = if (cachedLyrics == null) "No lyrics" else null
                     )
                 )
@@ -1191,11 +1203,13 @@ class RemoteControlCoordinator(
 
         override fun onLyricsReceived(msg: RemoteMessage.Lyrics) {
             mediaCache.putLyrics(msg.trackId, msg.lyrics)
+            val estPos = currentExtrapolatedRemotePositionMs().coerceAtLeast(0L)
+            val initialIdx = findActiveLyricLine(msg.lyrics, estPos + lyricsState.value.syncOffsetMs)
             onRemoteLyricsApplied(
                 lyricsState.value.copy(
                     isLoading = false,
                     lyrics = msg.lyrics,
-                    activeLineIndex = -1,
+                    activeLineIndex = initialIdx,
                     errorMessage = if (msg.lyrics == null) "No lyrics" else null
                 )
             )

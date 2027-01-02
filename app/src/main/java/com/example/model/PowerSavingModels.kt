@@ -98,6 +98,11 @@ data class PowerSavingConfig(
             tiltEnabled = if (reduceShaderQualityEnabled) false else base.tiltEnabled,
             stereo3dDepthEnabled = if (reduceShaderQualityEnabled) false else base.stereo3dDepthEnabled,
             globalSmokeEnabled = if (reduceShaderQualityEnabled) false else base.globalSmokeEnabled,
+            globalAtmosphereMode = if (reduceShaderQualityEnabled && base.globalAtmosphereMode == StageAtmosphereMode.SMOKE) {
+                StageAtmosphereMode.OFF
+            } else {
+                base.globalAtmosphereMode
+            },
             modernLyricAnimationsEnabled = if (disableLyricMotionEnabled) false else base.modernLyricAnimationsEnabled,
             animationSpeed = if (disableLyricMotionEnabled) base.animationSpeed.coerceAtMost(0.75f) else base.animationSpeed
         )

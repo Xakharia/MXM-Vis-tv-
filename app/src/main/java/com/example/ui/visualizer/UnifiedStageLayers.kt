@@ -35,101 +35,12 @@ import kotlin.random.Random
  * Direct 2D SurfaceView, or Standard Canvas):
  *
  *   Layer 0: Visualizer scene (handled by active engine)
- *   Layer 1: Sand physics particles ([StageLayerSandEngine])
+ *   Layer 1: Depth-layered glitter particles ([StageLayerGlitterEngine]) — mutually exclusive with smoke
  *   Layer 2: Lightning bolts + radial flashlight ([StageLayerLightningEngine])
- *   Layer 3: Back volumetric smoke (from [GlobalSmokeController])
+ *   Layer 3: Back volumetric smoke (from [GlobalSmokeController]) — mutually exclusive with glitter
  *   Layer 4: Lyrics engine (Kinetic word-highlight & standard/preset lines via [StageLayerLyricsRenderer])
- *   Layer 5: Front foreground smoke wisps (from [GlobalSmokeController])
+ *   Layer 5: Front foreground smoke wisps (from [GlobalSmokeController]) — mutually exclusive with glitter
  */
-internal class StageLayerSandEngine(val maxGrains: Int = 140) {
-    val posX = FloatArray(maxGrains)
-    val posY = FloatArray(maxGrains)
-    private val velX = FloatArray(maxGrains)
-    private val velY = FloatArray(maxGrains)
-    val sizes = FloatArray(maxGrains)
-    val alphas = FloatArray(maxGrains)
-    val warmth = FloatArray(maxGrains)
-    private var initialized = false
-
-    private fun seedIfNeeded() {
-        if (initialized) return
-        initialized = true
-        val rng = Random(4207L)
-        for (i in 0 until maxGrains) {
-            posX[i] = rng.nextFloat() * 2f - 1f
-            posY[i] = rng.nextFloat() * 2f - 1f
-            velX[i] = (rng.nextFloat() - 0.5f) * 0.08f
-            velY[i] = -0.10f - rng.nextFloat() * 0.14f
-            sizes[i] = 0.008f + rng.nextFloat() * 0.015f
-            alphas[i] = 0.30f + rng.nextFloat() * 0.55f
-            warmth[i] = rng.nextFloat()
-        }
-    }
-
-    fun step(
-        dtSec: Float,
-        frame: AudioAnalysisFrame,
-        gravityX: Float,
-        gravityY: Float,
-        intensity: Float,
-        phase: Float,
-        activeCount: Int = maxGrains
-    ) {
-        seedIfNeeded()
-        val dt = dtSec.coerceIn(0.001f, 0.05f)
-        val n = activeCount.coerceIn(0, maxGrains)
-        val gx = gravityX.coerceIn(-1.2f, 1.2f)
-        val gy = (gravityY.coerceIn(-1.2f, 1.2f) - 0.55f).coerceIn(-1.4f, 0.6f)
-        val kick = (frame.kick * intensity).coerceIn(0f, 1.3f)
-        val bass = (frame.bass * intensity).coerceIn(0f, 1.3f)
-        val wind = sin(phase * 0.7f) * 0.14f + (frame.hat - frame.snare) * 0.25f
-
-        for (i in 0 until n) {
-            var vx = velX[i] + (gx * 0.45f + wind * (0.4f + warmth[i] * 0.8f)) * dt
-            var vy = velY[i] + gy * 0.55f * dt
-
-            // Beat/bass upward hop when grains rest near the bottom or pulse strongly
-            if (kick > 0.32f && posY[i] < -0.58f) {
-                vy += kick * (0.55f + warmth[i] * 0.55f)
-                vx += sin(phase * 3.1f + i * 1.7f) * kick * 0.35f
-            } else if (bass > 0.28f) {
-                vy += bass * 0.18f * dt * 20f * (0.4f + warmth[i] * 0.6f)
-            }
-
-            // Gentle aerodynamic drag
-            val drag = (1f - 1.35f * dt).coerceIn(0.85f, 0.995f)
-            vx *= drag
-            vy *= drag
-
-            var x = posX[i] + vx * dt
-            var y = posY[i] + vy * dt
-
-            // Wrap horizontally for continuous cross-screen sand drift
-            if (x > 1.05f) x = -1.05f
-            else if (x < -1.05f) x = 1.05f
-
-            // Recycle from top slowly or bounce softly off bottom floor
-            if (y < -1.02f) {
-                if (i % 3 == 0 && kick < 0.25f) {
-                    y = 1.04f
-                    vy = -0.10f - warmth[i] * 0.12f
-                } else {
-                    y = -1.02f
-                    vy = abs(vy) * 0.42f + bass * 0.16f
-                    vx *= 0.84f
-                }
-            } else if (y > 1.08f) {
-                y = 1.08f
-                vy = -abs(vy) * 0.25f
-            }
-
-            posX[i] = x
-            posY[i] = y
-            velX[i] = vx.coerceIn(-1.6f, 1.6f)
-            velY[i] = vy.coerceIn(-1.6f, 1.6f)
-        }
-    }
-}
 
 internal class StageLayerLightningEngine {
     companion object {
@@ -564,14 +475,14 @@ internal class StageLayerLyricsRenderer {
 /**
  * Zero-allocation OpenGL ES 2.0/3.0 compositor drawing Layers 1–5 in strict Z-order
  * inside the SAME GLES render pass as the visualizer:
- *   Layer 1: Sands
+ *   Layer 1: Depth-layered Glitter (tiny shining star-glints far + blurred bokeh near)
  *   Layer 2: Lightning & Flashlight
- *   Layer 3: Back Smoke
+ *   Layer 3: Back Smoke (mutually exclusive with Glitter)
  *   Layer 4: Lyrics (Kinetic or Plain/Preset)
- *   Layer 5: Front Smoke
+ *   Layer 5: Front Smoke (mutually exclusive with Glitter)
  */
 internal class UnifiedGlLayerOverlayRenderer {
-    private val maxQuads = 200
+    private val maxQuads = 220
     private val floatsPerVert = 6 // x, y, r, g, b, a
     private val vertsPerQuad = 6  // 2 triangles (non-indexed for GLES2 simplicity & speed)
     private val vertexData = FloatArray(maxQuads * vertsPerQuad * floatsPerVert)
@@ -580,14 +491,30 @@ internal class UnifiedGlLayerOverlayRenderer {
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
 
+    // Dedicated glitter vertex buffer: x, y, u, v, r, g, b, a, shine, blur (10 floats/vert)
+    private val maxGlitterQuads = 160
+    private val gFloatsPerVert = 10
+    private val glitterData = FloatArray(maxGlitterQuads * vertsPerQuad * gFloatsPerVert)
+    private val glitterBuffer: FloatBuffer = ByteBuffer
+        .allocateDirect(glitterData.size * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+
     private var colorProgramId = 0
     private var aPosLoc = -1
     private var aColLoc = -1
+
+    private var glitterProgramId = 0
+    private var gPosLoc = -1
+    private var gUvLoc = -1
+    private var gColLoc = -1
+    private var gPropsLoc = -1
+
     private var smokeBackTexId = 0
     private var smokeFrontTexId = 0
     private var lastSmokeVersion = -1L
 
-    val sandEngine = StageLayerSandEngine(maxGrains = 140)
+    val glitterEngine = StageLayerGlitterEngine(maxParticles = 160)
     val lightningEngine = StageLayerLightningEngine()
     val lyricsRenderer = StageLayerLyricsRenderer()
     private var lastUploadedLyricVersion = -1L
@@ -609,6 +536,55 @@ internal class UnifiedGlLayerOverlayRenderer {
                 gl_FragColor = vCol;
             }
         """
+
+        const val GLITTER_VERT_SHADER = """
+            attribute vec2 aPos;
+            attribute vec2 aUv;
+            attribute vec4 aCol;
+            attribute vec2 aProps;
+            varying vec2 vUv;
+            varying vec4 vCol;
+            varying vec2 vProps;
+            void main() {
+                vUv = aUv;
+                vCol = aCol;
+                vProps = aProps;
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+        const val GLITTER_FRAG_SHADER = """
+            precision mediump float;
+            varying vec2 vUv;
+            varying vec4 vCol;
+            varying vec2 vProps;
+            void main() {
+                vec2 p = vUv * 2.0 - 1.0;
+                float r2 = dot(p, p);
+                if (r2 > 1.0) discard;
+                float r = sqrt(r2);
+                float shine = vProps.x;
+                float blur = vProps.y;
+
+                // Near bokeh particles: velvety Gaussian blur falloff with soft luminous rim
+                float bokeh = exp(-r2 * mix(4.6, 2.35, blur)) * smoothstep(1.0, 0.55, r);
+                float bokehGlow = bokeh * (0.72 + 0.18 * (1.0 - blur));
+
+                // Far specks: pinpoint bright specular core + 4-point star glint cross rays
+                float core = exp(-r2 * 18.0);
+                float rayX = exp(-abs(p.y) * 18.0) * exp(-abs(p.x) * 2.8);
+                float rayY = exp(-abs(p.x) * 18.0) * exp(-abs(p.y) * 2.8);
+                float star = (rayX + rayY) * shine * 0.95;
+                float farGlow = (core * (0.78 + 0.95 * shine) + star) * smoothstep(1.0, 0.25, r);
+
+                float mask = mix(farGlow, bokehGlow, step(0.15, blur));
+                vec3 col = vCol.rgb * mask * vCol.a;
+                // Add crisp white specular sparkle tip on far shining specks
+                if (blur < 0.15 && shine > 0.18) {
+                    col += vec3(1.0) * (core * 0.55 + star * 0.65) * shine * vCol.a;
+                }
+                gl_FragColor = vec4(col, mask * vCol.a);
+            }
+        """
     }
 
     fun initGl() {
@@ -617,6 +593,15 @@ internal class UnifiedGlLayerOverlayRenderer {
             if (colorProgramId != 0) {
                 aPosLoc = GLES20.glGetAttribLocation(colorProgramId, "aPos")
                 aColLoc = GLES20.glGetAttribLocation(colorProgramId, "aCol")
+            }
+        }
+        if (glitterProgramId == 0) {
+            glitterProgramId = GlUtils.createProgram(GLITTER_VERT_SHADER, GLITTER_FRAG_SHADER)
+            if (glitterProgramId != 0) {
+                gPosLoc = GLES20.glGetAttribLocation(glitterProgramId, "aPos")
+                gUvLoc = GLES20.glGetAttribLocation(glitterProgramId, "aUv")
+                gColLoc = GLES20.glGetAttribLocation(glitterProgramId, "aCol")
+                gPropsLoc = GLES20.glGetAttribLocation(glitterProgramId, "aProps")
             }
         }
         if (smokeBackTexId == 0) smokeBackTexId = GlUtils.createTexture2D(GLES20.GL_LINEAR)
@@ -655,30 +640,32 @@ internal class UnifiedGlLayerOverlayRenderer {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, screenW, screenH)
 
-        // Step physics & lightning/strobe once per frame respecting user toggles, intensity, and color
-        val sandEnabled = config.globalSandEnabled
-        val sandIntensity = config.globalSandIntensity.coerceIn(0.1f, 2.0f)
+        // Step physics & lightning/strobe once per frame respecting mutual exclusivity (Smoke vs Glitter)
+        val glitterEnabled = config.isGlitterActive
         val lightningEnabled = config.globalLightningEnabled
         val lightningIntensity = config.globalLightningIntensity.coerceIn(0.1f, 2.0f)
         val strobeEnabled = config.globalStrobeEnabled
         val strobeIntensity = config.globalStrobeIntensity.coerceIn(0.1f, 2.0f)
-        val sandColor = config.globalSandColorMode.resolveColor(primaryColor)
         val lightningColor = config.globalLightningColorMode.resolveColor(primaryColor)
         val strobeColor = config.globalStrobeColorMode.resolveColor(primaryColor)
-        val sandCount = when {
-            isSlowTv -> 36
-            isTvHost -> 84
-            else -> 140
+        val glitterCount = when {
+            isSlowTv -> 44
+            isTvHost -> 96
+            else -> 156
         }
-        if (sandEnabled) {
-            sandEngine.step(
+        if (glitterEnabled) {
+            glitterEngine.step(
                 dtSec = dtSec,
                 frame = frame,
-                gravityX = gravityX,
-                gravityY = gravityY,
-                intensity = (config.intensity * sandIntensity).coerceIn(0.1f, 2.5f),
                 phase = phase,
-                activeCount = sandCount
+                colorMode = config.glitterColorMode,
+                intensity = config.glitterIntensity,
+                sizeScale = config.glitterSize,
+                speedScale = config.glitterSpeed,
+                direction = config.glitterDirection,
+                primaryColor = primaryColor,
+                secondaryColor = secondaryColor,
+                activeCount = glitterCount
             )
         }
         if (lightningEnabled || strobeEnabled) {
@@ -694,39 +681,62 @@ internal class UnifiedGlLayerOverlayRenderer {
             )
         }
 
-        // Layer 1 (Sands) + Layer 2 (Strobe Flash & Lightning Bolts) — batched additive pass
-        if ((sandEnabled || lightningEnabled || strobeEnabled) && colorProgramId != 0 && aPosLoc >= 0 && aColLoc >= 0) {
-            var q = 0
-            val aspect = screenW.toFloat() / screenH.coerceAtLeast(1).toFloat()
+        val aspect = screenW.toFloat() / screenH.coerceAtLeast(1).toFloat()
 
-            // Layer 1: Sands
-            if (sandEnabled) {
-                for (i in 0 until sandCount) {
-                    if (q >= maxQuads) break
-                    val cx = sandEngine.posX[i]
-                    val cy = sandEngine.posY[i]
-                    val r = sandEngine.sizes[i] * (0.75f + 0.35f * sandIntensity)
-                    val rx = r / aspect.coerceAtLeast(0.5f)
-                    val w = sandEngine.warmth[i]
-                    val a = (sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f) * sandIntensity).coerceIn(0f, 1f)
-                    val cr = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
-                        (0.76f + 0.24f * w) * a
-                    } else {
-                        (sandColor.red * (0.82f + 0.18f * w)) * a
-                    }
-                    val cg = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
-                        (0.64f + 0.24f * (1f - w) + primaryColor.green * 0.14f) * a
-                    } else {
-                        (sandColor.green * (0.82f + 0.18f * (1f - w))) * a
-                    }
-                    val cb = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
-                        (0.42f + 0.36f * primaryColor.blue * (1f - w)) * a
-                    } else {
-                        (sandColor.blue * (0.82f + 0.18f * (1f - w))) * a
-                    }
-                    writeQuad(q++, cx - rx, cy - r, cx + rx, cy + r, cr, cg, cb, a)
-                }
+        // Layer 1: Depth-layered Glitter (additive custom GLSL shader: bokeh near + star glint far)
+        if (glitterEnabled && glitterProgramId != 0 && gPosLoc >= 0 && gUvLoc >= 0 && gColLoc >= 0 && gPropsLoc >= 0) {
+            var gq = 0
+            val safeAspect = aspect.coerceAtLeast(0.5f)
+            for (i in 0 until glitterCount) {
+                if (gq >= maxGlitterQuads) break
+                val a = glitterEngine.renderAlpha[i]
+                if (a < 0.02f) continue
+                val blurVal = glitterEngine.blur[i]
+                val shineVal = glitterEngine.shine[i]
+                val radMult = if (blurVal > 0.15f) 1.55f + blurVal * 0.75f else 2.2f + shineVal * 2.4f
+                val r = glitterEngine.renderSize[i] * radMult
+                val rx = r / safeAspect
+                val cx = glitterEngine.posX[i]
+                val cy = glitterEngine.posY[i]
+                writeGlitterQuad(
+                    gq++, cx - rx, cy - r, cx + rx, cy + r,
+                    glitterEngine.colR[i], glitterEngine.colG[i], glitterEngine.colB[i], a,
+                    shineVal, blurVal
+                )
             }
+            if (gq > 0) {
+                glitterBuffer.clear()
+                glitterBuffer.put(glitterData, 0, gq * vertsPerQuad * gFloatsPerVert)
+                glitterBuffer.position(0)
+                val stride = gFloatsPerVert * 4
+
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
+                GLES20.glUseProgram(glitterProgramId)
+                GLES20.glEnableVertexAttribArray(gPosLoc)
+                GLES20.glEnableVertexAttribArray(gUvLoc)
+                GLES20.glEnableVertexAttribArray(gColLoc)
+                GLES20.glEnableVertexAttribArray(gPropsLoc)
+                glitterBuffer.position(0)
+                GLES20.glVertexAttribPointer(gPosLoc, 2, GLES20.GL_FLOAT, false, stride, glitterBuffer)
+                glitterBuffer.position(2)
+                GLES20.glVertexAttribPointer(gUvLoc, 2, GLES20.GL_FLOAT, false, stride, glitterBuffer)
+                glitterBuffer.position(4)
+                GLES20.glVertexAttribPointer(gColLoc, 4, GLES20.GL_FLOAT, false, stride, glitterBuffer)
+                glitterBuffer.position(8)
+                GLES20.glVertexAttribPointer(gPropsLoc, 2, GLES20.GL_FLOAT, false, stride, glitterBuffer)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, gq * vertsPerQuad)
+                GLES20.glDisableVertexAttribArray(gPosLoc)
+                GLES20.glDisableVertexAttribArray(gUvLoc)
+                GLES20.glDisableVertexAttribArray(gColLoc)
+                GLES20.glDisableVertexAttribArray(gPropsLoc)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
+        }
+
+        // Layer 2: Strobe Flash & Branching Lightning Bolts (additive pass)
+        if ((lightningEnabled || strobeEnabled) && colorProgramId != 0 && aPosLoc >= 0 && aColLoc >= 0) {
+            var q = 0
 
             // Layer 2a: Strobe / Flash screen wash
             if (strobeEnabled && lightningEngine.flashEnv > 0.008f && q < maxQuads) {
@@ -791,8 +801,8 @@ internal class UnifiedGlLayerOverlayRenderer {
             }
         }
 
-        // Upload latest smoke bitmaps from GlobalSmokeController once if changed
-        val smokeActive = smokeController != null && smokeController.enabled && config.globalSmokeEnabled && !isSlowTv
+        // Upload latest smoke bitmaps from GlobalSmokeController only when Smoke (not Glitter) is selected
+        val smokeActive = smokeController != null && smokeController.enabled && config.isSmokeActive && !isSlowTv
         if (smokeActive && smokeController != null && smokeBackTexId != 0 && smokeFrontTexId != 0) {
             val ver = smokeController.frameVersion
             if (ver > 0L && ver != lastSmokeVersion) {
@@ -898,10 +908,44 @@ internal class UnifiedGlLayerOverlayRenderer {
         return idx + 6
     }
 
+    private fun writeGlitterQuad(
+        q: Int, x0: Float, y0: Float, x1: Float, y1: Float,
+        r: Float, g: Float, b: Float, a: Float, shine: Float, blur: Float
+    ) {
+        var idx = q * vertsPerQuad * gFloatsPerVert
+        idx = putGV(idx, x0, y0, 0f, 0f, r, g, b, a, shine, blur)
+        idx = putGV(idx, x1, y0, 1f, 0f, r, g, b, a, shine, blur)
+        idx = putGV(idx, x1, y1, 1f, 1f, r, g, b, a, shine, blur)
+        idx = putGV(idx, x0, y0, 0f, 0f, r, g, b, a, shine, blur)
+        idx = putGV(idx, x1, y1, 1f, 1f, r, g, b, a, shine, blur)
+        putGV(idx, x0, y1, 0f, 1f, r, g, b, a, shine, blur)
+    }
+
+    private fun putGV(
+        idx: Int, x: Float, y: Float, u: Float, v: Float,
+        r: Float, g: Float, b: Float, a: Float, shine: Float, blur: Float
+    ): Int {
+        glitterData[idx] = x
+        glitterData[idx + 1] = y
+        glitterData[idx + 2] = u
+        glitterData[idx + 3] = v
+        glitterData[idx + 4] = r
+        glitterData[idx + 5] = g
+        glitterData[idx + 6] = b
+        glitterData[idx + 7] = a
+        glitterData[idx + 8] = shine
+        glitterData[idx + 9] = blur
+        return idx + 10
+    }
+
     fun releaseGl() {
         if (colorProgramId != 0) {
             GLES20.glDeleteProgram(colorProgramId)
             colorProgramId = 0
+        }
+        if (glitterProgramId != 0) {
+            GLES20.glDeleteProgram(glitterProgramId)
+            glitterProgramId = 0
         }
         val texs = intArrayOf(smokeBackTexId, smokeFrontTexId)
         for (id in texs) {
@@ -924,11 +968,11 @@ internal class UnifiedGlLayerOverlayRenderer {
  * inside the EXACT same Canvas frame right after Layer 0 (visualizer).
  */
 internal class UnifiedCanvasLayerRenderer {
-    val sandEngine = StageLayerSandEngine(maxGrains = 110)
+    val glitterEngine = StageLayerGlitterEngine(maxParticles = 140)
+    private val glitterDrawer = GlitterCanvasDrawer()
     val lightningEngine = StageLayerLightningEngine()
     val lyricsRenderer = StageLayerLyricsRenderer()
 
-    private val sandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         style = Paint.Style.STROKE
@@ -945,8 +989,8 @@ internal class UnifiedCanvasLayerRenderer {
         phase: Float,
         frame: AudioAnalysisFrame,
         config: VisualizerConfig,
-        gravityX: Float,
-        gravityY: Float,
+        @Suppress("UNUSED_PARAMETER") gravityX: Float,
+        @Suppress("UNUSED_PARAMETER") gravityY: Float,
         primaryColor: Color,
         secondaryColor: Color,
         isTvHost: Boolean,
@@ -960,47 +1004,34 @@ internal class UnifiedCanvasLayerRenderer {
         val hf = h.toFloat()
         dstRect.set(0, 0, w, h)
 
-        val sandEnabled = config.globalSandEnabled
-        val sandIntensity = config.globalSandIntensity.coerceIn(0.1f, 2.0f)
+        val glitterEnabled = config.isGlitterActive
         val lightningEnabled = config.globalLightningEnabled
         val lightningIntensity = config.globalLightningIntensity.coerceIn(0.1f, 2.0f)
         val strobeEnabled = config.globalStrobeEnabled
         val strobeIntensity = config.globalStrobeIntensity.coerceIn(0.1f, 2.0f)
-        val sandColor = config.globalSandColorMode.resolveColor(primaryColor)
         val lightningColor = config.globalLightningColorMode.resolveColor(primaryColor)
         val strobeColor = config.globalStrobeColorMode.resolveColor(primaryColor)
 
-        if (sandEnabled) {
+        if (glitterEnabled) {
             val n = when {
-                isSlowTv -> 32
-                isTvHost -> 64
-                else -> 110
+                isSlowTv -> 42
+                isTvHost -> 88
+                else -> 132
             }
-            sandEngine.step(dtSec, frame, gravityX, gravityY, (config.intensity * sandIntensity).coerceIn(0.1f, 2.5f), phase, n)
-            for (i in 0 until n) {
-                val px = (sandEngine.posX[i] * 0.5f + 0.5f) * wf
-                val py = (0.5f - sandEngine.posY[i] * 0.5f) * hf
-                val rad = sandEngine.sizes[i] * hf * 0.45f * (0.75f + 0.35f * sandIntensity)
-                val wm = sandEngine.warmth[i]
-                val a = (sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f) * sandIntensity * 255f).roundToInt().coerceIn(0, 255)
-                val r = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
-                    ((0.78f + 0.22f * wm) * 255f).roundToInt().coerceIn(0, 255)
-                } else {
-                    (sandColor.red * (0.82f + 0.18f * wm) * 255f).roundToInt().coerceIn(0, 255)
-                }
-                val g = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
-                    ((0.68f + 0.20f * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
-                } else {
-                    (sandColor.green * (0.82f + 0.18f * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
-                }
-                val b = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
-                    ((0.46f + 0.34f * primaryColor.blue * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
-                } else {
-                    (sandColor.blue * (0.82f + 0.18f * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
-                }
-                sandPaint.color = AndroidColor.argb(a, r, g, b)
-                canvas.drawCircle(px, py, rad.coerceAtLeast(1.2f), sandPaint)
-            }
+            glitterEngine.step(
+                dtSec = dtSec,
+                frame = frame,
+                phase = phase,
+                colorMode = config.glitterColorMode,
+                intensity = config.glitterIntensity,
+                sizeScale = config.glitterSize,
+                speedScale = config.glitterSpeed,
+                direction = config.glitterDirection,
+                primaryColor = primaryColor,
+                secondaryColor = secondaryColor,
+                activeCount = n
+            )
+            glitterDrawer.draw(canvas, wf, hf, glitterEngine, n)
         }
 
         if (lightningEnabled || strobeEnabled) {
@@ -1053,7 +1084,7 @@ internal class UnifiedCanvasLayerRenderer {
             }
         }
 
-        val smokeActive = smokeController != null && smokeController.enabled && config.globalSmokeEnabled && !isSlowTv
+        val smokeActive = smokeController != null && smokeController.enabled && config.isSmokeActive && !isSlowTv
         if (smokeActive && smokeController != null && !smokeController.suppressBackLayer) {
             smokeController.getBackBitmap()?.takeUnless { it.isRecycled }?.let { bb ->
                 canvas.drawBitmap(bb, null, dstRect, bitmapPaint)
@@ -1084,6 +1115,7 @@ internal class UnifiedCanvasLayerRenderer {
     }
 
     fun release() {
+        glitterDrawer.release()
         lyricsRenderer.release()
     }
 }

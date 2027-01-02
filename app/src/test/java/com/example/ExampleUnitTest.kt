@@ -21,7 +21,10 @@ import com.example.model.LyricVisualEffect
 import com.example.model.ModernLyricAnimationStyle
 import com.example.model.ModernLyricNeonStyle
 import com.example.model.ModernLyricWordMode
+import com.example.model.GlitterColorMode
+import com.example.model.GlitterDirection
 import com.example.model.PlaybackStatus
+import com.example.model.StageAtmosphereMode
 import com.example.model.VisualizerCategory
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
@@ -2277,21 +2280,33 @@ class ExampleUnitTest {
     fun smokeRandomEntranceCyclesEveryFourSecondsAndMorphsAroundObstacles() {
         val defaultCfg = VisualizerConfig()
         assertEquals("Default smoke opacity set to 30%", 0.30f, defaultCfg.smokePhysics.opacity, 0.001f)
-        assertEquals("Default global smoke overlay is enabled", true, defaultCfg.globalSmokeEnabled)
+        assertEquals("Default atmosphere mode is GLITTER (mutually exclusive with SMOKE)", StageAtmosphereMode.GLITTER, defaultCfg.effectiveAtmosphereMode)
+        assertEquals("Default global smoke overlay is disabled while glitter is active", false, defaultCfg.globalSmokeEnabled)
         assertEquals("Default sand speed is 1.0x", 1.0f, defaultCfg.sandSpeed, 0.001f)
         assertEquals("Default sand bass pulse is off", false, defaultCfg.sandBassPulseEnabled)
 
-        // Verify SyncedConfig round-trip for globalSmokeEnabled
-        val offCfg = defaultCfg.copy(globalSmokeEnabled = false)
-        val syncedOff = offCfg.toSyncedConfig()
-        assertEquals(false, syncedOff.globalSmokeEnabled)
-        val restoredOff = defaultCfg.applySyncedConfig(syncedOff)
-        assertEquals(false, restoredOff.globalSmokeEnabled)
-        val patchedOn = com.example.remote.SyncedConfigCodec.applyPatch(
-            syncedOff,
-            mapOf("globalSmokeEnabled" to true)
+        // Verify SyncedConfig round-trip for mutually-exclusive atmosphere & globalSmokeEnabled
+        val smokeCfg = defaultCfg.withAtmosphereMode(StageAtmosphereMode.SMOKE)
+        assertTrue(smokeCfg.isSmokeActive)
+        assertFalse(smokeCfg.isGlitterActive)
+        val syncedSmoke = smokeCfg.toSyncedConfig()
+        assertEquals(true, syncedSmoke.globalSmokeEnabled)
+        assertEquals(StageAtmosphereMode.SMOKE.name, syncedSmoke.globalAtmosphereMode)
+        val restoredSmoke = defaultCfg.applySyncedConfig(syncedSmoke)
+        assertTrue(restoredSmoke.isSmokeActive)
+        assertFalse(restoredSmoke.isGlitterActive)
+        val patchedGlitter = com.example.remote.SyncedConfigCodec.applyPatch(
+            syncedSmoke,
+            mapOf("globalAtmosphereMode" to StageAtmosphereMode.GLITTER.name)
         )
-        assertEquals(true, patchedOn.globalSmokeEnabled)
+        assertEquals(StageAtmosphereMode.GLITTER.name, patchedGlitter.globalAtmosphereMode)
+        assertEquals(false, patchedGlitter.globalSmokeEnabled)
+        val patchedOff = com.example.remote.SyncedConfigCodec.applyPatch(
+            syncedSmoke,
+            mapOf("globalSmokeEnabled" to false)
+        )
+        assertEquals(false, patchedOff.globalSmokeEnabled)
+        assertEquals(StageAtmosphereMode.OFF.name, patchedOff.globalAtmosphereMode)
 
         // Verify LyricObstacleBus converts window coords to bottom-origin solver UV and expires stale entries
         com.example.ui.visualizer.LyricObstacleBus.clear()
@@ -2646,6 +2661,151 @@ class ExampleUnitTest {
         assertTrue(f1.waveform !== f2.waveform && f2.waveform !== f3.waveform && f3.waveform !== f4.waveform)
         assertTrue("Quiet frame 1 waveform should stay zeroed after frame 2", f1.waveform.all { it == 0f })
         assertTrue("Loud frame 2 waveform should stay non-zero after frame 3", f2.waveform.any { it != 0f })
+    }
+
+    @Test
+    fun glitterEngineSupportsDepthLayersColorsControlsExclusivityAndKineticPush() {
+        // 1. Mutual exclusivity across config helpers and SyncedConfig round-trip
+        val base = VisualizerConfig(
+            globalAtmosphereMode = StageAtmosphereMode.GLITTER,
+            glitterColorMode = GlitterColorMode.ALBUM_ART,
+            glitterSize = 1.6f,
+            glitterSpeed = 1.8f,
+            glitterDirection = GlitterDirection.RIGHT,
+            glitterIntensity = 1.4f
+        )
+        assertTrue(base.isGlitterActive)
+        assertFalse(base.isSmokeActive)
+
+        val synced = base.toSyncedConfig()
+        val restored = VisualizerConfig().applySyncedConfig(synced)
+        assertEquals(StageAtmosphereMode.GLITTER, restored.effectiveAtmosphereMode)
+        assertEquals(GlitterColorMode.ALBUM_ART, restored.glitterColorMode)
+        assertEquals(1.6f, restored.glitterSize, 0.001f)
+        assertEquals(1.8f, restored.glitterSpeed, 0.001f)
+        assertEquals(GlitterDirection.RIGHT, restored.glitterDirection)
+        assertEquals(1.4f, restored.glitterIntensity, 0.001f)
+
+        // Legacy direct toggle globalSmokeEnabled = true must disable glitter automatically
+        val legacySmoke = base.copy(globalSmokeEnabled = true)
+        assertTrue(legacySmoke.isSmokeActive)
+        assertFalse(legacySmoke.isGlitterActive)
+
+        // 2. Depth layers: small shining far specks vs larger blurred near bokeh particles
+        com.example.ui.visualizer.KineticLyricMotionBus.clear()
+        val engine = com.example.ui.visualizer.StageLayerGlitterEngine(maxParticles = 60)
+        val idleFrame = AudioAnalysisFrame(bass = 0.2f, kick = 0.1f, hat = 0.4f, beatIntensity = 0.3f)
+        engine.step(
+            dtSec = 0.016f,
+            frame = idleFrame,
+            phase = 1.2f,
+            colorMode = GlitterColorMode.GOLD,
+            intensity = 1.0f,
+            sizeScale = 1.0f,
+            speedScale = 1.0f,
+            direction = GlitterDirection.UP,
+            primaryColor = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+            secondaryColor = androidx.compose.ui.graphics.Color(0xFFFF4081),
+            activeCount = 60,
+            nowMs = 1000L
+        )
+        var farCount = 0
+        var nearCount = 0
+        var farAvgSize = 0f
+        var nearAvgSize = 0f
+        for (i in 0 until 60) {
+            if (engine.depth[i] >= com.example.ui.visualizer.StageLayerGlitterEngine.NEAR_DEPTH_THRESHOLD) {
+                nearCount++
+                nearAvgSize += engine.baseSize[i]
+                assertTrue("Near glitter particle must have soft bokeh blur", engine.blur[i] > 0.5f)
+            } else {
+                farCount++
+                farAvgSize += engine.baseSize[i]
+                assertEquals("Far glitter speck must stay sharp (no bokeh blur)", 0f, engine.blur[i], 0.001f)
+            }
+        }
+        assertTrue("Expected both far and near glitter depth layers", farCount > 10 && nearCount > 5)
+        assertTrue("Near glitter particles should be larger than far specks", (nearAvgSize / nearCount) > (farAvgSize / farCount) * 2f)
+
+        // Gold particles should be warm (R >= B), silver cool/neutral (high RGB balance)
+        assertTrue("Gold glitter should stay warmer than blue channel", engine.colR[0] >= engine.colB[0])
+        engine.step(
+            dtSec = 0.016f,
+            frame = idleFrame,
+            phase = 1.2f,
+            colorMode = GlitterColorMode.SILVER,
+            intensity = 1.0f,
+            sizeScale = 1.8f,
+            speedScale = 1.0f,
+            direction = GlitterDirection.UP,
+            primaryColor = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+            secondaryColor = androidx.compose.ui.graphics.Color(0xFFFF4081),
+            activeCount = 60,
+            nowMs = 1000L
+        )
+        assertTrue("Silver glitter blue channel should stay close to red channel", kotlin.math.abs(engine.colR[0] - engine.colB[0]) < 0.16f)
+
+        // 3. Kinetic lyric motion deflects nearby glitter particles in the text's direction
+        val nearIdx = 0
+        val farIdx = 1
+        engine.posX[nearIdx] = 0.0f
+        engine.posY[nearIdx] = 0.0f
+        engine.pushVx[nearIdx] = 0f
+        engine.pushVy[nearIdx] = 0f
+        engine.posX[farIdx] = -0.95f
+        engine.posY[farIdx] = -0.95f
+        engine.pushVx[farIdx] = 0f
+        engine.pushVy[farIdx] = 0f
+
+        com.example.ui.visualizer.KineticLyricMotionBus.publishNdc(
+            key = "test_line",
+            centerX = 0f,
+            centerY = 0f,
+            halfWidth = 0.30f,
+            halfHeight = 0.15f,
+            velX = 2.4f,
+            velY = 0f,
+            nowMs = 5000L
+        )
+        engine.step(
+            dtSec = 0.032f,
+            frame = idleFrame,
+            phase = 2.0f,
+            colorMode = GlitterColorMode.GOLD,
+            intensity = 1.0f,
+            sizeScale = 1.0f,
+            speedScale = 1.0f,
+            direction = GlitterDirection.UP,
+            primaryColor = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+            secondaryColor = androidx.compose.ui.graphics.Color(0xFFFF4081),
+            activeCount = 60,
+            nowMs = 5016L
+        )
+        assertTrue("Glitter particle near moving kinetic lyric should be pushed +X", engine.pushVx[nearIdx] > 0.1f)
+        assertEquals("Distant glitter particle should remain unaffected by kinetic lyric", 0f, engine.pushVx[farIdx], 0.001f)
+        com.example.ui.visualizer.KineticLyricMotionBus.clear()
+
+        // 4. Direction & speed scale control actual displacement
+        val startX = engine.posX[farIdx]
+        engine.posX[farIdx] = 0f
+        engine.posY[farIdx] = 0f
+        engine.step(
+            dtSec = 0.04f,
+            frame = idleFrame,
+            phase = 0.5f,
+            colorMode = GlitterColorMode.GOLD,
+            intensity = 1.0f,
+            sizeScale = 1.0f,
+            speedScale = 2.0f,
+            direction = GlitterDirection.RIGHT,
+            primaryColor = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+            secondaryColor = androidx.compose.ui.graphics.Color(0xFFFF4081),
+            activeCount = 60,
+            nowMs = 9000L
+        )
+        assertTrue("Glitter configured with RIGHT direction must drift toward +X", engine.posX[farIdx] > 0f)
+        // suppress unused warning
+        assertTrue(startX.isFinite())
     }
 }
 

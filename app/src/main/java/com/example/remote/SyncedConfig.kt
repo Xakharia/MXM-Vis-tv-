@@ -18,7 +18,10 @@ import com.example.model.ModernLyricWordMode
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RefillAudioDriver
 import com.example.model.RenderEngineMode
+import com.example.model.GlitterColorMode
+import com.example.model.GlitterDirection
 import com.example.model.SandBassPulseMode
+import com.example.model.StageAtmosphereMode
 import com.example.model.StageFxColorMode
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
@@ -90,10 +93,13 @@ data class SyncedConfig(
     val smokeRefillSpeed: Float = 1.0f,
     val smokeRefillAudioDriver: String = RefillAudioDriver.NONE.name,
     val smokeOpacity: Float = 0.30f,
-    val globalSmokeEnabled: Boolean = true,
-    val globalSandEnabled: Boolean = true,
-    val globalSandIntensity: Float = 1.0f,
-    val globalSandColorMode: String = StageFxColorMode.AUTO.name,
+    val globalAtmosphereMode: String = StageAtmosphereMode.GLITTER.name,
+    val globalSmokeEnabled: Boolean = false,
+    val glitterColorMode: String = GlitterColorMode.GOLD.name,
+    val glitterIntensity: Float = 1.0f,
+    val glitterSize: Float = 1.0f,
+    val glitterSpeed: Float = 1.0f,
+    val glitterDirection: String = GlitterDirection.UP.name,
     val globalLightningEnabled: Boolean = true,
     val globalLightningIntensity: Float = 1.0f,
     val globalLightningColorMode: String = StageFxColorMode.AUTO.name,
@@ -212,10 +218,13 @@ fun VisualizerConfig.toSyncedConfig(
     smokeRefillSpeed = smokePhysics.refillSpeed,
     smokeRefillAudioDriver = smokePhysics.refillAudioDriver.name,
     smokeOpacity = smokePhysics.opacity,
-    globalSmokeEnabled = globalSmokeEnabled,
-    globalSandEnabled = globalSandEnabled,
-    globalSandIntensity = globalSandIntensity,
-    globalSandColorMode = globalSandColorMode.name,
+    globalAtmosphereMode = effectiveAtmosphereMode.name,
+    globalSmokeEnabled = isSmokeActive,
+    glitterColorMode = glitterColorMode.name,
+    glitterIntensity = glitterIntensity,
+    glitterSize = glitterSize,
+    glitterSpeed = glitterSpeed,
+    glitterDirection = glitterDirection.name,
     globalLightningEnabled = globalLightningEnabled,
     globalLightningIntensity = globalLightningIntensity,
     globalLightningColorMode = globalLightningColorMode.name,
@@ -342,10 +351,20 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
             refillAudioDriver = safeEnum(synced.smokeRefillAudioDriver, smokePhysics.refillAudioDriver),
             opacity = synced.smokeOpacity.coerceIn(0f, 1f)
         ),
+        globalAtmosphereMode = run {
+            val parsed = safeEnum(synced.globalAtmosphereMode, globalAtmosphereMode)
+            when {
+                synced.globalSmokeEnabled -> StageAtmosphereMode.SMOKE
+                parsed == StageAtmosphereMode.SMOKE -> StageAtmosphereMode.OFF
+                else -> parsed
+            }
+        },
         globalSmokeEnabled = synced.globalSmokeEnabled,
-        globalSandEnabled = synced.globalSandEnabled,
-        globalSandIntensity = synced.globalSandIntensity.coerceIn(0.1f, 2.0f),
-        globalSandColorMode = safeEnum(synced.globalSandColorMode, globalSandColorMode),
+        glitterColorMode = safeEnum(synced.glitterColorMode, glitterColorMode),
+        glitterIntensity = synced.glitterIntensity.coerceIn(0.1f, 2.0f),
+        glitterSize = synced.glitterSize.coerceIn(0.4f, 2.2f),
+        glitterSpeed = synced.glitterSpeed.coerceIn(0.2f, 2.5f),
+        glitterDirection = safeEnum(synced.glitterDirection, glitterDirection),
         globalLightningEnabled = synced.globalLightningEnabled,
         globalLightningIntensity = synced.globalLightningIntensity.coerceIn(0.1f, 2.0f),
         globalLightningColorMode = safeEnum(synced.globalLightningColorMode, globalLightningColorMode),
@@ -459,10 +478,13 @@ object SyncedConfigCodec {
         "smokeRefillSpeed" to cfg.smokeRefillSpeed,
         "smokeRefillAudioDriver" to cfg.smokeRefillAudioDriver,
         "smokeOpacity" to cfg.smokeOpacity,
+        "globalAtmosphereMode" to cfg.globalAtmosphereMode,
         "globalSmokeEnabled" to cfg.globalSmokeEnabled,
-        "globalSandEnabled" to cfg.globalSandEnabled,
-        "globalSandIntensity" to cfg.globalSandIntensity,
-        "globalSandColorMode" to cfg.globalSandColorMode,
+        "glitterColorMode" to cfg.glitterColorMode,
+        "glitterIntensity" to cfg.glitterIntensity,
+        "glitterSize" to cfg.glitterSize,
+        "glitterSpeed" to cfg.glitterSpeed,
+        "glitterDirection" to cfg.glitterDirection,
         "globalLightningEnabled" to cfg.globalLightningEnabled,
         "globalLightningIntensity" to cfg.globalLightningIntensity,
         "globalLightningColorMode" to cfg.globalLightningColorMode,
@@ -630,10 +652,29 @@ object SyncedConfigCodec {
                 "smokeRefillSpeed" -> c.copy(smokeRefillSpeed = v.asFloat(c.smokeRefillSpeed))
                 "smokeRefillAudioDriver" -> c.copy(smokeRefillAudioDriver = v.asString(c.smokeRefillAudioDriver))
                 "smokeOpacity" -> c.copy(smokeOpacity = v.asFloat(c.smokeOpacity))
-                "globalSmokeEnabled" -> c.copy(globalSmokeEnabled = v.asBoolean(c.globalSmokeEnabled))
-                "globalSandEnabled" -> c.copy(globalSandEnabled = v.asBoolean(c.globalSandEnabled))
-                "globalSandIntensity" -> c.copy(globalSandIntensity = v.asFloat(c.globalSandIntensity))
-                "globalSandColorMode" -> c.copy(globalSandColorMode = v.asString(c.globalSandColorMode))
+                "globalAtmosphereMode" -> {
+                    val modeStr = v.asString(c.globalAtmosphereMode)
+                    c.copy(
+                        globalAtmosphereMode = modeStr,
+                        globalSmokeEnabled = modeStr == StageAtmosphereMode.SMOKE.name
+                    )
+                }
+                "globalSmokeEnabled" -> {
+                    val smokeOn = v.asBoolean(c.globalSmokeEnabled)
+                    c.copy(
+                        globalSmokeEnabled = smokeOn,
+                        globalAtmosphereMode = when {
+                            smokeOn -> StageAtmosphereMode.SMOKE.name
+                            c.globalAtmosphereMode == StageAtmosphereMode.SMOKE.name -> StageAtmosphereMode.OFF.name
+                            else -> c.globalAtmosphereMode
+                        }
+                    )
+                }
+                "glitterColorMode" -> c.copy(glitterColorMode = v.asString(c.glitterColorMode))
+                "glitterIntensity" -> c.copy(glitterIntensity = v.asFloat(c.glitterIntensity))
+                "glitterSize" -> c.copy(glitterSize = v.asFloat(c.glitterSize))
+                "glitterSpeed" -> c.copy(glitterSpeed = v.asFloat(c.glitterSpeed))
+                "glitterDirection" -> c.copy(glitterDirection = v.asString(c.glitterDirection))
                 "globalLightningEnabled" -> c.copy(globalLightningEnabled = v.asBoolean(c.globalLightningEnabled))
                 "globalLightningIntensity" -> c.copy(globalLightningIntensity = v.asFloat(c.globalLightningIntensity))
                 "globalLightningColorMode" -> c.copy(globalLightningColorMode = v.asString(c.globalLightningColorMode))

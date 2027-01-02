@@ -78,6 +78,9 @@ import com.example.model.ModernLyricWordMode
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RenderEngineMode
 import com.example.model.SandBassPulseMode
+import com.example.model.GlitterColorMode
+import com.example.model.GlitterDirection
+import com.example.model.StageAtmosphereMode
 import com.example.model.StageFxColorMode
 import com.example.model.TvVideoPlaybackMode
 import com.example.model.VisualizerColorScheme
@@ -538,35 +541,71 @@ fun TvSettingsPanel(
                                 )
                             }
                             item {
-                                TvToggleRow(
-                                    title = "Sand Layer",
-                                    subtitle = "Audio-reactive falling sand layer inside the engine",
-                                    checked = config.globalSandEnabled,
-                                    onToggle = { onUpdateConfig { it.copy(globalSandEnabled = !it.globalSandEnabled) } },
-                                    modifier = Modifier.testTag("tv_layer_sand_toggle")
+                                val modes = StageAtmosphereMode.entries
+                                val curMode = config.effectiveAtmosphereMode
+                                val idx = modes.indexOf(curMode).coerceAtLeast(0)
+                                TvOptionCycleRow(
+                                    title = "Atmosphere Effect",
+                                    valueLabel = curMode.label,
+                                    onPrev = { onUpdateConfig { it.withAtmosphereMode(modes[(idx - 1 + modes.size) % modes.size]) } },
+                                    onNext = { onUpdateConfig { it.withAtmosphereMode(modes[(idx + 1) % modes.size]) } },
+                                    modifier = Modifier.testTag("tv_atmosphere_mode_cycle")
                                 )
                             }
-                            if (config.globalSandEnabled) {
+                            if (config.isGlitterActive) {
                                 item {
-                                    TvSliderRow(
-                                        title = "Sand Intensity",
-                                        value = config.globalSandIntensity,
-                                        valueRange = 0.1f..2.0f,
-                                        step = 0.1f,
-                                        valueText = "${(config.globalSandIntensity * 100f).toInt()}%",
-                                        onChange = { v -> onUpdateConfig { it.copy(globalSandIntensity = v.coerceIn(0.1f, 2.0f)) } },
-                                        modifier = Modifier.testTag("tv_layer_sand_intensity")
+                                    val colors = GlitterColorMode.entries
+                                    val idx = colors.indexOf(config.glitterColorMode).coerceAtLeast(0)
+                                    TvOptionCycleRow(
+                                        title = "Glitter Color",
+                                        valueLabel = config.glitterColorMode.label,
+                                        onPrev = { onUpdateConfig { it.copy(glitterColorMode = colors[(idx - 1 + colors.size) % colors.size]) } },
+                                        onNext = { onUpdateConfig { it.copy(glitterColorMode = colors[(idx + 1) % colors.size]) } },
+                                        modifier = Modifier.testTag("tv_layer_glitter_color")
                                     )
                                 }
                                 item {
-                                    val modes = StageFxColorMode.entries
-                                    val idx = modes.indexOf(config.globalSandColorMode).coerceAtLeast(0)
+                                    val dirs = GlitterDirection.entries
+                                    val idx = dirs.indexOf(config.glitterDirection).coerceAtLeast(0)
                                     TvOptionCycleRow(
-                                        title = "Sand Color",
-                                        valueLabel = config.globalSandColorMode.label,
-                                        onPrev = { onUpdateConfig { it.copy(globalSandColorMode = modes[(idx - 1 + modes.size) % modes.size]) } },
-                                        onNext = { onUpdateConfig { it.copy(globalSandColorMode = modes[(idx + 1) % modes.size]) } },
-                                        modifier = Modifier.testTag("tv_layer_sand_color")
+                                        title = "Glitter Direction",
+                                        valueLabel = config.glitterDirection.label,
+                                        onPrev = { onUpdateConfig { it.copy(glitterDirection = dirs[(idx - 1 + dirs.size) % dirs.size]) } },
+                                        onNext = { onUpdateConfig { it.copy(glitterDirection = dirs[(idx + 1) % dirs.size]) } },
+                                        modifier = Modifier.testTag("tv_layer_glitter_direction")
+                                    )
+                                }
+                                item {
+                                    TvSliderRow(
+                                        title = "Glitter Size",
+                                        value = config.glitterSize,
+                                        valueRange = 0.4f..2.2f,
+                                        step = 0.1f,
+                                        valueText = "%.1fx".format(Locale.US, config.glitterSize),
+                                        onChange = { v -> onUpdateConfig { it.copy(glitterSize = v.coerceIn(0.4f, 2.2f)) } },
+                                        modifier = Modifier.testTag("tv_layer_glitter_size")
+                                    )
+                                }
+                                item {
+                                    TvSliderRow(
+                                        title = "Glitter Speed",
+                                        value = config.glitterSpeed,
+                                        valueRange = 0.2f..2.5f,
+                                        step = 0.1f,
+                                        valueText = "%.1fx".format(Locale.US, config.glitterSpeed),
+                                        onChange = { v -> onUpdateConfig { it.copy(glitterSpeed = v.coerceIn(0.2f, 2.5f)) } },
+                                        modifier = Modifier.testTag("tv_layer_glitter_speed")
+                                    )
+                                }
+                                item {
+                                    TvSliderRow(
+                                        title = "Glitter Intensity",
+                                        value = config.glitterIntensity,
+                                        valueRange = 0.1f..2.0f,
+                                        step = 0.1f,
+                                        valueText = "${(config.glitterIntensity * 100f).toInt()}%",
+                                        onChange = { v -> onUpdateConfig { it.copy(glitterIntensity = v.coerceIn(0.1f, 2.0f)) } },
+                                        modifier = Modifier.testTag("tv_layer_glitter_intensity")
                                     )
                                 }
                             }
@@ -636,15 +675,7 @@ fun TvSettingsPanel(
                                     )
                                 }
                             }
-                            item {
-                                TvToggleRow(
-                                    title = "Smoke Layer",
-                                    subtitle = "Back & front volumetric smoke around lyrics",
-                                    checked = config.globalSmokeEnabled,
-                                    onToggle = { onUpdateConfig { it.copy(globalSmokeEnabled = !it.globalSmokeEnabled) } },
-                                    modifier = Modifier.testTag("tv_layer_smoke_toggle")
-                                )
-                            }
+                            // Smoke and Glitter are mutually exclusive and controlled via Atmosphere Effect above.
                             item {
                                 TvSliderRow(
                                     title = "Intensity",

@@ -113,6 +113,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AudioAnalysisFrame
@@ -124,6 +125,9 @@ import com.example.model.LyricsUiState
 import com.example.model.PlaybackMetadata
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RenderEngineMode
+import com.example.model.GlitterColorMode
+import com.example.model.GlitterDirection
+import com.example.model.StageAtmosphereMode
 import com.example.model.StageFxColorMode
 import com.example.model.VisualizerCategory
 import com.example.model.VisualizerColorScheme
@@ -624,7 +628,6 @@ private fun VisualizerStageCard(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             val unifiedLayersActive = !config.activeStyle.isDepthFamily && !config.activeStyle.isVideoBackground
-            val isKineticLyric = config.lyricEngineStyle == LyricEngineStyle.KINETIC
             VisualizerStageHost(
                 frameProvider = frameProvider,
                 config = config,
@@ -639,7 +642,7 @@ private fun VisualizerStageCard(
                 isFullscreenStage = false,
                 paused = hasActivePreview,
                 globalSmokeController = cardSmokeController,
-                showUnifiedLyrics = unifiedLayersActive && !isKineticLyric && config.showLyricsOverlay && lyricsState.lyrics != null,
+                showUnifiedLyrics = false,
                 stageFallbackContent = {
                     if (videoPreviewThumb != null) {
                         Image(
@@ -673,18 +676,20 @@ private fun VisualizerStageCard(
                 modifier = Modifier.fillMaxSize()
             )
 
-            if (!unifiedLayersActive || isKineticLyric) {
+            if (config.showLyricsOverlay && lyricsState.lyrics?.lines?.isNotEmpty() == true) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(5f)
                         .depthLyricOverlayTilt(
                             enabled = config.tiltEnabled,
                             depthStrength = config.depthStrength
                         )
                 ) {
-                    if (config.showLyricsOverlay && lyricsState.lyrics != null) {
                     com.example.ui.components.FadeBlurAnimatedContent(
                         targetState = config.lyricEngineStyle,
+                        modifier = Modifier.fillMaxSize(),
+                        allowHardwareBlur = false,
                         durationMs = 280,
                         maxBlurDp = 12f,
                         label = "stage_card_lyric_engine"
@@ -703,7 +708,7 @@ private fun VisualizerStageCard(
                                 albumPrimary = albumColors.first,
                                 albumSecondary = albumColors.second,
                                 albumBitmap = albumBitmap,
-                                matchVideoMotion = config.cinemaMatchVideoMotion,
+                                matchVideoMotion = false,
                                 isVideoBackground = config.activeStyle.isVideoBackground,
                                 compact = true,
                                 onDoubleTapLyric = {
@@ -722,13 +727,17 @@ private fun VisualizerStageCard(
                                 albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
                                 albumSecondary = albumColors.second ?: Color(0xFFFF5282),
                                 compact = true,
-                                showBackground = config.lyricPresetConfig.backgroundType != com.example.model.LyricBackgroundType.TRANSPARENT,
+                                showBackground = false,
+                                showAdaptiveBadge = false,
+                                onDoubleTapLyric = {
+                                    val adv = currentCycleLyric()
+                                    bigLyricFeedback = adv.feedbackLabel
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
                     }
                 }
-            }
             }
 
             if (!unifiedLayersActive) {
@@ -1120,6 +1129,7 @@ private fun StyleSelectorSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VisualizerCustomizationSheet(
     config: VisualizerConfig,
@@ -1199,10 +1209,36 @@ private fun VisualizerCustomizationSheet(
                 }
             }
         }
-        ToggleRow("Global Smoke Overlay", config.globalSmokeEnabled) { checked ->
-            onUpdateConfig { it.copy(globalSmokeEnabled = checked) }
+        // Mutually-exclusive Atmosphere Effect (Smoke OR Glitter OR Off)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("Atmosphere Effect", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "Choose either Smoke or Glitter across all visualizers",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val atmosphereMode = config.effectiveAtmosphereMode
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StageAtmosphereMode.entries.forEach { mode ->
+                    val isSelected = mode == atmosphereMode
+                    SquashFilterChip(
+                        selected = isSelected,
+                        onClick = { onUpdateConfig { it.withAtmosphereMode(mode) } },
+                        label = { Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("phone_atmosphere_${mode.name.lowercase(Locale.US)}")
+                    )
+                }
+            }
         }
-        if (config.globalSmokeEnabled && !style.isDepthFamily) {
+        if (config.isSmokeActive && !style.isDepthFamily) {
             val smoke = config.smokePhysics
             SliderParam(
                 label = "Smoke Amount",
@@ -1260,28 +1296,95 @@ private fun VisualizerCustomizationSheet(
                 }
             }
         }
-
-        // Sand Layer controls
-        ToggleRow("Sand Layer", config.globalSandEnabled) { checked ->
-            onUpdateConfig { it.copy(globalSandEnabled = checked) }
-        }
-        if (config.globalSandEnabled) {
-            SliderParam(
-                label = "Sand Intensity",
-                value = config.globalSandIntensity,
-                range = 0.1f..2.0f,
-                sliderModifier = Modifier.testTag("phone_layer_sand_intensity"),
-                valueText = "${(config.globalSandIntensity * 100f).toInt()}%"
-            ) { v ->
-                onUpdateConfig { it.copy(globalSandIntensity = v.coerceIn(0.1f, 2.0f)) }
+        if (config.isGlitterActive) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Glitter Color", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GlitterColorMode.entries.forEach { mode ->
+                        val isSelected = mode == config.glitterColorMode
+                        val swatchColor = when (mode) {
+                            GlitterColorMode.GOLD -> Color(0xFFFFD54F)
+                            GlitterColorMode.SILVER -> Color(0xFFE2E9F2)
+                            GlitterColorMode.ALBUM_ART -> albumColors.first ?: MaterialTheme.colorScheme.primary
+                        }
+                        SquashFilterChip(
+                            selected = isSelected,
+                            onClick = { onUpdateConfig { it.copy(glitterColorMode = mode) } },
+                            label = { Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .background(swatchColor, CircleShape)
+                                        .border(
+                                            width = 1.dp,
+                                            color = Color.White.copy(alpha = if (isSelected) 0.9f else 0.35f),
+                                            shape = CircleShape
+                                        )
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("phone_glitter_color_${mode.name.lowercase(Locale.US)}")
+                        )
+                    }
+                }
             }
-            StageFxColorRow(
-                label = "Sand Color",
-                selected = config.globalSandColorMode,
-                themePrimary = albumColors.first ?: MaterialTheme.colorScheme.primary,
-                testTagPrefix = "phone_layer_sand_color_",
-                onSelect = { mode -> onUpdateConfig { it.copy(globalSandColorMode = mode) } }
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Glitter Direction", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GlitterDirection.entries.forEach { dir ->
+                        val isSelected = dir == config.glitterDirection
+                        SquashFilterChip(
+                            selected = isSelected,
+                            onClick = { onUpdateConfig { it.copy(glitterDirection = dir) } },
+                            label = { Text(dir.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("phone_glitter_dir_${dir.name.lowercase(Locale.US)}")
+                        )
+                    }
+                }
+            }
+            SliderParam(
+                label = "Glitter Size",
+                value = config.glitterSize,
+                range = 0.4f..2.2f,
+                sliderModifier = Modifier.testTag("phone_glitter_size_slider"),
+                valueText = "%.1fx".format(Locale.US, config.glitterSize)
+            ) { v ->
+                onUpdateConfig { it.copy(glitterSize = v.coerceIn(0.4f, 2.2f)) }
+            }
+            SliderParam(
+                label = "Glitter Speed",
+                value = config.glitterSpeed,
+                range = 0.2f..2.5f,
+                sliderModifier = Modifier.testTag("phone_glitter_speed_slider"),
+                valueText = "%.1fx".format(Locale.US, config.glitterSpeed)
+            ) { v ->
+                onUpdateConfig { it.copy(glitterSpeed = v.coerceIn(0.2f, 2.5f)) }
+            }
+            SliderParam(
+                label = "Glitter Intensity",
+                value = config.glitterIntensity,
+                range = 0.1f..2.0f,
+                sliderModifier = Modifier.testTag("phone_glitter_intensity_slider"),
+                valueText = "${(config.glitterIntensity * 100f).toInt()}%"
+            ) { v ->
+                onUpdateConfig { it.copy(glitterIntensity = v.coerceIn(0.1f, 2.0f)) }
+            }
         }
 
         // Lightning Layer controls
@@ -1898,7 +2001,6 @@ private fun FullscreenVisualizerStage(
             .clipToBounds()
     ) {
         val unifiedLayersActive = !config.activeStyle.isDepthFamily && !config.activeStyle.isVideoBackground
-        val isKineticLyric = config.lyricEngineStyle == LyricEngineStyle.KINETIC
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1942,15 +2044,16 @@ private fun FullscreenVisualizerStage(
                 isFullscreenStage = true,
                 paused = hasActivePreview,
                 globalSmokeController = fullscreenSmokeController,
-                showUnifiedLyrics = unifiedLayersActive && !isKineticLyric && config.showLyricsOverlay && lyricsState.lyrics != null,
+                showUnifiedLyrics = false,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        if ((!unifiedLayersActive || isKineticLyric) && config.showLyricsOverlay && lyricsState.lyrics != null) {
+        if (config.showLyricsOverlay && lyricsState.lyrics?.lines?.isNotEmpty() == true) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(5f)
                     .depthLyricOverlayTilt(
                         enabled = config.tiltEnabled,
                         depthStrength = config.depthStrength
@@ -1958,6 +2061,8 @@ private fun FullscreenVisualizerStage(
             ) {
                 com.example.ui.components.FadeBlurAnimatedContent(
                     targetState = config.lyricEngineStyle,
+                    modifier = Modifier.fillMaxSize(),
+                    allowHardwareBlur = false,
                     durationMs = 280,
                     maxBlurDp = 12f,
                     label = "fullscreen_lyric_engine"
@@ -1976,7 +2081,7 @@ private fun FullscreenVisualizerStage(
                             albumPrimary = albumColors.first,
                             albumSecondary = albumColors.second,
                             albumBitmap = albumBitmap,
-                            matchVideoMotion = config.cinemaMatchVideoMotion,
+                            matchVideoMotion = false,
                             isVideoBackground = config.activeStyle.isVideoBackground,
                             compact = false,
                             onDoubleTapLyric = {
@@ -1997,7 +2102,12 @@ private fun FullscreenVisualizerStage(
                             albumPrimary = albumColors.first ?: Color(0xFF00E5FF),
                             albumSecondary = albumColors.second ?: Color(0xFFFF5282),
                             compact = false,
-                            showBackground = true,
+                            showBackground = false,
+                            showAdaptiveBadge = false,
+                            onDoubleTapLyric = {
+                                val adv = currentCycleLyric()
+                                bigLyricFeedback = adv.feedbackLabel
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.safeDrawing)

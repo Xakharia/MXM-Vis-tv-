@@ -62,9 +62,9 @@ import kotlin.math.sqrt
  * Real Google Filament 3D unified layered rendering stage.
  * Composites ALL 6 ordered layers inside the SAME Filament 3D Scene & Renderer:
  *   Layer 0 (z = 0.00): Visualizer scene (all 25 styles via [FilamentGeometryBuilder])
- *   Layer 1 (z = 0.25): Sand physics grains (additive vertex-colored mesh)
+ *   Layer 1 (z = 0.25): Depth-layered Glitter (star-glint far + blurred bokeh halos near; mutually exclusive with smoke)
  *   Layer 2 (z = 0.32): Lightning bolts + radial flashlight glow (additive mesh)
- *   Layer 3 (z = 0.45): Back volumetric smoke (textured transparent quad)
+ *   Layer 3 (z = 0.45): Back volumetric smoke (textured transparent quad; mutually exclusive with glitter)
  *   Layer 4 (z = 0.60): Lyrics engine — Kinetic or plain/preset (textured transparent quad)
  *   Layer 5 (z = 0.75): Front foreground smoke wisps (textured transparent quad)
  */
@@ -238,12 +238,12 @@ private class FilamentStageController(
     private companion object {
         const val CAM_Z = 4.1f
         const val TAN_HALF_FOV = 0.41421356f // tan(22.5°)
-        const val Z_SAND = 0.25f
+        const val Z_GLITTER = 0.25f
         const val Z_LIGHTNING = 0.32f
         const val Z_SMOKE_BACK = 0.45f
         const val Z_LYRICS = 0.60f
         const val Z_SMOKE_FRONT = 0.75f
-        const val MAX_FX_QUADS = 180
+        const val MAX_FX_QUADS = 360
     }
 
     // Layer 0: Visualizer buffers
@@ -255,7 +255,7 @@ private class FilamentStageController(
     private val posFloats: FloatBuffer = posDirect.asFloatBuffer()
     private val colDirect: ByteBuffer = ByteBuffer.allocateDirect(maxVerts * 4).order(ByteOrder.nativeOrder())
 
-    // Layer 1 (Sands) + Layer 2 (Lightning & Flashlight) additive buffers
+    // Layer 1 (Glitter) + Layer 2 (Lightning & Flashlight) additive buffers
     private val maxFxVerts = MAX_FX_QUADS * 4
     private val maxFxIndices = MAX_FX_QUADS * 6
     private val fxPosDirect: ByteBuffer = ByteBuffer.allocateDirect(maxFxVerts * 12).order(ByteOrder.nativeOrder())
@@ -263,7 +263,7 @@ private class FilamentStageController(
     private val fxColDirect: ByteBuffer = ByteBuffer.allocateDirect(maxFxVerts * 4).order(ByteOrder.nativeOrder())
 
     // Shared layer simulation engines
-    private val sandEngine = StageLayerSandEngine(maxGrains = 120)
+    private val glitterEngine = StageLayerGlitterEngine(maxParticles = 120)
     private val lightningEngine = StageLayerLightningEngine()
     private val lyricsRenderer = StageLayerLyricsRenderer()
 
@@ -447,7 +447,7 @@ private class FilamentStageController(
             vb.setBufferAt(eng, 0, posDirect)
             vb.setBufferAt(eng, 1, colDirect)
 
-            // Layers 1 & 2: Sands + Lightning/Flashlight in additive Filament 3D mesh
+            // Layers 1 & 2: Glitter + Lightning/Flashlight in additive Filament 3D mesh
             val g = gravityProvider()
             buildFxLayerMesh(
                 eng = eng,
@@ -461,6 +461,9 @@ private class FilamentStageController(
                 pR = palette.primary.red,
                 pG = palette.primary.green,
                 pB = palette.primary.blue,
+                sR = palette.secondary.red,
+                sG = palette.secondary.green,
+                sB = palette.secondary.blue,
                 isTv = isTv,
                 isSlow = isSlow
             )
@@ -505,6 +508,9 @@ private class FilamentStageController(
         pR: Float,
         pG: Float,
         pB: Float,
+        sR: Float,
+        sG: Float,
+        sB: Float,
         isTv: Boolean,
         isSlow: Boolean
     ) {
@@ -514,34 +520,79 @@ private class FilamentStageController(
         var q = 0
 
         val primaryCol = Color(pR, pG, pB)
-        val sandEnabled = cfg.globalSandEnabled
-        val sandIntensity = cfg.globalSandIntensity.coerceIn(0.1f, 2.0f)
-        val sandColor = cfg.globalSandColorMode.resolveColor(primaryCol)
-        if (sandEnabled) {
+        val secondaryCol = Color(sR, sG, sB)
+        if (cfg.isGlitterActive) {
             val n = when {
-                isSlow -> 36
-                isTv -> 72
-                else -> 110
+                isSlow -> 38
+                isTv -> 74
+                else -> 112
             }
-            sandEngine.step(dtSec, frame, gx, gy, (cfg.intensity * sandIntensity).coerceIn(0.1f, 2.5f), phase, n)
-            val halfH = (CAM_Z - Z_SAND) * TAN_HALF_FOV
+            glitterEngine.step(
+                dtSec = dtSec,
+                frame = frame,
+                phase = phase,
+                colorMode = cfg.glitterColorMode,
+                intensity = cfg.glitterIntensity,
+                sizeScale = cfg.glitterSize,
+                speedScale = cfg.glitterSpeed,
+                direction = cfg.glitterDirection,
+                primaryColor = primaryCol,
+                secondaryColor = secondaryCol,
+                activeCount = n
+            )
+            val halfH = (CAM_Z - Z_GLITTER) * TAN_HALF_FOV
             val halfW = halfH * aspect
             for (i in 0 until n) {
-                if (q >= MAX_FX_QUADS) break
-                val cx = sandEngine.posX[i] * halfW
-                val cy = sandEngine.posY[i] * halfH
-                val sz = sandEngine.sizes[i] * halfH * (0.75f + 0.35f * sandIntensity)
-                val wm = sandEngine.warmth[i]
-                val a = (sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f) * sandIntensity).coerceIn(0f, 1f)
-                val rF = if (cfg.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) (0.76f + 0.24f * wm) else sandColor.red * (0.82f + 0.18f * wm)
-                val gF = if (cfg.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) (0.64f + 0.24f * (1f - wm) + pG * 0.14f) else sandColor.green * (0.82f + 0.18f * (1f - wm))
-                val bF = if (cfg.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) (0.42f + 0.36f * pB * (1f - wm)) else sandColor.blue * (0.82f + 0.18f * (1f - wm))
-                val r = (rF * a * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val g = (gF * a * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val b = (bF * a * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val ab = (a * 255f).roundToInt().coerceIn(0, 255).toByte()
-                putFxQuad(cx - sz, cy - sz, cx + sz, cy + sz, Z_SAND, r, g, b, ab)
-                q++
+                if (q >= MAX_FX_QUADS - 3) break
+                val a = glitterEngine.renderAlpha[i]
+                if (a < 0.02f) continue
+                val cx = glitterEngine.posX[i] * halfW
+                val cy = glitterEngine.posY[i] * halfH
+                val sz = glitterEngine.renderSize[i] * halfH
+                val blurVal = glitterEngine.blur[i]
+                val shineVal = glitterEngine.shine[i]
+                val crF = glitterEngine.colR[i]
+                val cgF = glitterEngine.colG[i]
+                val cbF = glitterEngine.colB[i]
+
+                if (blurVal > 0.15f) {
+                    // Near blurred bokeh: concentric translucent additive halos simulate depth-of-field blur
+                    val outerR = sz * (1.75f + blurVal * 0.85f)
+                    val oa = a * 0.24f
+                    putFxQuad(
+                        cx - outerR, cy - outerR, cx + outerR, cy + outerR, Z_GLITTER,
+                        (crF * oa * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (cgF * oa * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (cbF * oa * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (oa * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    ); q++
+                    val midR = sz * 1.15f
+                    val ma = a * 0.36f
+                    putFxQuad(
+                        cx - midR, cy - midR, cx + midR, cy + midR, Z_GLITTER + 0.002f,
+                        (crF * ma * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (cgF * ma * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (cbF * ma * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (ma * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    ); q++
+                } else {
+                    // Far tiny speck: pinpoint core + sharp 4-point star glint streaks
+                    val coreR = (sz * 0.58f).coerceAtLeast(halfH * 0.003f)
+                    putFxQuad(
+                        cx - coreR, cy - coreR, cx + coreR, cy + coreR, Z_GLITTER + 0.004f,
+                        (crF * a * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (cgF * a * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (cbF * a * 255f).roundToInt().coerceIn(0, 255).toByte(),
+                        (a * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    ); q++
+                    if (shineVal > 0.22f) {
+                        val rayLen = sz * (1.8f + shineVal * 2.8f)
+                        val rayThick = (coreR * 0.42f).coerceAtLeast(halfH * 0.0016f)
+                        val sa = (a * shineVal * 0.90f * 255f).roundToInt().coerceIn(0, 255).toByte()
+                        putFxQuad(cx - rayLen, cy - rayThick, cx + rayLen, cy + rayThick, Z_GLITTER + 0.005f, sa, sa, sa, sa); q++
+                        putFxQuad(cx - rayThick, cy - rayLen, cx + rayThick, cy + rayLen, Z_GLITTER + 0.005f, sa, sa, sa, sa); q++
+                    }
+                }
             }
         }
 
@@ -604,7 +655,7 @@ private class FilamentStageController(
 
         // Collapse unused quads to origin so zero stale pixels render
         while (q < MAX_FX_QUADS) {
-            putFxQuad(0f, 0f, 0f, 0f, Z_SAND, 0, 0, 0, 0)
+            putFxQuad(0f, 0f, 0f, 0f, Z_GLITTER, 0, 0, 0, 0)
             q++
         }
         fxPosDirect.position(0)
@@ -640,7 +691,7 @@ private class FilamentStageController(
 
     private fun updateSmokeOverlayTextures(eng: Engine, cfg: VisualizerConfig, isSlow: Boolean) {
         val sc = smokeControllerProvider()
-        val active = sc != null && sc.enabled && cfg.globalSmokeEnabled && !isSlow
+        val active = sc != null && sc.enabled && cfg.isSmokeActive && !isSlow
         smokeBackMi?.setParameter("opacity", if (active && !sc!!.suppressBackLayer && lastUploadedSmokeVer > 0L) 1.0f else 0.0f)
         smokeFrontMi?.setParameter("opacity", if (active && lastUploadedSmokeVer > 0L) 1.0f else 0.0f)
         if (!active || sc == null) return

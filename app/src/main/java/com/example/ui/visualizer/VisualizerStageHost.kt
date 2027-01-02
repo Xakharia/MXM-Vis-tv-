@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -582,12 +583,27 @@ fun VisualizerStageHost(
             }
         }
 
-        if (globalSmokeController != null && !engineHandlesUnifiedLayers) {
-            GlobalSmokeCanvasLayer(
-                controller = globalSmokeController,
-                layer = GlobalSmokeLayer.BACK,
-                modifier = Modifier.fillMaxSize()
-            )
+        if (!engineHandlesUnifiedLayers) {
+            if (config.isGlitterActive) {
+                val fallbackPalette = resolveEffectiveVisualizerPalette(config, albumColors.first, albumColors.second)
+                GlobalGlitterCanvasLayer(
+                    config = config,
+                    frameProvider = frameProvider,
+                    phaseProvider = phaseProvider,
+                    primaryColor = fallbackPalette.primary,
+                    secondaryColor = fallbackPalette.secondary,
+                    isTvHost = isTvHost,
+                    isSlowTv = isTvHost && tvProfile == TvPerformanceProfile.SLOW,
+                    paused = paused,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (globalSmokeController != null && config.isSmokeActive) {
+                GlobalSmokeCanvasLayer(
+                    controller = globalSmokeController,
+                    layer = GlobalSmokeLayer.BACK,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         // Cross-engine / Canvas morph pulse transition (intra-OpenGL style switches use a real
@@ -758,6 +774,7 @@ fun StageLivePreviewBox(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(5f)
                         .depthLyricOverlayTilt(
                             enabled = config.tiltEnabled,
                             depthStrength = config.depthStrength
@@ -765,6 +782,8 @@ fun StageLivePreviewBox(
                 ) {
                     FadeBlurAnimatedContent(
                         targetState = config.lyricEngineStyle,
+                        modifier = Modifier.fillMaxSize(),
+                        allowHardwareBlur = false,
                         durationMs = 280,
                         maxBlurDp = 12f,
                         label = "preview_lyric_engine"

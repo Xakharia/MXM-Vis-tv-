@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -119,9 +122,10 @@ fun LyricPresetHost(
     albumPrimary: Color,
     albumSecondary: Color,
     compact: Boolean = false,
-    showBackground: Boolean = true,
-    showAdaptiveBadge: Boolean = true,
+    showBackground: Boolean = false,
+    showAdaptiveBadge: Boolean = false,
     paused: Boolean = false,
+    onDoubleTapLyric: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val analyzer = remember { SongStructureAnalyzer() }
@@ -161,7 +165,7 @@ fun LyricPresetHost(
             for (i in lines.indices) {
                 if (lines[i].timeMs <= effectivePosMs) idx = i else break
             }
-            if (idx >= 0) idx else lyricsState.activeLineIndex.coerceIn(-1, lines.lastIndex)
+            if (idx >= 0) idx else lyricsState.activeLineIndex.coerceIn(0, lines.lastIndex)
         }
     }
 
@@ -201,11 +205,8 @@ fun LyricPresetHost(
     }
 
     val clampedCfg = presetConfig.clamped()
-    val sectionMultInt = if (clampedCfg.adaptiveModeEnabled) structure.section.intensityMultiplier else 1f
-    val sectionMultSpd = if (clampedCfg.adaptiveModeEnabled) structure.section.speedMultiplier else 1f
-
-    val effectiveIntensity = (clampedCfg.animationIntensity * sectionMultInt).coerceIn(0.2f, 2.2f)
-    val effectiveSpeed = (clampedCfg.transitionSpeed * sectionMultSpd).coerceIn(0.35f, 2.4f)
+    val effectiveIntensity = clampedCfg.animationIntensity.coerceIn(0.2f, 2.2f)
+    val effectiveSpeed = clampedCfg.transitionSpeed.coerceIn(0.35f, 2.4f)
 
     val (presetPrimHex, presetSecHex) = style.accentColorPair()
     val rawPrimary = if (style == LyricEngineStyle.EDITORIAL_MAGAZINE || style == LyricEngineStyle.RETRO_FILM_VHS) {
@@ -240,23 +241,37 @@ fun LyricPresetHost(
         effectivePositionMs = effectivePosMs,
         durationMs = playback.durationMs,
         isPlaying = playback.isPlaying,
-        frame = frame,
+        frame = AudioAnalysisFrame(),
         timeSec = frameClockSec * effectiveSpeed,
         effectiveIntensity = effectiveIntensity,
         effectiveSpeed = effectiveSpeed,
         typographyScale = clampedCfg.typographyScale,
         letterSpacingSp = clampedCfg.letterSpacingSp,
-        audioReactive = clampedCfg.audioReactiveEnabled,
+        audioReactive = false,
         fontFamily = resolvedFont,
         primaryColor = primaryColor,
         secondaryColor = secondaryColor,
-        backgroundType = clampedCfg.backgroundType,
+        backgroundType = LyricBackgroundType.TRANSPARENT,
         structure = structure,
-        adaptiveModeEnabled = clampedCfg.adaptiveModeEnabled,
+        adaptiveModeEnabled = false,
         compact = compact
     )
 
-    Box(modifier = modifier.fillMaxSize().testTag("lyric_preset_host_${style.name.lowercase()}")) {
+    val currentDoubleTap by rememberUpdatedState(onDoubleTapLyric)
+    val tapModifier = if (onDoubleTapLyric != null) {
+        Modifier.pointerInput(Unit) {
+            detectTapGestures(onDoubleTap = { currentDoubleTap?.invoke() })
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(tapModifier)
+            .testTag("lyric_preset_host_${style.name.lowercase()}")
+    ) {
         when (style) {
             LyricEngineStyle.KARAOKE_FLOW -> KaraokeFlowRenderer(state, Modifier.fillMaxSize())
             LyricEngineStyle.KINETIC_CINEMA -> KineticCinemaRenderer(state, Modifier.fillMaxSize())

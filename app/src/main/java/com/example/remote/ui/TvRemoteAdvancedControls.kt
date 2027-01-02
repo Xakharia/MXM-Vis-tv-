@@ -94,8 +94,15 @@ private fun TvRemoteSmokeCard(
                 style = MaterialTheme.typography.bodyMedium
             )
             SquashSwitch(
-                checked = config.globalSmokeEnabled,
-                onCheckedChange = { enabled -> onUpdateConfig { it.copy(globalSmokeEnabled = enabled) } },
+                checked = config.isSmokeActive,
+                onCheckedChange = { enabled ->
+                    onUpdateConfig {
+                        it.withAtmosphereMode(
+                            if (enabled) com.example.model.StageAtmosphereMode.SMOKE
+                            else com.example.model.StageAtmosphereMode.OFF
+                        )
+                    }
+                },
                 modifier = Modifier.testTag("tv_remote_smoke_switch")
             )
         }

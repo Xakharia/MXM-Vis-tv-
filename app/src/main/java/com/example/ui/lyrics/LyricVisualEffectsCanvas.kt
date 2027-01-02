@@ -235,6 +235,19 @@ fun LyricTextEffectAura(
     compact: Boolean = false,
     animate: Boolean = true
 ) {
+    // Background auras intentionally disabled; only letter-level text effects are rendered.
+    return
+}
+
+@Composable
+private fun UnusedLyricTextEffectAuraBody(
+    effect: LyricVisualEffect,
+    lineKey: String,
+    modifier: Modifier = Modifier,
+    textBaselineFractionY: Float = 0.62f,
+    compact: Boolean = false,
+    animate: Boolean = true
+) {
     if (effect == LyricVisualEffect.NONE) return
 
     val phase = if (animate) {
@@ -303,6 +316,9 @@ fun LyricDepartingTrailAura(
     triggerKey: String,
     modifier: Modifier = Modifier
 ) {
+    // Departing background trails intentionally disabled; only pure text effects remain.
+    return
+    @Suppress("UNREACHABLE_CODE")
     if (effect != LyricVisualEffect.SMOKE && effect != LyricVisualEffect.MIST) return
     val trail = remember(triggerKey) { Animatable(0f) }
     LaunchedEffect(triggerKey, effect) {

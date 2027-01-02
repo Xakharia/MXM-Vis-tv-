@@ -110,10 +110,13 @@ class UserPreferencesRepository(private val context: Context) {
         val SMOKE_REFILL_SPEED = floatPreferencesKey("smoke_refill_speed")
         val SMOKE_REFILL_AUDIO = stringPreferencesKey("smoke_refill_audio")
         val SMOKE_OPACITY = floatPreferencesKey("smoke_opacity")
+        val GLOBAL_ATMOSPHERE_MODE = stringPreferencesKey("global_atmosphere_mode")
         val GLOBAL_SMOKE_ENABLED = booleanPreferencesKey("global_smoke_enabled")
-        val GLOBAL_SAND_ENABLED = booleanPreferencesKey("global_sand_enabled")
-        val GLOBAL_SAND_INTENSITY = floatPreferencesKey("global_sand_intensity")
-        val GLOBAL_SAND_COLOR = stringPreferencesKey("global_sand_color")
+        val GLITTER_COLOR_MODE = stringPreferencesKey("glitter_color_mode")
+        val GLITTER_INTENSITY = floatPreferencesKey("glitter_intensity")
+        val GLITTER_SIZE = floatPreferencesKey("glitter_size")
+        val GLITTER_SPEED = floatPreferencesKey("glitter_speed")
+        val GLITTER_DIRECTION = stringPreferencesKey("glitter_direction")
         val GLOBAL_LIGHTNING_ENABLED = booleanPreferencesKey("global_lightning_enabled")
         val GLOBAL_LIGHTNING_INTENSITY = floatPreferencesKey("global_lightning_intensity")
         val GLOBAL_LIGHTNING_COLOR = stringPreferencesKey("global_lightning_color")
@@ -311,10 +314,17 @@ class UserPreferencesRepository(private val context: Context) {
                 } ?: RefillAudioDriver.NONE,
                 opacity = (prefs[Keys.SMOKE_OPACITY] ?: 0.30f).coerceIn(0.0f, 1.0f)
             ),
-            globalSmokeEnabled = prefs[Keys.GLOBAL_SMOKE_ENABLED] ?: true,
-            globalSandEnabled = prefs[Keys.GLOBAL_SAND_ENABLED] ?: true,
-            globalSandIntensity = (prefs[Keys.GLOBAL_SAND_INTENSITY] ?: 1.0f).coerceIn(0.1f, 2.0f),
-            globalSandColorMode = com.example.model.StageFxColorMode.fromStoredName(prefs[Keys.GLOBAL_SAND_COLOR]),
+            globalAtmosphereMode = com.example.model.StageAtmosphereMode.fromStoredName(prefs[Keys.GLOBAL_ATMOSPHERE_MODE]),
+            globalSmokeEnabled = if (prefs[Keys.GLOBAL_ATMOSPHERE_MODE] != null) {
+                prefs[Keys.GLOBAL_ATMOSPHERE_MODE] == com.example.model.StageAtmosphereMode.SMOKE.name
+            } else {
+                false
+            },
+            glitterColorMode = com.example.model.GlitterColorMode.fromStoredName(prefs[Keys.GLITTER_COLOR_MODE]),
+            glitterIntensity = (prefs[Keys.GLITTER_INTENSITY] ?: 1.0f).coerceIn(0.1f, 2.0f),
+            glitterSize = (prefs[Keys.GLITTER_SIZE] ?: 1.0f).coerceIn(0.4f, 2.2f),
+            glitterSpeed = (prefs[Keys.GLITTER_SPEED] ?: 1.0f).coerceIn(0.2f, 2.5f),
+            glitterDirection = com.example.model.GlitterDirection.fromStoredName(prefs[Keys.GLITTER_DIRECTION]),
             globalLightningEnabled = prefs[Keys.GLOBAL_LIGHTNING_ENABLED] ?: true,
             globalLightningIntensity = (prefs[Keys.GLOBAL_LIGHTNING_INTENSITY] ?: 1.0f).coerceIn(0.1f, 2.0f),
             globalLightningColorMode = com.example.model.StageFxColorMode.fromStoredName(prefs[Keys.GLOBAL_LIGHTNING_COLOR]),
@@ -483,10 +493,14 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SMOKE_REFILL_SPEED] = updated.smokePhysics.refillSpeed.coerceIn(0.0f, 2.5f)
             prefs[Keys.SMOKE_REFILL_AUDIO] = updated.smokePhysics.refillAudioDriver.name
             prefs[Keys.SMOKE_OPACITY] = updated.smokePhysics.opacity.coerceIn(0.0f, 1.0f)
-            prefs[Keys.GLOBAL_SMOKE_ENABLED] = updated.globalSmokeEnabled
-            prefs[Keys.GLOBAL_SAND_ENABLED] = updated.globalSandEnabled
-            prefs[Keys.GLOBAL_SAND_INTENSITY] = updated.globalSandIntensity.coerceIn(0.1f, 2.0f)
-            prefs[Keys.GLOBAL_SAND_COLOR] = updated.globalSandColorMode.name
+            val effectiveMode = updated.effectiveAtmosphereMode
+            prefs[Keys.GLOBAL_ATMOSPHERE_MODE] = effectiveMode.name
+            prefs[Keys.GLOBAL_SMOKE_ENABLED] = effectiveMode == com.example.model.StageAtmosphereMode.SMOKE
+            prefs[Keys.GLITTER_COLOR_MODE] = updated.glitterColorMode.name
+            prefs[Keys.GLITTER_INTENSITY] = updated.glitterIntensity.coerceIn(0.1f, 2.0f)
+            prefs[Keys.GLITTER_SIZE] = updated.glitterSize.coerceIn(0.4f, 2.2f)
+            prefs[Keys.GLITTER_SPEED] = updated.glitterSpeed.coerceIn(0.2f, 2.5f)
+            prefs[Keys.GLITTER_DIRECTION] = updated.glitterDirection.name
             prefs[Keys.GLOBAL_LIGHTNING_ENABLED] = updated.globalLightningEnabled
             prefs[Keys.GLOBAL_LIGHTNING_INTENSITY] = updated.globalLightningIntensity.coerceIn(0.1f, 2.0f)
             prefs[Keys.GLOBAL_LIGHTNING_COLOR] = updated.globalLightningColorMode.name
