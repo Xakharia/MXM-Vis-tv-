@@ -19,6 +19,7 @@ import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RefillAudioDriver
 import com.example.model.RenderEngineMode
 import com.example.model.SandBassPulseMode
+import com.example.model.StageFxColorMode
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
 import com.example.model.VisualizerStyle
@@ -90,6 +91,15 @@ data class SyncedConfig(
     val smokeRefillAudioDriver: String = RefillAudioDriver.NONE.name,
     val smokeOpacity: Float = 0.30f,
     val globalSmokeEnabled: Boolean = true,
+    val globalSandEnabled: Boolean = true,
+    val globalSandIntensity: Float = 1.0f,
+    val globalSandColorMode: String = StageFxColorMode.AUTO.name,
+    val globalLightningEnabled: Boolean = true,
+    val globalLightningIntensity: Float = 1.0f,
+    val globalLightningColorMode: String = StageFxColorMode.AUTO.name,
+    val globalStrobeEnabled: Boolean = true,
+    val globalStrobeIntensity: Float = 1.0f,
+    val globalStrobeColorMode: String = StageFxColorMode.AUTO.name,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
     val lyricEngineStyle: String = LyricEngineStyle.KINETIC.name,
@@ -203,6 +213,15 @@ fun VisualizerConfig.toSyncedConfig(
     smokeRefillAudioDriver = smokePhysics.refillAudioDriver.name,
     smokeOpacity = smokePhysics.opacity,
     globalSmokeEnabled = globalSmokeEnabled,
+    globalSandEnabled = globalSandEnabled,
+    globalSandIntensity = globalSandIntensity,
+    globalSandColorMode = globalSandColorMode.name,
+    globalLightningEnabled = globalLightningEnabled,
+    globalLightningIntensity = globalLightningIntensity,
+    globalLightningColorMode = globalLightningColorMode.name,
+    globalStrobeEnabled = globalStrobeEnabled,
+    globalStrobeIntensity = globalStrobeIntensity,
+    globalStrobeColorMode = globalStrobeColorMode.name,
     showTrackOverlay = showTrackOverlay,
     showLyricsOverlay = showLyricsOverlay,
     lyricEngineStyle = lyricEngineStyle.name,
@@ -324,6 +343,15 @@ fun VisualizerConfig.applySyncedConfig(synced: SyncedConfig): VisualizerConfig {
             opacity = synced.smokeOpacity.coerceIn(0f, 1f)
         ),
         globalSmokeEnabled = synced.globalSmokeEnabled,
+        globalSandEnabled = synced.globalSandEnabled,
+        globalSandIntensity = synced.globalSandIntensity.coerceIn(0.1f, 2.0f),
+        globalSandColorMode = safeEnum(synced.globalSandColorMode, globalSandColorMode),
+        globalLightningEnabled = synced.globalLightningEnabled,
+        globalLightningIntensity = synced.globalLightningIntensity.coerceIn(0.1f, 2.0f),
+        globalLightningColorMode = safeEnum(synced.globalLightningColorMode, globalLightningColorMode),
+        globalStrobeEnabled = synced.globalStrobeEnabled,
+        globalStrobeIntensity = synced.globalStrobeIntensity.coerceIn(0.1f, 2.0f),
+        globalStrobeColorMode = safeEnum(synced.globalStrobeColorMode, globalStrobeColorMode),
         showTrackOverlay = synced.showTrackOverlay,
         showLyricsOverlay = synced.showLyricsOverlay,
         lyricEngineStyle = safeEnum(synced.lyricEngineStyle, lyricEngineStyle),
@@ -432,6 +460,15 @@ object SyncedConfigCodec {
         "smokeRefillAudioDriver" to cfg.smokeRefillAudioDriver,
         "smokeOpacity" to cfg.smokeOpacity,
         "globalSmokeEnabled" to cfg.globalSmokeEnabled,
+        "globalSandEnabled" to cfg.globalSandEnabled,
+        "globalSandIntensity" to cfg.globalSandIntensity,
+        "globalSandColorMode" to cfg.globalSandColorMode,
+        "globalLightningEnabled" to cfg.globalLightningEnabled,
+        "globalLightningIntensity" to cfg.globalLightningIntensity,
+        "globalLightningColorMode" to cfg.globalLightningColorMode,
+        "globalStrobeEnabled" to cfg.globalStrobeEnabled,
+        "globalStrobeIntensity" to cfg.globalStrobeIntensity,
+        "globalStrobeColorMode" to cfg.globalStrobeColorMode,
         "showTrackOverlay" to cfg.showTrackOverlay,
         "showLyricsOverlay" to cfg.showLyricsOverlay,
         "lyricEngineStyle" to cfg.lyricEngineStyle,
@@ -594,6 +631,15 @@ object SyncedConfigCodec {
                 "smokeRefillAudioDriver" -> c.copy(smokeRefillAudioDriver = v.asString(c.smokeRefillAudioDriver))
                 "smokeOpacity" -> c.copy(smokeOpacity = v.asFloat(c.smokeOpacity))
                 "globalSmokeEnabled" -> c.copy(globalSmokeEnabled = v.asBoolean(c.globalSmokeEnabled))
+                "globalSandEnabled" -> c.copy(globalSandEnabled = v.asBoolean(c.globalSandEnabled))
+                "globalSandIntensity" -> c.copy(globalSandIntensity = v.asFloat(c.globalSandIntensity))
+                "globalSandColorMode" -> c.copy(globalSandColorMode = v.asString(c.globalSandColorMode))
+                "globalLightningEnabled" -> c.copy(globalLightningEnabled = v.asBoolean(c.globalLightningEnabled))
+                "globalLightningIntensity" -> c.copy(globalLightningIntensity = v.asFloat(c.globalLightningIntensity))
+                "globalLightningColorMode" -> c.copy(globalLightningColorMode = v.asString(c.globalLightningColorMode))
+                "globalStrobeEnabled" -> c.copy(globalStrobeEnabled = v.asBoolean(c.globalStrobeEnabled))
+                "globalStrobeIntensity" -> c.copy(globalStrobeIntensity = v.asFloat(c.globalStrobeIntensity))
+                "globalStrobeColorMode" -> c.copy(globalStrobeColorMode = v.asString(c.globalStrobeColorMode))
                 "showTrackOverlay" -> c.copy(showTrackOverlay = v.asBoolean(c.showTrackOverlay))
                 "showLyricsOverlay" -> c.copy(showLyricsOverlay = v.asBoolean(c.showLyricsOverlay))
                 "lyricEngineStyle" -> c.copy(lyricEngineStyle = v.asString(c.lyricEngineStyle))

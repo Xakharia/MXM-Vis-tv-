@@ -78,6 +78,7 @@ import com.example.model.ModernLyricWordMode
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RenderEngineMode
 import com.example.model.SandBassPulseMode
+import com.example.model.StageFxColorMode
 import com.example.model.TvVideoPlaybackMode
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
@@ -534,6 +535,114 @@ fun TvSettingsPanel(
                                     checked = tvUi.showFpsOverlay,
                                     onToggle = { onToggleFpsOverlay(!tvUi.showFpsOverlay) },
                                     modifier = Modifier.testTag("tv_fps_overlay_toggle")
+                                )
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Sand Layer",
+                                    subtitle = "Audio-reactive falling sand layer inside the engine",
+                                    checked = config.globalSandEnabled,
+                                    onToggle = { onUpdateConfig { it.copy(globalSandEnabled = !it.globalSandEnabled) } },
+                                    modifier = Modifier.testTag("tv_layer_sand_toggle")
+                                )
+                            }
+                            if (config.globalSandEnabled) {
+                                item {
+                                    TvSliderRow(
+                                        title = "Sand Intensity",
+                                        value = config.globalSandIntensity,
+                                        valueRange = 0.1f..2.0f,
+                                        step = 0.1f,
+                                        valueText = "${(config.globalSandIntensity * 100f).toInt()}%",
+                                        onChange = { v -> onUpdateConfig { it.copy(globalSandIntensity = v.coerceIn(0.1f, 2.0f)) } },
+                                        modifier = Modifier.testTag("tv_layer_sand_intensity")
+                                    )
+                                }
+                                item {
+                                    val modes = StageFxColorMode.entries
+                                    val idx = modes.indexOf(config.globalSandColorMode).coerceAtLeast(0)
+                                    TvOptionCycleRow(
+                                        title = "Sand Color",
+                                        valueLabel = config.globalSandColorMode.label,
+                                        onPrev = { onUpdateConfig { it.copy(globalSandColorMode = modes[(idx - 1 + modes.size) % modes.size]) } },
+                                        onNext = { onUpdateConfig { it.copy(globalSandColorMode = modes[(idx + 1) % modes.size]) } },
+                                        modifier = Modifier.testTag("tv_layer_sand_color")
+                                    )
+                                }
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Lightning Layer",
+                                    subtitle = "Beat-synced branching lightning bolts",
+                                    checked = config.globalLightningEnabled,
+                                    onToggle = { onUpdateConfig { it.copy(globalLightningEnabled = !it.globalLightningEnabled) } },
+                                    modifier = Modifier.testTag("tv_layer_lightning_toggle")
+                                )
+                            }
+                            if (config.globalLightningEnabled) {
+                                item {
+                                    TvSliderRow(
+                                        title = "Lightning Intensity",
+                                        value = config.globalLightningIntensity,
+                                        valueRange = 0.1f..2.0f,
+                                        step = 0.1f,
+                                        valueText = "${(config.globalLightningIntensity * 100f).toInt()}%",
+                                        onChange = { v -> onUpdateConfig { it.copy(globalLightningIntensity = v.coerceIn(0.1f, 2.0f)) } },
+                                        modifier = Modifier.testTag("tv_layer_lightning_intensity")
+                                    )
+                                }
+                                item {
+                                    val modes = StageFxColorMode.entries
+                                    val idx = modes.indexOf(config.globalLightningColorMode).coerceAtLeast(0)
+                                    TvOptionCycleRow(
+                                        title = "Lightning Color",
+                                        valueLabel = config.globalLightningColorMode.label,
+                                        onPrev = { onUpdateConfig { it.copy(globalLightningColorMode = modes[(idx - 1 + modes.size) % modes.size]) } },
+                                        onNext = { onUpdateConfig { it.copy(globalLightningColorMode = modes[(idx + 1) % modes.size]) } },
+                                        modifier = Modifier.testTag("tv_layer_lightning_color")
+                                    )
+                                }
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Strobe / Flash Layer",
+                                    subtitle = "Full-screen beat-synced flash wash",
+                                    checked = config.globalStrobeEnabled,
+                                    onToggle = { onUpdateConfig { it.copy(globalStrobeEnabled = !it.globalStrobeEnabled) } },
+                                    modifier = Modifier.testTag("tv_layer_strobe_toggle")
+                                )
+                            }
+                            if (config.globalStrobeEnabled) {
+                                item {
+                                    TvSliderRow(
+                                        title = "Strobe Intensity",
+                                        value = config.globalStrobeIntensity,
+                                        valueRange = 0.1f..2.0f,
+                                        step = 0.1f,
+                                        valueText = "${(config.globalStrobeIntensity * 100f).toInt()}%",
+                                        onChange = { v -> onUpdateConfig { it.copy(globalStrobeIntensity = v.coerceIn(0.1f, 2.0f)) } },
+                                        modifier = Modifier.testTag("tv_layer_strobe_intensity")
+                                    )
+                                }
+                                item {
+                                    val modes = StageFxColorMode.entries
+                                    val idx = modes.indexOf(config.globalStrobeColorMode).coerceAtLeast(0)
+                                    TvOptionCycleRow(
+                                        title = "Strobe Color",
+                                        valueLabel = config.globalStrobeColorMode.label,
+                                        onPrev = { onUpdateConfig { it.copy(globalStrobeColorMode = modes[(idx - 1 + modes.size) % modes.size]) } },
+                                        onNext = { onUpdateConfig { it.copy(globalStrobeColorMode = modes[(idx + 1) % modes.size]) } },
+                                        modifier = Modifier.testTag("tv_layer_strobe_color")
+                                    )
+                                }
+                            }
+                            item {
+                                TvToggleRow(
+                                    title = "Smoke Layer",
+                                    subtitle = "Back & front volumetric smoke around lyrics",
+                                    checked = config.globalSmokeEnabled,
+                                    onToggle = { onUpdateConfig { it.copy(globalSmokeEnabled = !it.globalSmokeEnabled) } },
+                                    modifier = Modifier.testTag("tv_layer_smoke_toggle")
                                 )
                             }
                             item {
@@ -1664,33 +1773,6 @@ fun TvSettingsPanel(
                                     subtitle = "Display live rendered FPS in the top-left corner",
                                     checked = tvUi.showFpsOverlay,
                                     onToggle = { onToggleFpsOverlay(!tvUi.showFpsOverlay) }
-                                )
-                            }
-                            item {
-                                TvToggleRow(
-                                    title = "Sand Layer",
-                                    subtitle = "Audio-reactive falling sand layer inside the engine",
-                                    checked = config.globalSandEnabled,
-                                    onToggle = { onUpdateConfig { it.copy(globalSandEnabled = !it.globalSandEnabled) } },
-                                    modifier = Modifier.testTag("tv_layer_sand_toggle")
-                                )
-                            }
-                            item {
-                                TvToggleRow(
-                                    title = "Lightning & Flash Layer",
-                                    subtitle = "Beat-synced lightning bolts & atmospheric flash",
-                                    checked = config.globalLightningEnabled,
-                                    onToggle = { onUpdateConfig { it.copy(globalLightningEnabled = !it.globalLightningEnabled) } },
-                                    modifier = Modifier.testTag("tv_layer_lightning_toggle")
-                                )
-                            }
-                            item {
-                                TvToggleRow(
-                                    title = "Smoke Layer",
-                                    subtitle = "Back & front volumetric smoke around lyrics",
-                                    checked = config.globalSmokeEnabled,
-                                    onToggle = { onUpdateConfig { it.copy(globalSmokeEnabled = !it.globalSmokeEnabled) } },
-                                    modifier = Modifier.testTag("tv_layer_smoke_toggle")
                                 )
                             }
                             item {

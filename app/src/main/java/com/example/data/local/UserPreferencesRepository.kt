@@ -111,6 +111,15 @@ class UserPreferencesRepository(private val context: Context) {
         val SMOKE_REFILL_AUDIO = stringPreferencesKey("smoke_refill_audio")
         val SMOKE_OPACITY = floatPreferencesKey("smoke_opacity")
         val GLOBAL_SMOKE_ENABLED = booleanPreferencesKey("global_smoke_enabled")
+        val GLOBAL_SAND_ENABLED = booleanPreferencesKey("global_sand_enabled")
+        val GLOBAL_SAND_INTENSITY = floatPreferencesKey("global_sand_intensity")
+        val GLOBAL_SAND_COLOR = stringPreferencesKey("global_sand_color")
+        val GLOBAL_LIGHTNING_ENABLED = booleanPreferencesKey("global_lightning_enabled")
+        val GLOBAL_LIGHTNING_INTENSITY = floatPreferencesKey("global_lightning_intensity")
+        val GLOBAL_LIGHTNING_COLOR = stringPreferencesKey("global_lightning_color")
+        val GLOBAL_STROBE_ENABLED = booleanPreferencesKey("global_strobe_enabled")
+        val GLOBAL_STROBE_INTENSITY = floatPreferencesKey("global_strobe_intensity")
+        val GLOBAL_STROBE_COLOR = stringPreferencesKey("global_strobe_color")
         val SHOW_TRACK = booleanPreferencesKey("show_track")
         val SHOW_LYRICS = booleanPreferencesKey("show_lyrics")
         val THEME_STYLE = stringPreferencesKey("theme_style")
@@ -303,6 +312,15 @@ class UserPreferencesRepository(private val context: Context) {
                 opacity = (prefs[Keys.SMOKE_OPACITY] ?: 0.30f).coerceIn(0.0f, 1.0f)
             ),
             globalSmokeEnabled = prefs[Keys.GLOBAL_SMOKE_ENABLED] ?: true,
+            globalSandEnabled = prefs[Keys.GLOBAL_SAND_ENABLED] ?: true,
+            globalSandIntensity = (prefs[Keys.GLOBAL_SAND_INTENSITY] ?: 1.0f).coerceIn(0.1f, 2.0f),
+            globalSandColorMode = com.example.model.StageFxColorMode.fromStoredName(prefs[Keys.GLOBAL_SAND_COLOR]),
+            globalLightningEnabled = prefs[Keys.GLOBAL_LIGHTNING_ENABLED] ?: true,
+            globalLightningIntensity = (prefs[Keys.GLOBAL_LIGHTNING_INTENSITY] ?: 1.0f).coerceIn(0.1f, 2.0f),
+            globalLightningColorMode = com.example.model.StageFxColorMode.fromStoredName(prefs[Keys.GLOBAL_LIGHTNING_COLOR]),
+            globalStrobeEnabled = prefs[Keys.GLOBAL_STROBE_ENABLED] ?: true,
+            globalStrobeIntensity = (prefs[Keys.GLOBAL_STROBE_INTENSITY] ?: 1.0f).coerceIn(0.1f, 2.0f),
+            globalStrobeColorMode = com.example.model.StageFxColorMode.fromStoredName(prefs[Keys.GLOBAL_STROBE_COLOR]),
             showTrackOverlay = prefs[Keys.SHOW_TRACK] ?: true,
             showLyricsOverlay = prefs[Keys.SHOW_LYRICS] ?: true,
             lyricEngineStyle = prefs[Keys.LYRIC_ENGINE_STYLE]?.let {
@@ -466,6 +484,15 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SMOKE_REFILL_AUDIO] = updated.smokePhysics.refillAudioDriver.name
             prefs[Keys.SMOKE_OPACITY] = updated.smokePhysics.opacity.coerceIn(0.0f, 1.0f)
             prefs[Keys.GLOBAL_SMOKE_ENABLED] = updated.globalSmokeEnabled
+            prefs[Keys.GLOBAL_SAND_ENABLED] = updated.globalSandEnabled
+            prefs[Keys.GLOBAL_SAND_INTENSITY] = updated.globalSandIntensity.coerceIn(0.1f, 2.0f)
+            prefs[Keys.GLOBAL_SAND_COLOR] = updated.globalSandColorMode.name
+            prefs[Keys.GLOBAL_LIGHTNING_ENABLED] = updated.globalLightningEnabled
+            prefs[Keys.GLOBAL_LIGHTNING_INTENSITY] = updated.globalLightningIntensity.coerceIn(0.1f, 2.0f)
+            prefs[Keys.GLOBAL_LIGHTNING_COLOR] = updated.globalLightningColorMode.name
+            prefs[Keys.GLOBAL_STROBE_ENABLED] = updated.globalStrobeEnabled
+            prefs[Keys.GLOBAL_STROBE_INTENSITY] = updated.globalStrobeIntensity.coerceIn(0.1f, 2.0f)
+            prefs[Keys.GLOBAL_STROBE_COLOR] = updated.globalStrobeColorMode.name
             prefs[Keys.SHOW_TRACK] = updated.showTrackOverlay
             prefs[Keys.SHOW_LYRICS] = updated.showLyricsOverlay
             prefs[Keys.LYRIC_ENGINE_STYLE] = updated.lyricEngineStyle.name

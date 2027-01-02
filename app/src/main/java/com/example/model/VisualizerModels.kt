@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -342,6 +343,35 @@ enum class KineticLyricColorMode(val label: String) {
     fun next(): KineticLyricColorMode = entries[(ordinal + 1) % entries.size]
 }
 
+enum class StageFxColorMode(val label: String) {
+    AUTO("Match Theme"),
+    WHITE("Pure White"),
+    ELECTRIC_BLUE("Electric Blue"),
+    CYAN("Cyan"),
+    GOLD("Gold"),
+    CRIMSON("Crimson"),
+    EMERALD("Emerald"),
+    VIOLET("Violet");
+
+    fun next(): StageFxColorMode = entries[(ordinal + 1) % entries.size]
+
+    fun resolveColor(themePrimary: Color): Color = when (this) {
+        AUTO -> themePrimary
+        WHITE -> Color(0xFFF5F8FF)
+        ELECTRIC_BLUE -> Color(0xFF4C9BFF)
+        CYAN -> Color(0xFF00E5FF)
+        GOLD -> Color(0xFFFFC947)
+        CRIMSON -> Color(0xFFFF466E)
+        EMERALD -> Color(0xFF2EFF9E)
+        VIOLET -> Color(0xFFB36BFF)
+    }
+
+    companion object {
+        fun fromStoredName(raw: String?): StageFxColorMode =
+            entries.firstOrNull { it.name == raw } ?: AUTO
+    }
+}
+
 @Immutable
 data class VideoMotionFrame(
     val dx: Float = 0f,
@@ -506,7 +536,14 @@ data class VisualizerConfig(
     val smokePhysics: MaterialPhysicsConfig = MaterialPhysicsConfig(amount = 0.30f, opacity = 0.30f),
     val globalSmokeEnabled: Boolean = true,
     val globalSandEnabled: Boolean = true,
+    val globalSandIntensity: Float = 1.0f,
+    val globalSandColorMode: StageFxColorMode = StageFxColorMode.AUTO,
     val globalLightningEnabled: Boolean = true,
+    val globalLightningIntensity: Float = 1.0f,
+    val globalLightningColorMode: StageFxColorMode = StageFxColorMode.AUTO,
+    val globalStrobeEnabled: Boolean = true,
+    val globalStrobeIntensity: Float = 1.0f,
+    val globalStrobeColorMode: StageFxColorMode = StageFxColorMode.AUTO,
     val showTrackOverlay: Boolean = true,
     val showLyricsOverlay: Boolean = true,
     val lyricEngineStyle: LyricEngineStyle = LyricEngineStyle.KINETIC,

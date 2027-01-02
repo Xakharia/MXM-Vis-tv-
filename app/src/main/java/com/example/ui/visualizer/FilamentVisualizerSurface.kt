@@ -513,42 +513,68 @@ private class FilamentStageController(
         fxColDirect.clear()
         var q = 0
 
-        val sandEnabled = cfg.globalSandEnabled && !isSlow
+        val primaryCol = Color(pR, pG, pB)
+        val sandEnabled = cfg.globalSandEnabled
+        val sandIntensity = cfg.globalSandIntensity.coerceIn(0.1f, 2.0f)
+        val sandColor = cfg.globalSandColorMode.resolveColor(primaryCol)
         if (sandEnabled) {
-            val n = if (isTv) 72 else 110
-            sandEngine.step(dtSec, frame, gx, gy, cfg.intensity, phase, n)
+            val n = when {
+                isSlow -> 36
+                isTv -> 72
+                else -> 110
+            }
+            sandEngine.step(dtSec, frame, gx, gy, (cfg.intensity * sandIntensity).coerceIn(0.1f, 2.5f), phase, n)
             val halfH = (CAM_Z - Z_SAND) * TAN_HALF_FOV
             val halfW = halfH * aspect
             for (i in 0 until n) {
                 if (q >= MAX_FX_QUADS) break
                 val cx = sandEngine.posX[i] * halfW
                 val cy = sandEngine.posY[i] * halfH
-                val sz = sandEngine.sizes[i] * halfH
+                val sz = sandEngine.sizes[i] * halfH * (0.75f + 0.35f * sandIntensity)
                 val wm = sandEngine.warmth[i]
-                val a = sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f).coerceIn(0f, 1f)
-                val r = ((0.76f + 0.24f * wm) * a * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val g = ((0.64f + 0.24f * (1f - wm) + pG * 0.14f) * a * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val b = ((0.42f + 0.36f * pB * (1f - wm)) * a * 255f).roundToInt().coerceIn(0, 255).toByte()
+                val a = (sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f) * sandIntensity).coerceIn(0f, 1f)
+                val rF = if (cfg.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) (0.76f + 0.24f * wm) else sandColor.red * (0.82f + 0.18f * wm)
+                val gF = if (cfg.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) (0.64f + 0.24f * (1f - wm) + pG * 0.14f) else sandColor.green * (0.82f + 0.18f * (1f - wm))
+                val bF = if (cfg.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) (0.42f + 0.36f * pB * (1f - wm)) else sandColor.blue * (0.82f + 0.18f * (1f - wm))
+                val r = (rF * a * 255f).roundToInt().coerceIn(0, 255).toByte()
+                val g = (gF * a * 255f).roundToInt().coerceIn(0, 255).toByte()
+                val b = (bF * a * 255f).roundToInt().coerceIn(0, 255).toByte()
                 val ab = (a * 255f).roundToInt().coerceIn(0, 255).toByte()
                 putFxQuad(cx - sz, cy - sz, cx + sz, cy + sz, Z_SAND, r, g, b, ab)
                 q++
             }
         }
 
-        if (cfg.globalLightningEnabled) {
-            lightningEngine.step(dtSec, frame, cfg.intensity, isSlow)
+        val lightningEnabled = cfg.globalLightningEnabled
+        val lightningIntensity = cfg.globalLightningIntensity.coerceIn(0.1f, 2.0f)
+        val lightningColor = cfg.globalLightningColorMode.resolveColor(primaryCol)
+        val strobeEnabled = cfg.globalStrobeEnabled
+        val strobeIntensity = cfg.globalStrobeIntensity.coerceIn(0.1f, 2.0f)
+        val strobeColor = cfg.globalStrobeColorMode.resolveColor(primaryCol)
+        if (lightningEnabled || strobeEnabled) {
+            lightningEngine.step(
+                dtSec = dtSec,
+                frame = frame,
+                intensity = cfg.intensity,
+                isSlowMode = isSlow,
+                lightningEnabled = lightningEnabled,
+                strobeEnabled = strobeEnabled,
+                lightningIntensity = lightningIntensity,
+                strobeIntensity = strobeIntensity
+            )
             val halfH = (CAM_Z - Z_LIGHTNING) * TAN_HALF_FOV
             val halfW = halfH * aspect
-            if (lightningEngine.flashEnv > 0.008f && q < MAX_FX_QUADS) {
-                val f = lightningEngine.flashEnv
-                val r = ((0.65f + 0.35f * pR) * f * 0.38f * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val g = ((0.75f + 0.25f * pG) * f * 0.38f * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val b = ((0.95f + 0.05f * pB) * f * 0.42f * 255f).roundToInt().coerceIn(0, 255).toByte()
-                val ab = (f * 0.42f * 255f).roundToInt().coerceIn(0, 255).toByte()
+            if (strobeEnabled && lightningEngine.flashEnv > 0.008f && q < MAX_FX_QUADS) {
+                val f = lightningEngine.flashEnv.coerceIn(0f, 1.2f)
+                val wash = (f * 0.42f).coerceIn(0f, 0.72f)
+                val r = (strobeColor.red * wash * 255f).roundToInt().coerceIn(0, 255).toByte()
+                val g = (strobeColor.green * wash * 255f).roundToInt().coerceIn(0, 255).toByte()
+                val b = (strobeColor.blue * wash * 255f).roundToInt().coerceIn(0, 255).toByte()
+                val ab = (wash * 255f).roundToInt().coerceIn(0, 255).toByte()
                 putFxQuad(-halfW, -halfH, halfW, halfH, Z_LIGHTNING - 0.01f, r, g, b, ab)
                 q++
             }
-            if (lightningEngine.boltEnv > 0.02f) {
+            if (lightningEnabled && lightningEngine.boltEnv > 0.02f) {
                 val bEnv = lightningEngine.boltEnv
                 for (i in 0 until lightningEngine.segmentCount) {
                     if (q >= MAX_FX_QUADS - 1) break
@@ -556,18 +582,21 @@ private class FilamentStageController(
                     val y0 = lightningEngine.segY0[i] * halfH
                     val x1 = lightningEngine.segX1[i] * halfW
                     val y1 = lightningEngine.segY1[i] * halfH
-                    val w = lightningEngine.segWidth[i] * halfH
-                    val a = lightningEngine.segAlpha[i] * bEnv
-                    // Outer electric aura
-                    val ar = (pR * a * 0.45f * 255f).roundToInt().coerceIn(0, 255).toByte()
-                    val ag = ((0.6f + pG * 0.4f) * a * 0.45f * 255f).roundToInt().coerceIn(0, 255).toByte()
-                    val ab = (a * 0.55f * 255f).roundToInt().coerceIn(0, 255).toByte()
-                    val aa = (a * 0.45f * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    val w = lightningEngine.segWidth[i] * halfH * (0.82f + 0.28f * lightningIntensity)
+                    val a = (lightningEngine.segAlpha[i] * bEnv).coerceIn(0f, 1f)
+                    // Outer electric aura in chosen color
+                    val ar = (lightningColor.red * a * 0.65f * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    val ag = (lightningColor.green * a * 0.65f * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    val ab = (lightningColor.blue * a * 0.65f * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    val aa = (a * 0.55f * 255f).roundToInt().coerceIn(0, 255).toByte()
                     putFxSegment(x0, y0, x1, y1, Z_LIGHTNING, w * 2.6f, ar, ag, ab, aa)
                     q++
-                    // Hot white core
+                    // Hot tinted core
+                    val cr = ((0.65f + 0.35f * lightningColor.red) * a * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    val cg = ((0.65f + 0.35f * lightningColor.green) * a * 255f).roundToInt().coerceIn(0, 255).toByte()
+                    val cb = ((0.65f + 0.35f * lightningColor.blue) * a * 255f).roundToInt().coerceIn(0, 255).toByte()
                     val cw = (a * 255f).roundToInt().coerceIn(0, 255).toByte()
-                    putFxSegment(x0, y0, x1, y1, Z_LIGHTNING + 0.005f, w * 0.85f, cw, cw, cw, cw)
+                    putFxSegment(x0, y0, x1, y1, Z_LIGHTNING + 0.005f, w * 0.85f, cr, cg, cb, cw)
                     q++
                 }
             }

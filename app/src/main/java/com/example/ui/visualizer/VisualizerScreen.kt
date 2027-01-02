@@ -124,6 +124,7 @@ import com.example.model.LyricsUiState
 import com.example.model.PlaybackMetadata
 import com.example.model.ReactiveVisualizerColorMode
 import com.example.model.RenderEngineMode
+import com.example.model.StageFxColorMode
 import com.example.model.VisualizerCategory
 import com.example.model.VisualizerColorScheme
 import com.example.model.VisualizerConfig
@@ -623,6 +624,7 @@ private fun VisualizerStageCard(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             val unifiedLayersActive = !config.activeStyle.isDepthFamily && !config.activeStyle.isVideoBackground
+            val isKineticLyric = config.lyricEngineStyle == LyricEngineStyle.KINETIC
             VisualizerStageHost(
                 frameProvider = frameProvider,
                 config = config,
@@ -637,7 +639,7 @@ private fun VisualizerStageCard(
                 isFullscreenStage = false,
                 paused = hasActivePreview,
                 globalSmokeController = cardSmokeController,
-                showUnifiedLyrics = unifiedLayersActive && config.showLyricsOverlay && lyricsState.lyrics != null,
+                showUnifiedLyrics = unifiedLayersActive && !isKineticLyric && config.showLyricsOverlay && lyricsState.lyrics != null,
                 stageFallbackContent = {
                     if (videoPreviewThumb != null) {
                         Image(
@@ -671,7 +673,7 @@ private fun VisualizerStageCard(
                 modifier = Modifier.fillMaxSize()
             )
 
-            if (!unifiedLayersActive) {
+            if (!unifiedLayersActive || isKineticLyric) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1258,6 +1260,76 @@ private fun VisualizerCustomizationSheet(
                 }
             }
         }
+
+        // Sand Layer controls
+        ToggleRow("Sand Layer", config.globalSandEnabled) { checked ->
+            onUpdateConfig { it.copy(globalSandEnabled = checked) }
+        }
+        if (config.globalSandEnabled) {
+            SliderParam(
+                label = "Sand Intensity",
+                value = config.globalSandIntensity,
+                range = 0.1f..2.0f,
+                sliderModifier = Modifier.testTag("phone_layer_sand_intensity"),
+                valueText = "${(config.globalSandIntensity * 100f).toInt()}%"
+            ) { v ->
+                onUpdateConfig { it.copy(globalSandIntensity = v.coerceIn(0.1f, 2.0f)) }
+            }
+            StageFxColorRow(
+                label = "Sand Color",
+                selected = config.globalSandColorMode,
+                themePrimary = albumColors.first ?: MaterialTheme.colorScheme.primary,
+                testTagPrefix = "phone_layer_sand_color_",
+                onSelect = { mode -> onUpdateConfig { it.copy(globalSandColorMode = mode) } }
+            )
+        }
+
+        // Lightning Layer controls
+        ToggleRow("Lightning Layer", config.globalLightningEnabled) { checked ->
+            onUpdateConfig { it.copy(globalLightningEnabled = checked) }
+        }
+        if (config.globalLightningEnabled) {
+            SliderParam(
+                label = "Lightning Intensity",
+                value = config.globalLightningIntensity,
+                range = 0.1f..2.0f,
+                sliderModifier = Modifier.testTag("phone_layer_lightning_intensity"),
+                valueText = "${(config.globalLightningIntensity * 100f).toInt()}%"
+            ) { v ->
+                onUpdateConfig { it.copy(globalLightningIntensity = v.coerceIn(0.1f, 2.0f)) }
+            }
+            StageFxColorRow(
+                label = "Lightning Color",
+                selected = config.globalLightningColorMode,
+                themePrimary = albumColors.first ?: MaterialTheme.colorScheme.primary,
+                testTagPrefix = "phone_layer_lightning_color_",
+                onSelect = { mode -> onUpdateConfig { it.copy(globalLightningColorMode = mode) } }
+            )
+        }
+
+        // Strobe / Flash Layer controls
+        ToggleRow("Strobe / Flash Layer", config.globalStrobeEnabled) { checked ->
+            onUpdateConfig { it.copy(globalStrobeEnabled = checked) }
+        }
+        if (config.globalStrobeEnabled) {
+            SliderParam(
+                label = "Strobe Intensity",
+                value = config.globalStrobeIntensity,
+                range = 0.1f..2.0f,
+                sliderModifier = Modifier.testTag("phone_layer_strobe_intensity"),
+                valueText = "${(config.globalStrobeIntensity * 100f).toInt()}%"
+            ) { v ->
+                onUpdateConfig { it.copy(globalStrobeIntensity = v.coerceIn(0.1f, 2.0f)) }
+            }
+            StageFxColorRow(
+                label = "Strobe Color",
+                selected = config.globalStrobeColorMode,
+                themePrimary = albumColors.first ?: MaterialTheme.colorScheme.primary,
+                testTagPrefix = "phone_layer_strobe_color_",
+                onSelect = { mode -> onUpdateConfig { it.copy(globalStrobeColorMode = mode) } }
+            )
+        }
+
         if (style.isStereoMeter) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1826,6 +1898,7 @@ private fun FullscreenVisualizerStage(
             .clipToBounds()
     ) {
         val unifiedLayersActive = !config.activeStyle.isDepthFamily && !config.activeStyle.isVideoBackground
+        val isKineticLyric = config.lyricEngineStyle == LyricEngineStyle.KINETIC
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1869,12 +1942,12 @@ private fun FullscreenVisualizerStage(
                 isFullscreenStage = true,
                 paused = hasActivePreview,
                 globalSmokeController = fullscreenSmokeController,
-                showUnifiedLyrics = unifiedLayersActive && config.showLyricsOverlay && lyricsState.lyrics != null,
+                showUnifiedLyrics = unifiedLayersActive && !isKineticLyric && config.showLyricsOverlay && lyricsState.lyrics != null,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        if (!unifiedLayersActive && config.showLyricsOverlay && lyricsState.lyrics != null) {
+        if ((!unifiedLayersActive || isKineticLyric) && config.showLyricsOverlay && lyricsState.lyrics != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2057,3 +2130,50 @@ private fun FullscreenVisualizerStage(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StageFxColorRow(
+    label: String,
+    selected: StageFxColorMode,
+    themePrimary: Color,
+    testTagPrefix: String,
+    onSelect: (StageFxColorMode) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            StageFxColorMode.entries.forEach { mode ->
+                val swatch = mode.resolveColor(themePrimary)
+                val isSelected = mode == selected
+                SquashFilterChip(
+                    selected = isSelected,
+                    onClick = { onSelect(mode) },
+                    label = { Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(swatch, CircleShape)
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = if (isSelected) 0.9f else 0.35f),
+                                    shape = CircleShape
+                                )
+                        )
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("$testTagPrefix${mode.name.lowercase(Locale.US)}")
+                )
+            }
+        }
+    }
+}
+

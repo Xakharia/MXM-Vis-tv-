@@ -1456,8 +1456,9 @@ private class UnifiedGlRenderThread(
         // Unified ordered layers inside the SAME OpenGL ES render pass:
         // Layer 1: Sands -> Layer 2: Lightning/Flash -> Layer 3: Back Smoke -> Layer 4: Lyrics -> Layer 5: Front Smoke
         val g = gravityProvider()
-        val unifiedLyricsActive = snap.showUnifiedLyricsInGl ||
-            (snap.isTvHost && snap.renderPlainLyricsInGl && snap.config.showLyricsOverlay)
+        val unifiedLyricsActive = snap.config.lyricEngineStyle != com.example.model.LyricEngineStyle.KINETIC &&
+            (snap.showUnifiedLyricsInGl ||
+                (snap.isTvHost && snap.renderPlainLyricsInGl && snap.config.showLyricsOverlay))
         layerOverlayRenderer.renderAllLayers(
             screenW = outW,
             screenH = outH,

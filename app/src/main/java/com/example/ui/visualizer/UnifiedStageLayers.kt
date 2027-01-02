@@ -161,36 +161,52 @@ internal class StageLayerLightningEngine {
         dtSec: Float,
         frame: AudioAnalysisFrame,
         intensity: Float,
-        isSlowMode: Boolean
+        isSlowMode: Boolean,
+        lightningEnabled: Boolean = true,
+        strobeEnabled: Boolean = true,
+        lightningIntensity: Float = 1.0f,
+        strobeIntensity: Float = 1.0f
     ) {
         val dt = dtSec.coerceIn(0.001f, 0.05f)
         cooldownSec = (cooldownSec - dt).coerceAtLeast(0f)
 
         val kick = (frame.kick * intensity).coerceIn(0f, 1.4f)
         val snare = (frame.snare * intensity).coerceIn(0f, 1.4f)
-        val hit = (frame.isBeat && (kick > 0.36f || frame.beatIntensity > 0.52f)) ||
-            kick > 0.62f ||
-            snare > 0.72f
+        val hit = (frame.isBeat && (kick > 0.32f || frame.beatIntensity > 0.48f)) ||
+            kick > 0.56f ||
+            snare > 0.68f
 
-        val minCooldown = if (isSlowMode) 0.90f else 0.42f
-        if (hit && cooldownSec <= 0f) {
+        val minCooldown = if (isSlowMode) 0.72f else 0.36f
+        if ((lightningEnabled || strobeEnabled) && hit && cooldownSec <= 0f) {
             cooldownSec = minCooldown
             val strength = maxOf(kick, snare * 0.85f, frame.beatIntensity).coerceIn(0.35f, 1.0f)
-            flashEnv = maxOf(flashEnv, strength * 0.52f)
-            boltEnv = if (isSlowMode) 0f else strength
-            if (!isSlowMode) {
+            if (strobeEnabled) {
+                flashEnv = maxOf(flashEnv, (strength * 0.56f * strobeIntensity).coerceIn(0f, 1.35f))
+            }
+            if (lightningEnabled) {
+                boltEnv = (strength * lightningIntensity).coerceIn(0f, 1.6f)
                 buildBolt()
             } else {
+                boltEnv = 0f
                 segmentCount = 0
             }
         } else {
-            // Soft flashlight decay + snappy lightning bolt decay
-            flashEnv *= exp((-dt * 4.8f).toDouble()).toFloat()
-            boltEnv *= exp((-dt * 8.2f).toDouble()).toFloat()
-            if (flashEnv < 0.008f) flashEnv = 0f
-            if (boltEnv < 0.02f) {
+            // Soft strobe decay + snappy lightning bolt decay
+            if (!strobeEnabled) {
+                flashEnv = 0f
+            } else {
+                flashEnv *= exp((-dt * 5.2f).toDouble()).toFloat()
+                if (flashEnv < 0.008f) flashEnv = 0f
+            }
+            if (!lightningEnabled) {
                 boltEnv = 0f
                 segmentCount = 0
+            } else {
+                boltEnv *= exp((-dt * 8.2f).toDouble()).toFloat()
+                if (boltEnv < 0.02f) {
+                    boltEnv = 0f
+                    segmentCount = 0
+                }
             }
         }
     }
@@ -639,62 +655,92 @@ internal class UnifiedGlLayerOverlayRenderer {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, screenW, screenH)
 
-        // Step physics & lightning once per frame
-        val sandEnabled = config.globalSandEnabled && !isSlowTv
+        // Step physics & lightning/strobe once per frame respecting user toggles, intensity, and color
+        val sandEnabled = config.globalSandEnabled
+        val sandIntensity = config.globalSandIntensity.coerceIn(0.1f, 2.0f)
         val lightningEnabled = config.globalLightningEnabled
+        val lightningIntensity = config.globalLightningIntensity.coerceIn(0.1f, 2.0f)
+        val strobeEnabled = config.globalStrobeEnabled
+        val strobeIntensity = config.globalStrobeIntensity.coerceIn(0.1f, 2.0f)
+        val sandColor = config.globalSandColorMode.resolveColor(primaryColor)
+        val lightningColor = config.globalLightningColorMode.resolveColor(primaryColor)
+        val strobeColor = config.globalStrobeColorMode.resolveColor(primaryColor)
+        val sandCount = when {
+            isSlowTv -> 36
+            isTvHost -> 84
+            else -> 140
+        }
         if (sandEnabled) {
             sandEngine.step(
                 dtSec = dtSec,
                 frame = frame,
                 gravityX = gravityX,
                 gravityY = gravityY,
-                intensity = config.intensity,
+                intensity = (config.intensity * sandIntensity).coerceIn(0.1f, 2.5f),
                 phase = phase,
-                activeCount = if (isTvHost) 84 else 140
+                activeCount = sandCount
             )
         }
-        if (lightningEnabled) {
+        if (lightningEnabled || strobeEnabled) {
             lightningEngine.step(
                 dtSec = dtSec,
                 frame = frame,
                 intensity = config.intensity,
-                isSlowMode = isSlowTv
+                isSlowMode = isSlowTv,
+                lightningEnabled = lightningEnabled,
+                strobeEnabled = strobeEnabled,
+                lightningIntensity = lightningIntensity,
+                strobeIntensity = strobeIntensity
             )
         }
 
-        // Layer 1 (Sands) + Layer 2 (Lightning & Flashlight) — batched additive pass
-        if ((sandEnabled || lightningEnabled) && colorProgramId != 0 && aPosLoc >= 0 && aColLoc >= 0) {
+        // Layer 1 (Sands) + Layer 2 (Strobe Flash & Lightning Bolts) — batched additive pass
+        if ((sandEnabled || lightningEnabled || strobeEnabled) && colorProgramId != 0 && aPosLoc >= 0 && aColLoc >= 0) {
             var q = 0
             val aspect = screenW.toFloat() / screenH.coerceAtLeast(1).toFloat()
 
             // Layer 1: Sands
             if (sandEnabled) {
-                val n = if (isTvHost) 84 else 140
-                for (i in 0 until n) {
+                for (i in 0 until sandCount) {
                     if (q >= maxQuads) break
                     val cx = sandEngine.posX[i]
                     val cy = sandEngine.posY[i]
-                    val r = sandEngine.sizes[i]
+                    val r = sandEngine.sizes[i] * (0.75f + 0.35f * sandIntensity)
                     val rx = r / aspect.coerceAtLeast(0.5f)
                     val w = sandEngine.warmth[i]
-                    val a = sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f).coerceIn(0f, 1f)
-                    val cr = (0.76f + 0.24f * w) * a
-                    val cg = (0.64f + 0.24f * (1f - w) + primaryColor.green * 0.14f) * a
-                    val cb = (0.42f + 0.36f * primaryColor.blue * (1f - w)) * a
+                    val a = (sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f) * sandIntensity).coerceIn(0f, 1f)
+                    val cr = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
+                        (0.76f + 0.24f * w) * a
+                    } else {
+                        (sandColor.red * (0.82f + 0.18f * w)) * a
+                    }
+                    val cg = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
+                        (0.64f + 0.24f * (1f - w) + primaryColor.green * 0.14f) * a
+                    } else {
+                        (sandColor.green * (0.82f + 0.18f * (1f - w))) * a
+                    }
+                    val cb = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
+                        (0.42f + 0.36f * primaryColor.blue * (1f - w)) * a
+                    } else {
+                        (sandColor.blue * (0.82f + 0.18f * (1f - w))) * a
+                    }
                     writeQuad(q++, cx - rx, cy - r, cx + rx, cy + r, cr, cg, cb, a)
                 }
             }
 
-            // Layer 2: Flashlight radial glow (screen wash) + branching Lightning bolts
-            if (lightningEnabled && lightningEngine.flashEnv > 0.008f) {
-                val f = lightningEngine.flashEnv
-                val fr = (0.65f + 0.35f * primaryColor.red) * f * 0.42f
-                val fg = (0.75f + 0.25f * primaryColor.green) * f * 0.42f
-                val fb = (0.95f + 0.05f * primaryColor.blue) * f * 0.46f
-                if (q < maxQuads) {
-                    writeQuad(q++, -1f, -1f, 1f, 1f, fr, fg, fb, f * 0.45f)
-                }
+            // Layer 2a: Strobe / Flash screen wash
+            if (strobeEnabled && lightningEngine.flashEnv > 0.008f && q < maxQuads) {
+                val f = lightningEngine.flashEnv.coerceIn(0f, 1.2f)
+                val wash = (f * 0.42f).coerceIn(0f, 0.72f)
+                writeQuad(
+                    q++, -1f, -1f, 1f, 1f,
+                    strobeColor.red * wash,
+                    strobeColor.green * wash,
+                    strobeColor.blue * wash,
+                    wash
+                )
             }
+            // Layer 2b: Branching Lightning bolts
             if (lightningEnabled && lightningEngine.boltEnv > 0.02f) {
                 val bEnv = lightningEngine.boltEnv
                 for (i in 0 until lightningEngine.segmentCount) {
@@ -703,12 +749,24 @@ internal class UnifiedGlLayerOverlayRenderer {
                     val y0 = lightningEngine.segY0[i]
                     val x1 = lightningEngine.segX1[i]
                     val y1 = lightningEngine.segY1[i]
-                    val w = lightningEngine.segWidth[i]
-                    val a = lightningEngine.segAlpha[i] * bEnv
-                    // Outer electric aura
-                    writeSegment(q++, x0, y0, x1, y1, w * 2.8f, primaryColor.red * a * 0.45f, (0.6f + primaryColor.green * 0.4f) * a * 0.45f, a * 0.55f, a * 0.45f)
-                    // Hot white core
-                    writeSegment(q++, x0, y0, x1, y1, w * 0.85f, a, a, a, a)
+                    val w = lightningEngine.segWidth[i] * (0.82f + 0.28f * lightningIntensity)
+                    val a = (lightningEngine.segAlpha[i] * bEnv).coerceIn(0f, 1f)
+                    // Outer electric aura in chosen color
+                    writeSegment(
+                        q++, x0, y0, x1, y1, w * 2.8f,
+                        lightningColor.red * a * 0.65f,
+                        lightningColor.green * a * 0.65f,
+                        lightningColor.blue * a * 0.65f,
+                        a * 0.55f
+                    )
+                    // Hot tinted core
+                    writeSegment(
+                        q++, x0, y0, x1, y1, w * 0.85f,
+                        (0.65f + 0.35f * lightningColor.red) * a,
+                        (0.65f + 0.35f * lightningColor.green) * a,
+                        (0.65f + 0.35f * lightningColor.blue) * a,
+                        a
+                    )
                 }
             }
 
@@ -902,35 +960,70 @@ internal class UnifiedCanvasLayerRenderer {
         val hf = h.toFloat()
         dstRect.set(0, 0, w, h)
 
-        val sandEnabled = config.globalSandEnabled && !isSlowTv
+        val sandEnabled = config.globalSandEnabled
+        val sandIntensity = config.globalSandIntensity.coerceIn(0.1f, 2.0f)
         val lightningEnabled = config.globalLightningEnabled
+        val lightningIntensity = config.globalLightningIntensity.coerceIn(0.1f, 2.0f)
+        val strobeEnabled = config.globalStrobeEnabled
+        val strobeIntensity = config.globalStrobeIntensity.coerceIn(0.1f, 2.0f)
+        val sandColor = config.globalSandColorMode.resolveColor(primaryColor)
+        val lightningColor = config.globalLightningColorMode.resolveColor(primaryColor)
+        val strobeColor = config.globalStrobeColorMode.resolveColor(primaryColor)
 
         if (sandEnabled) {
-            val n = if (isTvHost) 64 else 110
-            sandEngine.step(dtSec, frame, gravityX, gravityY, config.intensity, phase, n)
+            val n = when {
+                isSlowTv -> 32
+                isTvHost -> 64
+                else -> 110
+            }
+            sandEngine.step(dtSec, frame, gravityX, gravityY, (config.intensity * sandIntensity).coerceIn(0.1f, 2.5f), phase, n)
             for (i in 0 until n) {
                 val px = (sandEngine.posX[i] * 0.5f + 0.5f) * wf
                 val py = (0.5f - sandEngine.posY[i] * 0.5f) * hf
-                val rad = sandEngine.sizes[i] * hf * 0.45f
+                val rad = sandEngine.sizes[i] * hf * 0.45f * (0.75f + 0.35f * sandIntensity)
                 val wm = sandEngine.warmth[i]
-                val a = (sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f).coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
-                val r = ((0.78f + 0.22f * wm) * 255f).roundToInt().coerceIn(0, 255)
-                val g = ((0.68f + 0.20f * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
-                val b = ((0.46f + 0.34f * primaryColor.blue * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
+                val a = (sandEngine.alphas[i] * (0.45f + frame.bass * 0.45f) * sandIntensity * 255f).roundToInt().coerceIn(0, 255)
+                val r = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
+                    ((0.78f + 0.22f * wm) * 255f).roundToInt().coerceIn(0, 255)
+                } else {
+                    (sandColor.red * (0.82f + 0.18f * wm) * 255f).roundToInt().coerceIn(0, 255)
+                }
+                val g = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
+                    ((0.68f + 0.20f * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
+                } else {
+                    (sandColor.green * (0.82f + 0.18f * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
+                }
+                val b = if (config.globalSandColorMode == com.example.model.StageFxColorMode.AUTO) {
+                    ((0.46f + 0.34f * primaryColor.blue * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
+                } else {
+                    (sandColor.blue * (0.82f + 0.18f * (1f - wm)) * 255f).roundToInt().coerceIn(0, 255)
+                }
                 sandPaint.color = AndroidColor.argb(a, r, g, b)
                 canvas.drawCircle(px, py, rad.coerceAtLeast(1.2f), sandPaint)
             }
         }
 
-        if (lightningEnabled) {
-            lightningEngine.step(dtSec, frame, config.intensity, isSlowTv)
-            if (lightningEngine.flashEnv > 0.008f) {
-                val f = lightningEngine.flashEnv
+        if (lightningEnabled || strobeEnabled) {
+            lightningEngine.step(
+                dtSec = dtSec,
+                frame = frame,
+                intensity = config.intensity,
+                isSlowMode = isSlowTv,
+                lightningEnabled = lightningEnabled,
+                strobeEnabled = strobeEnabled,
+                lightningIntensity = lightningIntensity,
+                strobeIntensity = strobeIntensity
+            )
+            if (strobeEnabled && lightningEngine.flashEnv > 0.008f) {
+                val f = lightningEngine.flashEnv.coerceIn(0f, 1.2f)
                 val fx = (lightningEngine.flashCenterX * 0.5f + 0.5f) * wf
                 val fy = (0.5f - lightningEngine.flashCenterY * 0.5f) * hf
+                val sr = (strobeColor.red * 255f).roundToInt().coerceIn(0, 255)
+                val sg = (strobeColor.green * 255f).roundToInt().coerceIn(0, 255)
+                val sb = (strobeColor.blue * 255f).roundToInt().coerceIn(0, 255)
                 val grad = RadialGradient(
-                    fx, fy, maxOf(wf, hf) * 0.9f,
-                    AndroidColor.argb((f * 95f).roundToInt().coerceIn(0, 120), 210, 232, 255),
+                    fx, fy, maxOf(wf, hf) * 0.95f,
+                    AndroidColor.argb((f * 115f).roundToInt().coerceIn(0, 175), sr, sg, sb),
                     AndroidColor.TRANSPARENT,
                     Shader.TileMode.CLAMP
                 )
@@ -938,22 +1031,20 @@ internal class UnifiedCanvasLayerRenderer {
                 canvas.drawRect(0f, 0f, wf, hf, flashPaint)
                 flashPaint.shader = null
             }
-            if (lightningEngine.boltEnv > 0.02f) {
+            if (lightningEnabled && lightningEngine.boltEnv > 0.02f) {
                 val bEnv = lightningEngine.boltEnv
+                val lr = (lightningColor.red * 255f).roundToInt().coerceIn(0, 255)
+                val lg = (lightningColor.green * 255f).roundToInt().coerceIn(0, 255)
+                val lb = (lightningColor.blue * 255f).roundToInt().coerceIn(0, 255)
                 for (i in 0 until lightningEngine.segmentCount) {
                     val x0 = (lightningEngine.segX0[i] * 0.5f + 0.5f) * wf
                     val y0 = (0.5f - lightningEngine.segY0[i] * 0.5f) * hf
                     val x1 = (lightningEngine.segX1[i] * 0.5f + 0.5f) * wf
                     val y1 = (0.5f - lightningEngine.segY1[i] * 0.5f) * hf
-                    val lw = (lightningEngine.segWidth[i] * hf * 0.48f).coerceAtLeast(1.5f)
+                    val lw = (lightningEngine.segWidth[i] * hf * 0.48f * (0.82f + 0.28f * lightningIntensity)).coerceAtLeast(1.5f)
                     val a = (lightningEngine.segAlpha[i] * bEnv * 255f).roundToInt().coerceIn(0, 255)
                     boltPaint.strokeWidth = lw * 2.6f
-                    boltPaint.color = AndroidColor.argb(
-                        (a * 0.42f).roundToInt(),
-                        (primaryColor.red * 255f).roundToInt().coerceIn(90, 255),
-                        (primaryColor.green * 255f).roundToInt().coerceIn(130, 255),
-                        255
-                    )
+                    boltPaint.color = AndroidColor.argb((a * 0.55f).roundToInt(), lr, lg, lb)
                     canvas.drawLine(x0, y0, x1, y1, boltPaint)
                     boltPaint.strokeWidth = lw * 0.9f
                     boltPaint.color = AndroidColor.argb(a, 255, 255, 255)

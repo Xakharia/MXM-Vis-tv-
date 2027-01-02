@@ -491,7 +491,8 @@ fun TvHostApp(
             config.showLyricsOverlay &&
             !bigLyricsForced &&
             !(tvUi.lyricsStatusNoLyrics && lyricsState.lyrics == null)
-        val renderLyricsInsideEngine = unifiedLayeredEngineActive && hasLyricsToDraw
+        val isKineticLyric = config.lyricEngineStyle == LyricEngineStyle.KINETIC
+        val renderLyricsInsideEngine = unifiedLayeredEngineActive && hasLyricsToDraw && !isKineticLyric
 
         VisualizerStageHost(
             frameProvider = activeFrameProvider,
@@ -508,7 +509,7 @@ fun TvHostApp(
             isTvHost = true,
             tvProfile = tvUi.tvProfile,
             tvRenderResolution = tvUi.tvRenderResolution,
-            renderPlainLyricsInGl = renderLyricsInsideEngine && config.lyricEngineStyle != LyricEngineStyle.KINETIC,
+            renderPlainLyricsInGl = renderLyricsInsideEngine,
             showUnifiedLyrics = renderLyricsInsideEngine,
             videoFitMode = VideoFitMode.CENTER_CROP_NO_ROTATE,
             videoLooping = tvUi.tvVideoPlaybackMode != TvVideoPlaybackMode.LOOP_PLAYLIST,
